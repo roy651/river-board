@@ -50,8 +50,8 @@ const sent = () => calls2.map(([name, body]) => { const { clientId, ...rest } = 
 class ChoiceTest(BoxCase):
     def test_a_card_on_a_board_without_a_team_has_the_plain_button(self):
         fixture = dict(self.board([card("w1", 1, "idle")]), team={"link": {"state": "not joined"}, "members": []})
-        result = self.look(fixture, 'await open("w1"); finish({ look: look("w1"), row: [...bar("w1").querySelector(".noterow").children].map(n => n.tagName), shown: [...bar("w1").children].filter(n => n.getClientRects().length && n.textContent).length });')
-        self.assertEqual((result["look"], result["row"], result["shown"]), ([None, "Send to Claude", "Write to Claude about this stream: a question, a decision, a correction", "", False], ["TEXTAREA", "BUTTON", "BUTTON", "SPAN"], 1))  # Send, and the paper clip
+        result = self.look(fixture, 'await open("w1"); finish({ look: look("w1"), row: [...bar("w1").querySelector(".noterow").children].map(n => n.matches(".attachbtn") ? n.querySelector("input[type=file]").getAttribute("aria-label") : n.tagName), shown: [...bar("w1").children].filter(n => n.getClientRects().length && n.textContent).length });')
+        self.assertEqual((result["look"], result["row"], result["shown"]), ([None, "Send to Claude", "Write to Claude about this stream: a question, a decision, a correction", "", False], ["TEXTAREA", "Attach files", "BUTTON", "SPAN"], 1))  # the paper clip by its name, Send, and the menu
 
     def test_a_card_made_from_a_note_has_one_box_for_the_agent_the_sender_and_all(self):
         note, first = made(to=(BOB, CARA))
