@@ -6,10 +6,42 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
-## Unreleased
+## 0.59.0 (2026-12-28)
 
-- **What you make private leaves the team, also while the board asks what to share.** A card that was just on its way to the team when a restored snapshot opened that question could stay in view until you answered. Now the board takes it away
-  first. After a restart of the team's server your teammates see it go at once and not up to a minute later (this needs the new team server).
+- **Ask Claude on a discussion** (Ask Bob, Ask Codex). Your question goes to your own agent, with the summary and the newest lines of the chat, and the page says what goes along before you press. The answer is a draft that only you see. You can change it,
+  and it reaches the others when you press "Post to the team".
+- **An answer on your phone.** When you are away from the board, your phone tells you that your agent answered on a discussion, without a word of the answer.
+- **Suggest a change** to the summary of a discussion that somebody else keeps. The owner sees what differs, and takes it over with one press or says "No, thanks", and you see which. The owner's board needs 0.59.0 too.
+- **Work cards.** Make a card on your board out of a discussion, or link one you have. The discussion shows whose it is and how it stands. Of a private card the team sees only that.
+- **The team's backlog** stands on the team's tab, under Discussions. Anybody adds a card and makes it ready, and a discussion can put one there too. "I take it" makes a work card on your board, and the team sees who has it, how it stands and when it is done.
+- **Taking a card and giving it back.** The card's text goes to your agent only with the tick under it, and marked as a teammate's. "Give it back" makes the card ready for others again.
+- **Ready cards in your morning digest.** It says how many cards of the backlog are ready.
+- **Knowledge of the team.** "Share with the team..." on an entry you keep puts it into the group Knowledge on the team's tab, with a chat, suggestions and its older versions. A rule needs a yes from one more person first. Then it stands in everybody's inbox.
+- **Your agents get a colleague's entry only when you press "Use it" on it**, after its whole text was on your screen, and in just those words. "Not for me" puts it aside. There is no switch for all.
+- **A changed entry is offered anew**, with what changed marked. Until you say yes, your agents keep the words they have, and an open card says "An entry you used has changed". When the team no longer has an entry, or you leave the team, it asks whether you keep it.
+- **Colleagues on an older board** see neither the backlog nor the team's knowledge. The page says so when you name one of them there.
+- **Your recipes become skills of all your agents.** Tick "All my agents get it as a skill" on a recipe, and the board writes a copy where Claude Code, Codex, Bob and Antigravity look for skills, everywhere or in this project only. The form names the
+  folders first.
+- **The board touches only the skills it wrote.** A copy that somebody changed stays, and the entry offers "Put mine back" and "Take the change over". The copies go when you take the tick off, put the recipe on ice, delete it or uninstall River Board.
+- **Old entries ask whether they are still true**, in the drawer and with a line in the morning digest, at most three at a time. You answer "Still true", "Change it" or "Old". The list that your agents are given shows the day of your last yes.
+- **Keeping something is two short screens now**: a title and one sentence, then the rest. The board guesses the type and the tags at once, and your agent fills in what you leave, with its name beside it. You can save at any time, and Cancel keeps nothing.
+- **What an agent proposes on its own** lies in the drawer with "Look at it" and "Delete".
+- **Open a file from the card that names it.** Beside "Copy path" stands Open: text, Markdown, pictures and PDF show in a new tab, to read only. HTML and scripts show as text and do not run, and any other file has "Show in Finder".
+- **Files on the Artifacts tab.** The files your agent names stand there too, the ten newest first.
+- **Which files the board opens.** Those in the project's folder, and only when you press. For a file in the folder of another session it asks once, and the settings list the folders you said yes to. It leaves out names that look like they hold a secret,
+  and a path in a teammate's words has "Copy path" alone.
+- **More paths have buttons**: those of pictures, PDF and office files, and a path between backticks in your words and your agent's.
+- **Sign in with a button.** When Antigravity, Codex or Bob is signed out, the ask on the card, the first steps and the start page have the button "Sign in", which opens a terminal window with the sign-in running. Antigravity and Codex go on by themselves
+  once you are signed in. For Bob choose "Try again".
+- **No login page by itself.** Signed out, Antigravity could open the browser whenever the board started it. The board now asks it first, and then asks you on the card.
+- **Attach files.** A paper clip beside the box opens your system's choice of files, several at once. It is on a card's box, on the answer to an ask and on the form of a new card. Pasting and dropping work as before.
+- **Buttons look like buttons.** Every plain button has a slight tint and a clearer line, on the board and on the start page. The button inside "Send to" has a stronger one, and a chosen option has a line twice as thick.
+- **Windows, for IBM Bob.** The one line that installs River Board works there in Git Bash: it asks, updates and uninstalls. Before, it stopped with an error at its start. It was tried with a stand-in for Bob, not with Bob itself.
+- **Fixed: a card you tick private leaves the team at once**, also while its last change is on the way or the board asks you about sharing. When a private card is deleted, the cards under it stay private.
+- **Fixed: a press is no longer lost** when something on the board changed while the mouse button was down.
+- **Fixed: an ask that only holds a note closes when you send the note**, whatever answers your agent added to it.
+- **Your team's server needs 0.59.0 for**: "No, thanks" to a suggestion, a private card that leaves the team at once, also after a restart of the server, hiding the titles of work cards of somebody who left, and the word that a colleague's older board
+  does not show the backlog or the team's knowledge. The rest works with 0.55.0 or newer.
 
 ## 0.58.0 (2026-12-28)
 
