@@ -1094,6 +1094,8 @@ function deadlineMark() { return []; }
 function planShown() { return false; }
 function newStreamPrivacy() { return {}; }
 function drawPrivateChoice() {}
+function drawBoardsTick() {}
+function drawPrivateStopped() {}
 """ + "const sendingNow = new Set(), SENT_ONCE = 'sent once', onTheWay = {};\nlet lastPressAt = 0;\nfunction showSending() {}\nfunction showAnswerGoing() {}\n" + "\n".join(page_function(name) for name in ("sendOnce", "sendAnswer", "pressId", "takeOut", "noLongerOnTheWay", "boxHolds", "inTheBox", "failedBack", "bringBack", "sendingLines", "notSentLines", "questionOf", "forgetOldAnswer", "sendNote")) + "\n"
 
     def page_helpers(self, html=None):
