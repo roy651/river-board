@@ -403,7 +403,7 @@ const result = {}; await click("knowdraft-%s"); result.old = news(); await cance
 await click("knowBackTo"); answerKnow = (body) => body.draft ? { gone: true } : { draft: begun(body, { own: true, fields: Object.assign({}, body.rest, { tags: body.rest.tags.split(", ") }) }) }; await click("knowNext"); result.rest = rest(); result.news = news(); result.sent = sentKnow.slice(-1)[0]; finish(result);
 """ % (old["id"], draft["id"]))
         self.assertEqual((result["old"], result["wrong"]), ("You began this earlier. Change what you like.", "This proposal was saved or deleted in another window. To save it as a new item, press Back and Next."))
-        self.assertEqual((result["rest"], result["news"]), (["Rule", "Everywhere, for me", "Why: Alice asked.", "release"], "The proposal is gone: this is a new entry"))
+        self.assertEqual((result["rest"], result["news"]), (["Rule", "Everywhere, for me", "Why: Alice asked.", "release"], "The proposal is gone: this is a new item"))
         self.assertEqual(result["sent"]["rest"], {"kind": "rule", "scope": "me", "text": "Why: Alice asked.", "tags": "release"})
 
     def test_escape_is_taken_before_the_browser_and_a_closed_dialog_opens_again(self):
