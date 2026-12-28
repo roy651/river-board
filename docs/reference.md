@@ -105,11 +105,14 @@ check off there.
   find it again from the Pins side.
 - **Links and paths**: web addresses open in a new tab, and file paths show as chips with a "Copy path" button.
 - **Open**: a path of a file that is there has Open beside Copy path. It shows the file in a new tab, to read only: text (the first
-  2 MB), Markdown, pictures and PDF (up to 25 MB). HTML, SVG and scripts show as text and never run. Any other file has Show in
-  Finder (Show in Explorer on Windows, Show its folder on Linux), and so has the page of an opened file. The board itself starts no file.
-  It opens files in the project's folder and in the folder of a session of this board, with links followed to where they lead. It does not
-  open anything of `.git` or of the board's own folder except attachments, files of another user, and files whose name says that they may
-  hold a secret (`.env`, `*.pem`, `*.key`, `id_*`, `api_key.txt`, `credentials.json` and the like): there the chip's title says why. A
+  2 MB), Markdown, pictures and PDF (up to 25 MB). HTML, SVG and scripts show as text and do not run. A PDF opens in the browser's own
+  viewer. Any other file has Show in Finder (Show in Explorer on Windows, Show its folder on Linux), and so has the page of an opened file. The
+  board itself starts no file.
+  It opens files in the project's folder, with links followed to where they lead. For a file in the folder of a session of this board the
+  button says "Open...": the first press asks "Also open files from" that folder, and it counts from your yes on. The settings menu lists
+  these folders, each with Take away. It does not open anything of `.git` or of a board's own folder except attachments, files of
+  another user, and files whose name says that they may hold a secret (`.env`, `*.pem`, `*.key`, `id_rsa`, `api_key.txt`,
+  `credentials.json` and the like): there the chip's title says why. A hard link counts as a file of the folder it stands in. A
   path in a teammate's words, in a pin, in a discussion or in the morning digest has Copy path alone.
 - **Paths between backticks**: in your and your agent's words, a text between backticks that is one path shows as such a chip too. A path with
   spaces and a bare name such as `report.md` do so when the file is there, since they could also be a command or code (`cat out/a.md`,
@@ -365,6 +368,9 @@ Open asks with `POST /api/files/open`, from the board's own page only, and gets 
 file for an hour, in the server's memory, and is not the board's token. Each use of the address looks the file up again. The file's text
 is in a frame with a sandbox policy, so nothing in it can reach the board. `POST /api/files/look` says which of a card's paths are there
 and may be opened, without reading them, and `POST /api/files/show` shows a file in its folder.
+
+The folders you said yes to are kept outside the project, in `~/.river-board/trust`, for this board alone. A folder counts while it is the same one at
+the same path. Another user of the same computer who can reach the board's port can do what you can do on the page, opening files included.
 
 ## Requirements
 

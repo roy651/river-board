@@ -940,9 +940,13 @@ a { color: var(--accent); overflow-wrap: anywhere; }
 .pathchip code { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
 .pathchip button { font-size: 11px; padding: 0 6px; border: 0; background: none; color: var(--muted); }
 .pathchip button:hover { color: var(--fg); }
-.pathchip:has(button[id]) { flex-wrap: wrap; }
+.pathchip:has(.pathpair) { flex-wrap: wrap; }
+.pathpair { display: inline-flex; gap: 4px; white-space: nowrap; }
 .pathchip button[id] { color: var(--accent); }
-.pathchip button[id], .pathchip button[id] + button { white-space: nowrap; }
+.folderask { display: flex; flex-direction: column; gap: 8px; width: fit-content; max-width: 100%; margin: 4px 0; padding: 10px 12px; border: 1px solid var(--warn); border-radius: 4px; background: var(--warn-soft); font-size: 13px; }
+.folderask code { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.openrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.openfolder { min-width: 0; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .pathchip .err { font-size: 12px; }
 .ztime { border-bottom: 1px dotted var(--muted); }
 .pinrow { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; gap: 6px; align-items: start; border-radius: 4px; }
@@ -1137,6 +1141,10 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
             <label class="check"><input type="checkbox" id="pinsShow"> Show pins</label>
             <label class="check"><input type="checkbox" id="logShow"> Show the log</label>
             <label class="check"><input type="checkbox" id="stickyShow"> Keep the header in view</label>
+          </section>
+          <section class="menugroup" id="menuFilesGroup" aria-labelledby="menuFiles" hidden><h3 id="menuFiles">Files from other folders</h3>
+            <div class="hint">Open also shows files from these folders of your sessions.</div>
+            <div class="stack" id="openFolders"></div>
           </section>
           </div>
           </div>
@@ -2162,17 +2170,22 @@ function rich(tag, cls, text) { const e = el(tag, cls); e.append(richText(text, 
 function timed(tag, cls, text) { const e = el(tag, cls); e.append(zoneTimes(text)); return e; }
 
 // Open and Show in Finder on the paths of a card (board_files.py on the server). The page asks once per card shown which of its paths
-// name a file that may be opened, all in one request, and again when a line names one. Nothing is read before a press.
-const filesOf = {};  // card id -> { key: what was asked last, found: Map of a path -> { path: the real one, kind } or { why }, show: the button's words }
+// name a file that may be opened, all in one request, and again when the card changed. Nothing is read before a press.
+const filesOf = {};  // card id -> { key: what was asked last, found: Map of a path -> { path: the real one, kind }, { why } or { folder, kind }, show: the button's words }
 let filesInPane = "";
+let folderAsk = null;   // the open question whether files of a session's folder may be opened: { card, id: of the button }
+let fileSaid = null;    // why the last press opened nothing: { id: of the button, words }
 function filesHere(s) { return !!(window.board && window.board.files) && !s.disc && !s.run && !(s.repeat && s.repeat.by === "server"); }  // the digest quotes the team
-// Whose words may name a file: the person's own and their agents'. What the board writes of a press can hold the title of a teammate's card.
-function isOwnLine(t) { return !!t && (t.who === "claude" || (t.who === "you" && t.kind !== "click")); }
-function isOwnItem(i) { return !!i && i.askedBy !== "team" && i.kind !== "team" && !i.by && !i.goOn; }
+// Whose words may name a file: the person's own and their agents'. What the board writes of a press can hold the title of a teammate's card,
+// and so can the note that a card taken from the team's backlog starts with.
+function isOwnLine(t) { return !!t && (t.who === "claude" || (t.who === "you" && t.kind !== "click" && !holdsTheirs(state.items.find(i => i.id === t.item)))); }
+function isOwnItem(i) { return !!i && i.askedBy !== "team" && i.kind !== "team" && !i.by && !i.goOn && !holdsTheirs(i); }
+function holdsTheirs(i) { return !!i && !!(i.titleBy || i.passed); }
 function isOwnBlock(s, b) { return !!b && typeof b === "object" && !b.overview && !s.team; }
 // Whether a chip stands in such words, by the place it is drawn in. In any other place it is not.
+const FILE_PLACES = ".pinrow, .item, .turn, .newbox";
 function isInOwnWords(s, chip) {
-  const place = chip.closest(".pinrow, .item, .turn, .newbox");
+  const place = chip.closest(FILE_PLACES);
   if (!place) return false;
   if (!place.matches(".pinrow, .item")) return true;  // an agent's turn, and its lines that are new
   const from = place.matches(".item") ? { item: place.id.slice(("src-" + s.id + "-i").length) } : JSON.parse(place.dataset.source);
@@ -2187,60 +2200,100 @@ function pathInCode(text) {
   const isPlain = text.includes("/") && !/[\s,]/.test(text) && (/^[~./]/.test(text) || !text.split("/")[0].includes("."));
   return isPlain || pathAtStart(text) === text ? "path" : "maybe";
 }
-// Puts the button on each chip under `node` that may have one, and gives back the paths there. `part`: for the ids of a text drawn later.
-// A path between backticks becomes a chip here, so that it stays code in a teammate's words.
-function offerFiles(s, node, part = "") {
+// Puts the button on each chip under `node` that may have one, and gives back the paths there. A path between backticks becomes a chip here, so
+// that it stays code in a teammate's words. A button is named by its place and its path, so that the focus stays with the file when lines come.
+function offerFiles(s, node) {
   if (!filesHere(s)) return [];
-  const paths = [], known = filesOf[s.id];
+  const paths = [], known = filesOf[s.id], times = {};
   for (const code of [...node.querySelectorAll("code.inline")].filter(code => isInOwnWords(s, code))) {
     const path = code.textContent, kind = pathInCode(path), file = known && known.found.get(path);
     if (kind) paths.push(path);
-    if (kind === "path" || (kind && file && !file.why)) code.replaceWith(pathChip(path));
+    if (kind === "path" || (kind && file && file.path)) code.replaceWith(pathChip(path));
   }
-  const chips = [...node.querySelectorAll(".pathchip")].filter(chip => isInOwnWords(s, chip));
-  chips.forEach((chip, n) => fileButton(s, chip, "open-" + s.id + "-" + part + n));
-  return paths.concat(chips.map(chip => chip.firstChild.textContent));
+  for (const chip of [...node.querySelectorAll(".pathchip")].filter(chip => isInOwnWords(s, chip))) {
+    const path = chip.firstChild.textContent, id = "open-" + (chip.closest(FILE_PLACES).id || "new-" + s.id) + "-" + path;
+    times[id] = (times[id] || 0) + 1;
+    fileButton(s, chip, id + "-" + times[id]);
+    paths.push(path);
+  }
+  return paths;
 }
 function fileButton(s, chip, id) {
   const path = chip.firstChild.textContent, known = filesOf[s.id], file = known && known.found.get(path);
+  if (fileSaid && fileSaid.id === id) { const said = el("span", "err", fileSaid.words); said.setAttribute("role", "status"); chip.append(said); }
   if (!file) return;
   if (file.why) { chip.title = file.why; return; }
-  const opens = file.kind !== "other", words = opens ? "Open" : known.show, b = el("button", null, words);
-  b.type = "button"; b.id = id; b.title = words + ": " + file.path;
-  b.addEventListener("click", async () => {
-    // The tab is opened within the press, or the browser holds it back, and gets its address with the server's answer.
-    const tab = opens ? window.open("", "_blank") : null;
-    if (tab) tab.opener = null;
-    try {
-      if (!opens) { await window.board.files.show(path); return; }
-      if (!tab) throw new Error("The browser held back the new tab. Allow pop-ups for the board's page.");
-      const { address } = await window.board.files.open(path);
-      tab.location.replace(location.origin + address);
-    } catch (e) {
-      if (tab) tab.close();
-      const said = chip.querySelector(".err") || el("span", "err"); said.setAttribute("role", "status");
-      said.textContent = e instanceof TypeError ? "The board's server does not answer." : e && e.message || "Not opened."; chip.append(said);
-    }
+  const words = file.kind !== "other" ? "Open" : known.show, b = el("button", null, words + (file.folder ? "..." : "")), pair = el("span", "pathpair");
+  b.type = "button"; b.id = id; b.title = words + ": " + (file.path || path);
+  b.addEventListener("click", () => {
+    if (!file.folder) { openFile(id, path, file); return; }
+    folderAsk = folderAsk && folderAsk.id === id ? null : { card: s.id, id }; render(); if (folderAsk) focusFirst("folderno");
   });
-  chip.insertBefore(b, chip.children[1]);
+  pair.append(b, chip.querySelector("button")); chip.firstChild.after(pair);
+  if (file.folder && folderAsk && folderAsk.id === id) chip.after(folderQuestion(id, path, file));
 }
-// Asks for the files of an open card: `named` is what cardThings read, `shown` the paths of its chips.
-function askForFiles(s, named, shown, inPane) {
+// Asked once for a folder, before the first file from it: the whole path, as the server says it. The file opens with the yes.
+function folderQuestion(id, path, file) {
+  const box = el("span", "folderask"), words = el("span", null, "Also open files from "), yes = el("button", "small", "Yes, this folder"), no = el("button", "small", "Cancel"), row = el("span", "row");
+  const close = () => { folderAsk = null; render(); focusFirst(id); };
+  words.id = "folderwords"; words.append(el("code", null, file.folder), "?"); box.setAttribute("role", "alertdialog"); box.setAttribute("aria-labelledby", "folderwords");
+  yes.type = no.type = "button"; yes.id = "folderyes"; no.id = "folderno";
+  yes.addEventListener("click", () => { folderAsk = null; openFile(id, path, file); });
+  no.addEventListener("click", close);
+  box.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); close(); } });
+  row.append(yes, no); box.append(words, row); return box;
+}
+// Opens a file, or shows it in its folder. With `file.folder` the person has just said yes to that folder.
+async function openFile(id, path, file) {
+  // The tab is opened within the press, or the browser holds it back, and gets its address with the server's answer.
+  const opens = file.kind !== "other", tab = opens ? window.open("", "_blank") : null;
+  if (tab) tab.opener = null;
+  fileSaid = null;
+  try {
+    if (file.folder) { await window.board.files.allow(path, file.folder); forgetAllAsked(); }
+    if (!opens) await window.board.files.show(path);
+    else if (!tab) throw new Error("The browser held back the new tab. Allow pop-ups for the board's page.");
+    else tab.location.replace(location.origin + (await window.board.files.open(path)).address);
+  } catch (e) {
+    if (tab) tab.close();
+    fileSaid = { id, words: e instanceof TypeError ? "The board's server does not answer." : e && e.message || "Not opened." };
+  }
+  render();
+}
+// Asks for the files of an open card: `named` are the paths that cardThings read, `shown` those of its chips, `changed` when the card last changed.
+function askForFiles(s, changed, named, shown, inPane) {
   if (!filesHere(s)) return;
-  const paths = [...new Set(named.paths.concat(shown))];
+  const paths = [...new Set(named.concat(shown))];
   if (!paths.length) return;
   if (inPane && filesInPane !== s.id) { filesInPane = s.id; forgetAsked(s.id); }
-  const known = filesOf[s.id] || (filesOf[s.id] = { key: "", found: new Map(), show: "" }), key = named.times + " " + paths.length;
+  const known = filesOf[s.id] || (filesOf[s.id] = { key: "", found: new Map(), show: "" }), key = JSON.stringify([changed, paths]);
   if (known.key === key) return;
   known.key = key;
   window.board.files.look(paths).then(({ files, show }) => {
-    const found = new Map(Object.entries(files)), words = (map) => JSON.stringify([...map]), changed = words(found) !== words(known.found);
+    const found = new Map(Object.entries(files)), words = (map) => JSON.stringify([...map]), isNew = words(found) !== words(known.found);
     known.found = found; known.show = show;
-    if (changed) renderSoon();
+    if (isNew) renderSoon();
   }, () => {});  // the chips keep Copy path, and the card asks again when it is opened again
 }
-// A card that is opened again asks again.
-function forgetAsked(id) { if (filesOf[id]) filesOf[id].key = ""; }
+// A card that is opened again asks again, and its question is gone.
+function forgetAsked(id) { if (filesOf[id]) filesOf[id].key = ""; if (folderAsk && folderAsk.card === id) folderAsk = null; }
+function forgetAllAsked() { for (const id of Object.keys(filesOf)) filesOf[id].key = ""; }
+
+// The settings menu: the folders of sessions that the person said yes to, each with a way back. Without one the group is not shown.
+async function loadOpenFolders(action) {
+  if (!(window.board && window.board.files)) return;
+  const box = document.getElementById("openFolders"), err = el("div", "err");
+  try {
+    const { folders } = await (action || window.board.files.folders)();
+    document.getElementById("menuFilesGroup").hidden = !folders.length;
+    box.replaceChildren(...folders.map(({ folder, stands }) => {
+      const row = el("div", "openrow"), words = el("span", "openfolder", folder), off = el("button", null, "Take away"); off.type = "button"; off.setAttribute("aria-label", "Take away " + folder);
+      if (!stands) words.append(el("span", "hint", " is not there any more, or is another folder now: its files do not open"));
+      off.addEventListener("click", async () => { off.disabled = true; await loadOpenFolders(() => window.board.files.takeAway(folder)); forgetAllAsked(); render(); });
+      row.append(words, off); return row;
+    }));
+  } catch (e) { err.textContent = "The folders could not be read."; box.append(err); }
+}
 
 // A table may come as head and rows, or as v: [[header cells], [row cells], ...] with no head or rows.
 function tableParts(b) { const fromV = !b.head && !b.rows && Array.isArray(b.v); return { head: fromV ? b.v[0] : b.head, rows: (fromV ? b.v.slice(1) : b.rows) || [] }; }
@@ -3875,7 +3928,7 @@ function keptAnswers(s, f) {
     const drawText = () => { const said = el("div", "said claude"); said.append(structuredBox(text)); d.append(pinnable(said, s.id, { from: "talk", talk: t.id }, text)); };
     line.append(el("time", null, showTime(t.at, showTime(t.at, "day") === today ? "time" : "stamp")), " ", el("span", "keptq", answerTitle(t)));
     // The click and not the toggle event, which also comes when the page itself opens the line.
-    line.addEventListener("click", () => { keepAnswer(t.id, !d.open); if (d.children.length === 1) { drawText(); offerFiles(s, d, t.id + "-"); } });
+    line.addEventListener("click", () => { keepAnswer(t.id, !d.open); if (d.children.length === 1) { drawText(); offerFiles(s, d); } });
     d.append(line);
     d.open = t.id in answersOpen ? answersOpen[t.id] : n === 0 && !inFindings && long();
     if (d.open) drawText();
@@ -5579,9 +5632,7 @@ function cardThings(s, f) {
   }
   (Array.isArray(s.blocks) ? s.blocks : []).forEach((b, block) => { if (b && b.t !== "note") add(writer(null, s.blocksAt || s.updatedAt), s.blocksAt || s.updatedAt, { block }, blockLinks(b), null, isOwnBlock(s, b) ? blockPaths(b) : []); });
   const things = thingsOf(sources, filesOf[s.id]);
-  // What askForFiles asks for: the paths, the newest first, and how often one is named.
-  const paths = sources.flatMap(source => source.paths).reverse();
-  return Object.assign(things, { named: { paths, times: paths.length } });
+  return Object.assign(things, { named: sources.flatMap(source => source.paths).reverse() });  // what askForFiles asks for, the newest first
 }
 // What reads the texts of one card: `add` notes what came up at one place, in `sources`. `withPaths`: also the file paths.
 function thingReader(id, withPaths) {
@@ -5620,7 +5671,7 @@ function thingsOf(sources, files) {
     for (const file of source.files) if (!things.has("file " + file.id)) things.set("file " + file.id, Object.assign({ key: "file " + file.id, file }, first));
     for (const path of files ? source.paths : []) {
       const found = files.found.get(path);
-      if (found && !found.why && !things.has("path " + found.path)) things.set("path " + found.path, Object.assign({ key: "path " + found.path, path, found }, first));
+      if (found && found.path && !things.has("path " + found.path)) things.set("path " + found.path, Object.assign({ key: "path " + found.path, path, found }, first));
     }
     for (const link of source.links) {
       const id = artifactId(link.href), key = id ? "artifact " + id : link.href, known = things.get(key);
@@ -5998,7 +6049,7 @@ function renderStream(s, inPane) {
   if (note && inTop) card.append(note);
   card.append(scene);
   if (note && !inTop) card.append(note);
-  askForFiles(s, things.named, offerFiles(s, face), inPane);
+  askForFiles(s, f.newest, things.named, offerFiles(s, face), inPane);
   return card;
 }
 // The row of an open card's tabs, each [key, label, count, whether it needs the person], with `tab` chosen.
@@ -6535,7 +6586,7 @@ function showMenuTip(button) { for (const b of menu.querySelectorAll(".infobtn")
 menu.addEventListener("click", (ev) => { const b = ev.target.closest(".infobtn"); showMenuTip(b && b.getAttribute("aria-expanded") !== "true" ? b : null); });
 function showMenu(open) {
   menu.hidden = !open; cog.setAttribute("aria-expanded", String(open));
-  if (open) { fitMenu(); showVersion(); showBobAlone(); showAntigravityAlone(); showCodexAlone(); }
+  if (open) { fitMenu(); showVersion(); showBobAlone(); showAntigravityAlone(); showCodexAlone(); loadOpenFolders(); }
   if (!open) { titleForm.hidden = true; clocksForm.hidden = true; askBobAlone(false); askAntigravityAlone(false); askCodexAlone(false); showMenuTip(null); }
   // A closed menu forgets a time zone name that was typed but not applied.
   if (!open) { menuHint.textContent = ""; showTzChoice(); }

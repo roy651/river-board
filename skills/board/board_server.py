@@ -341,6 +341,10 @@ STAND_IN = """
       look: (paths) => call("POST", "/api/files/look", { page: true, paths }),
       open: (path) => call("POST", "/api/files/open", { page: true, path }),
       show: (path) => call("POST", "/api/files/show", { page: true, path }),
+      // The folders of sessions that the person said yes to: the yes for the folder of a file, all of them, and one taken away.
+      allow: (path, folder) => call("POST", "/api/files/allow", { page: true, path, folder }),
+      folders: () => call("POST", "/api/files/folders", { page: true }),
+      takeAway: (folder) => call("POST", "/api/files/takeaway", { page: true, folder }),
     },
     // The ice box (board_ice.py): {action: "put", card}, or {action: "add", text, owner, area, press} for an idea. Take off
     // ice is `reopen` without a text.
@@ -2203,8 +2207,8 @@ def main():
     server.version = plugin_version()
     server.project = project
     server.explaining = threading.Lock()  # one Explain call at a time on this board
-    server.files = board_files.Files(server.store, project)
     server.store.driver = board_driver.Driver(server.store, board_dir, project)
+    server.files = board_files.Files(server.store, project, server.store.driver.trust)
     server.store.connect = board_connect.Connect(server.store, project)
     server.store.unseen = board_uses.Unseen(server.store, project)
     server.store.unseen.start()

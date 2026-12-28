@@ -24,6 +24,7 @@ from disc_people import Person
 from test_board import CHROME, BoardTest, wait_until
 
 import board_files
+import board_trust
 from board_cards import Refused
 
 TRAP = '</pre></script><script>parent.document.title = "ran"; document.title = "ran"; top.name = "ran"</script><img src=x onerror="document.title=\'ran\'">'
@@ -63,10 +64,24 @@ class FilesCase(unittest.TestCase):
         self.project, self.outside = self.base / "web-shop", self.base / "outside"
         for folder in (self.project / "out", self.outside):
             folder.mkdir(parents=True)
+        kept = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.base / "kept")})
+        kept.start()
+        self.addCleanup(kept.stop)
         self.report = self.put("out/report.md", "# Report\n\nAll orders are in.")
         self.secret = self.outside / "private.md"
         self.secret.write_text("private")
-        self.files = board_files.Files(Store(), self.project)
+        self.files = self.board()
+
+    def board(self, *folders, project=None):
+        """The board as it is after a start, with sessions in these folders."""
+        project = project or self.project
+        return board_files.Files(Store(*folders), project, board_trust.Trust(project))
+
+    def allowed(self, folder, path, project=None):
+        """The board once the person said yes to the folder of this file."""
+        files = self.board(folder, project=project)
+        files.act("allow", {"path": str(path), "folder": str(folder)})
+        return files
 
     def put(self, name, text="words"):
         path = self.project / name
@@ -99,11 +114,11 @@ class WhatMayBeOpenedTest(FilesCase):
             self.assertEqual(self.why(path), board_files.OUTSIDE, path)
 
     def test_a_path_outside_is_refused_without_a_look_at_the_disk(self):
-        roots = self.files.roots()
+        folders = self.files.folders()
         with mock.patch.object(Path, "resolve", side_effect=AssertionError("looked")), mock.patch.object(os, "stat", side_effect=AssertionError("looked")), mock.patch.object(os, "lstat", side_effect=AssertionError("looked")):
             for path in (str(self.secret), "../outside/none.md", "//server.example.com/share/a.md"):
                 with self.assertRaises(Refused):
-                    self.files.find(path, roots)
+                    self.files.find(path, folders)
 
     def test_a_link_out_is_not_followed_and_a_link_inside_is(self):
         (self.project / "out/away.md").symlink_to(self.secret)
@@ -153,12 +168,16 @@ class WhatMayBeOpenedTest(FilesCase):
             self.assertEqual(self.why("out/report.md"), "It cannot be read.")
 
     def test_names_that_hold_secrets_in_any_letter_case(self):
-        refused = [".env", ".env.local", "out/.ENV", "prod.env", "server.pem", "Server.PEM", "deploy.key", "id_ed25519", "ID_rsa.txt", "api_key.txt", "apiKey.json", "access-token.txt", "secrets.yaml", "secrets.prod.yaml",
-                   "Password.md", ".ssh/config.txt", "credentials.json", ".aws/config.ini", ".npmrc", "shop.p12", ".env.d/shop.md"]
+        refused = """.env .env.local out/.ENV prod.env .env.d/shop.md server.pem Server.PEM deploy.key id_ed25519 ID_rsa.txt id_ed25519_sk.pub .ssh/config.txt .aws/config.ini .npmrc shop.p12 secrets/shop.md
+            api_key.txt apiKey.json access-token.txt secrets.yaml secrets.prod.yaml Password.txt credentials.json client_secret_123.apps.example.com.json credentials-prod.json secrets-prod.yaml
+            secrets_backup.txt token_2026.txt password-list.txt passwords2.txt key1.txt apikeys.txt APIKey.txt privatekey.txt accesstoken.json oauth_creds.json service-account.json gh/hosts.yml
+            kubeconfig.yaml terraform.tfvars.json .dockercfg.json .claude.json .vault-pass.txt credentials server.key.txt""".split()
         for name in refused:
             self.put(name)
             self.assertEqual(self.why(name), board_files.SECRET, name)
-        for name in ("key_findings.md", "monkey.md", "keyboard.md", "environment.md", "tokenizer.py", "video_1.md", "secretary.txt"):
+        opened = """key_findings.md key_findings.txt monkey.md monkey.txt keyboard.md environment.md tokenizer.py video_1.md hosts.yml tokens.css design-tokens.json token.py keys.md primary-key.sql foreign_key.sql
+            sort-key.ts password.tsx forgot-password.html id_mapping.py id_cards.md .env.example credentials.md src/token/orders.csv""".split()
+        for name in opened:
             self.put(name)
             self.assertEqual(self.why(name), "opened", name)
 
@@ -167,6 +186,8 @@ class WhatMayBeOpenedTest(FilesCase):
         (self.project / "plain.md").symlink_to(self.project / ".env")
         (self.project / "deploy.key").symlink_to(self.report)
         self.assertEqual([self.why("plain.md"), self.why("deploy.key")], [board_files.SECRET] * 2)
+        # The look says so already, and does not offer what the read would refuse.
+        self.assertEqual(self.files.act("look", {"paths": ["plain.md"]})["files"], {"plain.md": {"why": board_files.SECRET}})
 
     def test_nothing_of_git_and_of_the_board_but_its_attachments(self):
         for name in (".git/config.txt", ".GIT/notes.md", "sub/.git/notes.md", ".claude/board/server.json", ".Claude/Board/server.json", ".claude/board/data/items/a.json", "sub/.claude/board/server.json"):
@@ -189,27 +210,118 @@ class WhatMayBeOpenedTest(FilesCase):
 
     @unittest.skipUnless(sys.platform == "darwin", "the disk of a Mac does not tell letter cases apart")
     def test_a_project_named_in_another_letter_case(self):
-        files = board_files.Files(Store(), str(self.project).replace("web-shop", "Web-Shop"))
+        files = self.board(project=str(self.project).replace("web-shop", "Web-Shop"))
         self.assertEqual(files.project, self.project)
         self.assertEqual(self.why("OUT/Report.md", files), "opened")
 
-    def test_the_folder_of_a_session_of_this_board(self):
+    def test_an_accent_written_in_two_ways(self):
+        project = self.base / "cafe\u0301"
+        project.mkdir()
+        (project / "a.md").write_text("a")
+        files = self.board(project=project)
+        self.assertEqual([self.why(str(self.base) + "/caf\u00e9/a.md", files), self.why(str(project / "a.md"), files)], ["opened"] * 2)
+
+    def test_what_was_opened_is_compared_with_the_path(self):
+        """The file is exchanged while it is opened: another file is under the handle than at the path."""
+        found, other = self.files.find("out/report.md"), self.put("out/other.md", "other")
+        with mock.patch.object(board_files, "walk_open", lambda root, parts: os.open(other, os.O_RDONLY)), mock.patch.object(board_files, "real_path_of", lambda handle, path: self.report):
+            with self.assertRaises(Refused):
+                self.files.read(found, 100)
+
+    def test_a_project_in_the_folder_of_a_board(self):
+        project = self.base / "other/.claude"
+        (project / "board/attachments").mkdir(parents=True)
+        for name in ("board/server.json", "board/attachments/a.md", "notes.md"):
+            (project / name).write_text("x")
+        files = self.board(project=project)
+        self.assertEqual([self.why(name, files) for name in ("board/server.json", "board/attachments/a.md", "notes.md")], ["It is the board's own, so River Board does not open it.", "opened", "opened"])
+
+
+class FolderOfASessionTest(FilesCase):
+    ASKS = "Its folder is not one that you said yes to. Press Open... on its card."
+
+    def test_a_session_alone_opens_nothing(self):
+        files = self.board(self.outside)
+        with mock.patch.object(os, "lstat", side_effect=lambda path: self.fail("looked at " + str(path))):
+            folders = ([(str(files.project), files.project)], [(str(self.outside), self.outside)])
+            with self.assertRaises(board_files.NotAllowed):
+                files.find(str(self.secret), folders)
+        # The page may ask about the folder. Whether the file is there is not said.
+        paths = [str(self.secret), str(self.outside / "none.md"), str(self.outside / "a.xlsx"), str(self.outside / ".env"), str(self.base / "elsewhere.md")]
+        self.assertEqual(list(files.act("look", {"paths": paths})["files"].values()),
+                         [{"folder": str(self.outside), "kind": "markdown"}] * 2 + [{"folder": str(self.outside), "kind": "other"}, {"why": board_files.SECRET}, {"why": board_files.OUTSIDE}])
+        for action in ("open", "show"):
+            with self.assertRaises(board_files.NotAllowed):
+                files.act(action, {"path": str(self.secret)})
+
+    def test_the_yes_counts_for_this_folder_and_this_board_and_can_be_taken_back(self):
         (self.outside / ".git").mkdir()
         (self.outside / ".git/a.md").write_text("a")
-        files = board_files.Files(Store(self.outside), self.project)
+        files = self.allowed(self.outside, self.secret)
         self.assertEqual([self.why(str(self.secret), files), self.why("../outside/private.md", files)], ["opened"] * 2)
         self.assertIn("git's own", self.why(str(self.outside / ".git/a.md"), files))
-        # A session in the home folder, above it, or in a folder that is gone gives nothing.
-        with mock.patch.dict(os.environ, {"HOME": str(self.outside)}):
-            for folder in (self.outside, self.base, "/", self.base / "gone", "outside", 7):
-                self.assertEqual(self.why(str(self.secret), board_files.Files(Store(folder), self.project)), board_files.OUTSIDE, folder)
-        # Nor does one inside the board's own folder open that.
+        # After a new start too, without the session, but not on another board.
+        self.assertEqual(self.why(str(self.secret), self.board()), "opened")
+        other = self.base / "other-shop"
+        other.mkdir()
+        self.assertEqual(self.why(str(self.secret), self.board(self.outside, project=other)), self.ASKS)
+        # It is kept outside the project, for this person alone.
+        [kept] = (self.base / "kept/trust").glob("*.json")
+        self.assertEqual((kept.stat().st_mode & 0o777, list(json.loads(kept.read_text())["openFrom"])), (0o600, [str(self.outside)]))
+        address = files.act("open", {"path": str(self.secret)})["address"]
+        self.assertEqual(files.act("folders", {}), {"folders": [{"folder": str(self.outside), "stands": True}]})
+        self.assertEqual(files.act("takeaway", {"folder": str(self.outside)}), {"folders": []})
+        self.assertEqual([self.why(str(self.secret), files), self.why(str(self.secret), self.board())], [self.ASKS, board_files.OUTSIDE])
+        with self.assertRaises(Refused):
+            files.get(address, "", "http://127.0.0.1:9")
+
+    def test_the_yes_is_to_the_folder_that_was_shown(self):
+        files = self.board(self.outside)
+        for path, folder in ((self.secret, self.base), (self.secret, None), (self.base / "a.md", self.base), (self.report, self.outside)):
+            if path == self.report:
+                files.act("allow", {"path": str(path), "folder": str(folder)})  # of the project: nothing to say yes to
+            else:
+                with self.assertRaises(Refused):
+                    files.act("allow", {"path": str(path), "folder": folder and str(folder)})
+        self.assertEqual(files.act("folders", {}), {"folders": []})
+
+    def test_another_folder_at_its_place_does_not_count(self):
+        folder = self.base / "sess"
+        folder.mkdir()
+        (folder / "private.md").write_text("fine")
+        path = str(folder / "private.md")
+        files = self.allowed(folder, path)
+        self.assertEqual(self.why(path, files), "opened")
+        shutil.move(folder, self.base / "moved")
+        folder.symlink_to(self.outside)
+        self.assertEqual(self.why(path, files), self.ASKS)
+        folder.unlink()
+        folder.mkdir()
+        (folder / "private.md").write_text("another")
+        self.assertEqual(self.why(path, files), self.ASKS)
+        self.assertEqual(files.act("folders", {}), {"folders": [{"folder": str(folder), "stands": False}]})
+
+    def test_folders_that_cannot_be_allowed(self):
         inner = self.outside / ".claude/board/data/items/a.json"
         inner.parent.mkdir(parents=True)
         inner.write_text("a")
         for folder in (inner.parent, inner.parent.parent, inner.parent.parent.parent):
-            self.assertEqual(self.why(str(inner), board_files.Files(Store(folder), self.project)), board_files.OUTSIDE)
+            self.assertEqual(self.why(str(inner), self.board(folder)), board_files.OUTSIDE)
+        # The .claude folder of another project can be one, and its board stays closed.
+        self.assertIn("board's own", self.why(str(inner), self.board(self.outside / ".claude")))
+        with mock.patch.dict(os.environ, {"HOME": str(self.outside)}):
+            for folder in (self.outside, self.base, "/", self.base / "gone", "outside", 7):
+                self.assertEqual(self.why(str(self.secret), self.board(folder)), board_files.OUTSIDE, folder)
+            (self.base / "way").symlink_to(self.base)
+            self.assertTrue(board_files.is_too_wide(self.base / "way"), "the home folder by another way")
 
+    @unittest.skipUnless(sys.platform == "darwin", "a Mac has a second way to its disk")
+    def test_the_second_way_to_the_disk_of_a_mac(self):
+        self.assertTrue(board_files.is_too_wide(Path("/System/Volumes/Data")))
+        self.assertTrue(board_files.is_too_wide(Path("/System/Volumes/Data/Users")) or not str(Path.home()).startswith("/Users"))
+
+
+class ReadToTheLimitTest(FilesCase):
     def test_a_file_that_grows_is_read_to_the_limit(self):
         path, stop = self.put("grows.log", b"a" * 1000), threading.Event()
 
@@ -251,13 +363,17 @@ class ShownTest(FilesCase):
         self.put("a.html", "<h1>" + TRAP)
         self.put("a.png", picture())
         self.put("a.pdf", pdf("Hello"))
-        for path, part, sandbox in (("a.html", "/content", "sandbox;"), ("out/report.md", "/content", "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox;"), ("a.png", "/raw", "sandbox;"), ("a.pdf", "/raw", ""), ("a.html", "", "")):
+        for path, part, sandbox in (("a.html", "/content", "sandbox;"), ("out/report.md", "/content", "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox;"), ("a.png", "/raw", "sandbox;"), ("a.pdf", "", ""), ("a.html", "", "")):
             headers, _ = self.got(path, part)
             policy = headers["Content-Security-Policy"]
             self.assertTrue(policy.startswith(sandbox + " default-src 'none'" if sandbox else "default-src 'none'"), (path, policy))
             self.assertEqual((headers["X-Content-Type-Options"], headers["Referrer-Policy"], headers["Cache-Control"]), ("nosniff", "no-referrer", "no-store"))
-            self.assertIn("frame-ancestors 'none'" if part == "" else "frame-ancestors http://127.0.0.1:9", policy)
+            self.assertIn("frame-ancestors http://127.0.0.1:9" if part == "/content" else "frame-ancestors 'none'", policy)
             self.assertNotIn("allow-same-origin", policy)
+        # The page around the file reaches its own file's addresses and nothing else of the board.
+        address = self.files.act("open", {"path": "a.html"})["address"]
+        policy, here = self.files.get(address, "", "http://127.0.0.1:9")[0]["Content-Security-Policy"].split("; "), "http://127.0.0.1:9" + address
+        self.assertEqual([part for part in policy if part.split()[0] in ("connect-src", "img-src", "frame-src")], ["img-src " + here + "/raw", "frame-src " + here + "/content", "connect-src " + here + "/show"])
         self.assertNotIn("script-src", self.got("a.html", "/content")[0]["Content-Security-Policy"])
 
     def test_what_could_run_is_text(self):
@@ -288,13 +404,23 @@ class ShownTest(FilesCase):
 
     def test_the_first_bytes_decide_too(self):
         self.put("a.png", "<svg onload=alert(1)>")
-        self.put("b.pdf", "no PDF")
         self.put("c.txt", b"\x7fELF\0\0\0")
-        for name in ("a.png", "b.pdf", "c.txt"):
+        for name in ("a.png", "c.txt"):
             self.assertIn('"kind": "other"', self.got(name)[1], name)
-        for name in ("a.png", "b.pdf"):
+        self.put("b.pdf", "no PDF")
+        for name, part in (("a.png", "/raw"), ("b.pdf", "")):
             with self.assertRaises(Refused):
-                self.got(name, "/raw")
+                self.got(name, part)
+
+    def test_a_picture_that_grew_over_the_limit_is_not_sent(self):
+        path = self.put("a.png", picture())
+        found = self.files.find("a.png")
+        with open(path, "ab") as file:
+            file.truncate(board_files.PICTURE_MAX + 1)
+        with self.assertRaises(Refused):
+            self.files.raw(found)
+
+    def test_other_encodings(self):
         self.put("windows.txt", "gr\u00fcn".encode("utf-16"))
         self.assertIn("<pre>gr\u00fcn</pre>", self.got("windows.txt", "/content")[1])
 
@@ -324,7 +450,14 @@ class ShownTest(FilesCase):
 
     def test_the_name_in_a_header_is_encoded(self):
         self.put('out/b "x"; \u20ac.pdf', pdf("The bill"))
-        self.assertEqual(self.got('out/b "x"; \u20ac.pdf', "/raw")[0]["Content-Disposition"], "inline; filename*=UTF-8''b%20%22x%22%3B%20%E2%82%AC.pdf")
+        self.assertEqual(self.got('out/b "x"; \u20ac.pdf', "")[0]["Content-Disposition"], "inline; filename*=UTF-8''b%20%22x%22%3B%20%E2%82%AC.pdf")
+
+    def test_markdown_with_too_many_marks_in_a_line_is_shown_as_written(self):
+        self.put("marks.md", "` " * (board_files.TICKS_MAX + 1))
+        self.put("fine.md", ("` " * 50 + "\n") * 1000)
+        headers, body = self.got("marks.md", "/content")
+        self.assertEqual(("<script" in body, "script-src" in headers["Content-Security-Policy"], "too many marks to draw" in body), (False, False, True))
+        self.assertIn("<script", self.got("fine.md", "/content")[1])
 
     def test_old_addresses_go(self):
         first = self.files.act("open", {"path": "out/report.md"})["address"]
@@ -345,6 +478,8 @@ class ShownTest(FilesCase):
             answer = self.files.act("look", {"paths": ["out/report.md", str(self.report), "a.docx", "none.md", ".env", str(self.secret)]})
         self.assertEqual(answer["files"], {"out/report.md": {"path": str(self.report), "kind": "markdown"}, str(self.report): {"path": str(self.report), "kind": "markdown"},
                                            "a.docx": {"path": str(self.project / "a.docx"), "kind": "other"}, ".env": {"why": board_files.SECRET}, str(self.secret): {"why": board_files.OUTSIDE}})
+        many = ["out/none.md"] * board_files.LOOK_MAX + ["out/report.md"]
+        self.assertEqual(self.files.act("look", {"paths": many})["files"], {}, "more than one look takes")
         for wrong in (None, "a.md", [1]):
             with self.assertRaises(Refused):
                 self.files.act("look", {"paths": wrong})
@@ -379,7 +514,8 @@ class ShowInFinderTest(FilesCase):
             expected = ["2", "-R", str(path)] if sys.platform == "darwin" else ["1", str(path.parent)]
             self.assertEqual((self.base / "started").read_text().splitlines(), expected)
             (self.base / "started").unlink()
-            for refused in (".env", "../outside/private.md", "none.docx"):
+            self.put("closed.docx").chmod(0)
+            for refused in (".env", "../outside/private.md", "none.docx") + (("closed.docx",) if os.geteuid() else ()):  # one that Open would not open either
                 with self.assertRaises(Refused):
                     self.files.act("show", {"path": refused})
             self.assertFalse((self.base / "started").exists())
@@ -521,6 +657,7 @@ class PageTest(ServerCase):
         self.assertEqual(tab.run("return [document.title, document.getElementById('path').textContent, window.opener, document.referrer, [...document.querySelectorAll('button')].map(b => b.textContent)];")[:3],
                          ["report.md", str(path), None])
         self.assertRegex(tab.run("return document.getElementById('when').textContent"), r"^Last changed \d+ \w+ 20\d\d.* UTC$")
+        self.assertEqual(tab.run("return [...document.querySelector('iframe').sandbox]"), ["allow-scripts", "allow-popups", "allow-popups-to-escape-sandbox"])
         frame = tab.frame("/content")
         shown = lambda: board.browser.run(frame, "return document.getElementById('text') ? [document.querySelector('h4').textContent, document.querySelector('strong').textContent, document.querySelectorAll('td').length, document.querySelector('.codebox pre').textContent.trim(), [...document.querySelectorAll('a')].map(a => a.href), document.querySelectorAll('img, button').length, origin, document.title] : null;")
         self.assertTrue(wait_until(shown, 10))
@@ -545,6 +682,7 @@ return [await tried(async () => (await fetch('""" + self.own + """/')).status), 
         self.open_card(board, "talk")
         board.press("Open")
         tab = board.file_page()
+        self.assertEqual(tab.run("return [document.querySelector('iframe').getAttribute('sandbox')]"), [""])
         frame = tab.frame("/content")
         read = lambda: board.browser.run(frame, "return document.querySelector('pre') ? [document.title, document.scripts.length, document.querySelectorAll('svg, img').length, document.querySelector('pre').textContent.includes('</script>')] : null;")
         self.assertTrue(wait_until(read, 10))
@@ -563,7 +701,8 @@ return [await tried(async () => (await fetch('""" + self.own + """/')).status), 
         board.browser.send("Target.closeTarget", targetId=next(t["targetId"] for t in board.browser.send("Target.getTargets")["targetInfos"] if "/file/" in t["url"] and t["type"] == "page"))
         board.until("document.visibilityState")
         board.click('([...document.querySelectorAll(".pathchip")].find(c => c.textContent.includes(".pdf")).querySelector("button"))')
-        self.assertTrue(wait_until(lambda: len([t for t in board.browser.send("Target.getTargets")["targetInfos"] if "/file/" in t["url"]]) > 0, 10))
+        # A PDF has the tab for itself: a link in it takes the place of nothing of the board's.
+        self.assertTrue(wait_until(lambda: any(t["type"] == "page" and t["url"].endswith("/raw/bill_1.pdf") for t in board.browser.send("Target.getTargets")["targetInfos"]), 10))
 
     def test_which_paths_get_a_button(self):
         self.put("own.md".replace("own", "own-1"))
@@ -629,6 +768,120 @@ return [await tried(async () => (await fetch('""" + self.own + """/')).status), 
         self.assertEqual(board.run("return [document.querySelectorAll('.blocks .pathchip').length, document.querySelectorAll('.blocks .codebox .pathchip').length]"), [1, 0])
         board.press("Open")
         self.assertEqual(board.file_page().run("return document.title"), "report.md")
+
+    def test_words_that_can_be_a_teammates(self):
+        """Words the board wrote from a teammate's: no button, and not asked for."""
+        for n in range(9):
+            self.put("theirs-%d.md" % n)
+        at = "2026-12-20T10:00:00Z"
+        card = lambda id, no, **data: {"op": "set", "collection": "streams", "doc_id": id, "data": dict({"no": no, "title": id, "state": "running", "updatedAt": at, "readAt": at}, **data)}
+        item = lambda id, stream, **data: {"op": "set", "collection": "items", "doc_id": id, "data": dict({"stream": stream, "kind": "question", "status": "open", "title": "One", "at": at}, **data)}
+        says = lambda n: [{"t": "p", "v": "See theirs-%d.md and `out/theirs-%d.md`" % (n, n)}]
+        status, answer = self.restore_write(
+            card("w2", 2, blocks=says(1), team={"role": "recipient", "from": {"id": "avery", "name": "Avery"}, "to": []}), card("w3", 3, blocks=says(2), run={"at": at}), card("w4", 4, blocks=says(3), repeat={"by": "server"}), card("w5", 5, blocks=says(4) + [dict(says(5)[0], overview=True)]),
+            item("go", "w5", askedBy="claude", goOn=True, title="Go on? theirs-6.md", blocks=says(6)),
+            item("w5", "w5", askedBy="you", status="answered", titleBy="Avery", reply="Take this card from the backlog: theirs-7.md", repliedAt=at),
+            line("t7", "Take this card from the backlog: theirs-7.md", who="you", kind="note", item="w5", stream="w5"), line("t8", "I made theirs-8.md of it", stream="w2"))
+        self.assertEqual(status, 200, answer)
+        board = Board(self)
+        board.run("const look = window.board.files.look; window.asked = []; window.board.files.look = (paths) => { asked.push(...paths); return look(paths); };")
+        board.run("""for (const id of ["w2", "w3", "w4", "w5"]) { expanded[id] = true; tabs[id] = "updates"; } render();""")
+        for tab in ("needs", "talk", "updates"):
+            board.run("""for (const id of ["w2", "w3", "w4", "w5"]) tabs[id] = "%s"; render();""" % tab)
+            board.until("filesOf.w5 && filesOf.w5.found.size && filesOf.w2 && filesOf.w2.found.size")
+            buttons = board.run("""return [...document.querySelectorAll(".pathchip button[id]")].map(b => b.closest(".pathchip").firstChild.textContent)""")
+            self.assertEqual(buttons, {"needs": [], "talk": ["theirs-8.md"], "updates": ["theirs-4.md"]}[tab])
+        self.assertEqual(sorted(set(board.run("return asked"))), ["out/theirs-4.md", "theirs-4.md", "theirs-8.md"])
+        self.assertEqual(board.run("return [filesHere({ id: 'a' }), filesHere({ id: 'a', disc: {} })]"), [True, False])
+
+    def test_the_focus_stays_with_its_file_when_a_line_comes(self):
+        for n in (1, 2):
+            self.put("own-%d.md" % n)
+        self.lay_out(line("t1", "See own-1.md"), line("t2", "And own-2.md", at="2026-12-20T09:00:00Z"))
+        board = Board(self)
+        self.open_card(board, "talk")
+        board.until("document.querySelectorAll('.pathchip button[id]').length === 2")
+        board.run("document.querySelector('#talk-w1 .pathchip button[id]').focus()")
+        focused = "return document.activeElement.title"
+        self.assertIn("own-1.md", board.run(focused))
+        self.write(line("t3", "Now own-2.md and own-3.md", at="2026-12-20T11:00:00Z"))
+        board.until("document.querySelectorAll('.pathchip').length === 4")
+        self.assertIn("own-1.md", board.run(focused))
+        board.key("Enter")
+        self.assertEqual(board.file_page().run("return document.title"), "own-1.md")
+
+    def test_a_card_that_changed_or_is_opened_again_asks_again(self):
+        for name in ("monday", "tuesday"):
+            self.put("out/" + name + ".md")
+        says = lambda name: dict(blocks=[{"t": "p", "v": "The report is out/" + name + ".md"}])
+        self.lay_out(**says("monday"))
+        board = Board(self)
+        self.open_card(board, "updates")
+        opens = lambda name: board.until("document.querySelector('.pathchip button[id]') && document.querySelector('.pathchip button[id]').title.includes('" + name + ".md')", 5)
+        opens("monday")
+        self.lay_out(updatedAt="2026-12-20T09:30:00Z", **says("tuesday"))
+        opens("tuesday")
+        # A file that is written after it was named: the next line of the agent finds it.
+        self.lay_out(updatedAt="2026-12-20T09:40:00Z", **says("friday"))
+        board.until("document.querySelector('.pathchip').textContent.includes('friday') && !document.querySelector('.pathchip button[id]')")
+        self.put("out/friday.md")
+        self.write(line("t1", "Done.", at="2026-12-20T09:50:00Z"))
+        opens("friday")
+        # And so does opening the card again.
+        self.lay_out(updatedAt="2026-12-20T09:55:00Z", **says("sunday"))
+        board.until("document.querySelector('.pathchip').textContent.includes('sunday') && !document.querySelector('.pathchip button[id]')")
+        self.put("out/sunday.md")
+        board.click("#head-w1 .stream-title")
+        board.until("!document.querySelector('.pathchip')")
+        board.click("#head-w1 .stream-title")
+        opens("sunday")
+
+    def test_a_session_in_another_folder(self):
+        other = Path(tempfile.mkdtemp(prefix="board-other-")).resolve()
+        self.addCleanup(shutil.rmtree, other, ignore_errors=True)
+        (other / "diary-1.md").write_text("dear diary")
+        path = str(other / "diary-1.md")
+        self.assertEqual(self.call("POST", "/api/seen", {"sid": "0b1e2d3c-1111-4222-8333-444455556666", "event": "prompt", "agent": "claude", "folder": str(other)})[0], 200)
+        # The record of a session opens nothing.
+        ask = lambda action, **body: self.call("POST", "/api/files/" + action, dict(body, page=True), headers={"Origin": self.own})
+        self.assertEqual(ask("open", path=path)[0], 403)
+        self.assertEqual(self.call("POST", "/api/files/allow", {"page": True, "path": path, "folder": str(other)})[0], 403)
+        self.lay_out(line("t1", "It is in " + path))
+        for view in ("stacked", "split"):
+            with self.subTest(view=view):
+                board = Board(self)
+                board.run("setView('%s');" % view)
+                if view == "stacked":
+                    board.click("#head-w1 .stream-title")
+                board.click("#tab-talk-w1")
+                board.press("Open...")
+                self.assertEqual(board.run("return [document.querySelector('.folderask').getAttribute('role'), document.getElementById('folderwords').textContent, document.activeElement.id]"),
+                                 ["alertdialog", "Also open files from " + str(other) + "?", "folderno"])
+                board.press("Cancel")
+                board.until("!document.querySelector('.folderask')")
+                self.assertEqual((ask("open", path=path)[0], board.browser.pages("/file/")), (403, []))
+                board.press("Open...")
+                board.press("Yes, this folder")
+                tab = board.file_page()
+                self.assertEqual(tab.run("return document.title"), "diary-1.md")
+                board.until("document.querySelector('.pathchip button[id]').textContent === 'Open'")
+                # The settings show the folder, with the way back.
+                board.browser.send("Target.activateTarget", targetId=next(t["targetId"] for t in board.browser.send("Target.getTargets")["targetInfos"] if t["url"] == self.own + "/"))
+                board.click("#cog")
+                board.until("!document.getElementById('menuFilesGroup').hidden")
+                self.assertEqual(board.run("return document.querySelector('#openFolders .openfolder').textContent"), str(other))
+                board.press("Take away")
+                board.until("document.getElementById('menuFilesGroup').hidden && document.querySelector('.pathchip button[id]').textContent === 'Open...'")
+                self.assertEqual(ask("open", path=path)[0], 403)
+
+    def test_a_redraw_during_the_press_does_not_take_it(self):
+        self.put("own-1.md")
+        self.lay_out(line("t1", "See own-1.md"))
+        board = Board(self)
+        self.open_card(board, "talk")
+        board.until("document.querySelector('.pathchip button[id]')")
+        board.press("Open", during=lambda: board.run("render(); render();"))
+        self.assertEqual(board.file_page().run("return document.title"), "own-1.md")
 
     def test_a_file_that_went_away_says_so_at_the_press(self):
         path = self.put("own-1.md")

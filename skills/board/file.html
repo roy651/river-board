@@ -77,13 +77,12 @@ function none(words) {
 function frame(address, sandbox) {
   const box = document.createElement("iframe");
   box.title = "The file"; box.referrerPolicy = "no-referrer";
-  if (sandbox !== null) box.setAttribute("sandbox", sandbox);
+  box.setAttribute("sandbox", sandbox);
   box.src = address; main.append(box);
 }
 const look = "?look=" + encodeURIComponent([theme, palette, size].join("."));
 if (FILE.kind === "text") frame(here + "/content" + look, "");
 else if (FILE.kind === "markdown") frame(here + "/content" + look, "allow-scripts allow-popups allow-popups-to-escape-sandbox");
-else if (FILE.kind === "pdf") frame(here + "/raw", null);
 else if (FILE.kind === "picture") {
   const box = document.createElement("div"), picture = document.createElement("img");
   box.className = "picture"; picture.alt = FILE.path.split(/[\\/]/).pop(); picture.src = here + "/raw";
