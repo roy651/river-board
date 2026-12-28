@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -24,6 +25,8 @@ from test_watch import finished, running
 import agent_claude
 import agent_codex
 import board_session
+import board_session_secrets
+from board_session_secrets import COMMAND_LEFT_OUT, LEFT_OUT
 
 SID, OTHER = "5e551011-0000-4000-8000-000000000001", "5e551011-0000-4000-8000-000000000002"
 DAY = datetime(2026, 12, 20, 8, 0, tzinfo=timezone.utc)
@@ -112,13 +115,78 @@ class FileTest(unittest.TestCase):
         self.assertEqual(entries(self.reads().turns[0]), [("text", "On it.")])
 
     def test_a_secret_is_left_out_wherever_it_stands(self):
-        left_out = board_session.mirror.LEFT_OUT
+        left_out = LEFT_OUT
         key = "-----BEGIN PRIVATE KEY-----\nMIIabcdefSECRETBODY\n-----END PRIVATE KEY-----"
         self.write([typed(0, "Use " + TOKEN + "\nplease"), says(1, "Done.\nIt was " + TOKEN), runs(2, "Bash", command="curl -H 'X: " + TOKEN + "'"), says(3, "Here:\n" + key),
                     runs(4, "Bash", command="x" * 290 + " " + TOKEN), runs(5, "WebFetch", url="https://alice:secret99@shop.example/"), says(6, "It says own-server-token")])
         [turn] = self.reads(tokens=["own-server-token"]).turns
-        self.assertEqual(entries(turn), [("you", left_out + "\nplease"), ("text", "Done.\n" + left_out), ("step", "Bash(" + left_out + ")"), ("text", left_out),
-                                         ("step", "Bash(" + left_out + ")"), ("step", "Fetch(" + left_out + ")"), ("text", left_out)])
+        self.assertEqual(entries(turn), [("you", left_out + "\nplease"), ("text", "Done.\n" + left_out), ("step", "Bash(" + COMMAND_LEFT_OUT + ")"), ("text", left_out),
+                                         ("step", "Bash(" + COMMAND_LEFT_OUT + ")"), ("step", "Fetch(" + COMMAND_LEFT_OUT + ")"), ("text", left_out)])
+
+    def test_a_command_that_may_hold_a_secret_shows_its_tool_alone(self):
+        for command in ("curl -u alice:sommer shop.example", "curl --user alice:sommer shop.example", "mysql -psommer shop", "sshpass -p sommer ssh shop", "docker login -p sommer", "tool --password sommer",
+                        "tool --token abc", "DB_PASS=sommer make", "PASSWORD=sommer make", "PGPASSWORD=sommer psql", "APP_SECRET=1234 make", "curl -H 'Authorization: token abc' x", "curl -H 'Cookie: a=b' x",
+                        "curl -b session=abc x", "redis-cli -u redis://:sommer@shop", "curl 'https://shop.example/a?sig=abc'", "echo sommer | sudo -S ls", "echo sommer | docker login --password-stdin",
+                        "openssl enc -pass pass:sommer", "cat <<E\nsommer\nE"):
+            self.write([typed(0, "Go"), runs(1, "Bash", command=command)])
+            self.assertEqual(entries(self.reads().turns[0])[1:], [("step", "Bash(" + COMMAND_LEFT_OUT + ")")], command)
+        self.write([typed(0, "Go"), runs(1, "WebFetch", url="https://shop.example/a?key=sommer"), runs(2, "Bash", command="git log --oneline -5"), runs(3, "Bash", command="python3 -m unittest -v")])
+        self.assertEqual(entries(self.reads().turns[0])[1:], [("step", "Fetch(" + COMMAND_LEFT_OUT + ")"), ("step", "Bash(git log --oneline -5)"), ("step", "Bash(python3 -m unittest -v)")])
+
+    def test_the_words_of_a_text_that_give_a_password(self):
+        body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj"
+        for line in ("the pass is Sommer26", "pass: Sommer26", "pw: sommer", "PW = Sommer", "passphrase: correct horse", "**Password:** `sommer`", '"pwd": "sommer"', "password is Som26", "login: admin / sommer", "Login: admin/Sommer26",
+                     "| password | Sommer26 |", "| Passphrase | sOmmer |", "machine shop.example login alice password sommer", body):
+            self.assertEqual(board_session_secrets.without_secrets("Before.\n" + line + "\nAfter.", ()), "Before.\n" + LEFT_OUT + "\nAfter.", line)
+        shown = lambda text: board_session_secrets.without_secrets(text, ())
+        self.assertEqual(shown("| who | password |\n|---|---|\n| alice | Sommer26 |\n| blake | none |"), "| who | password |\n|---|---|\n" + LEFT_OUT + "\n| blake | none |")
+        self.assertEqual(shown("machine shop.example\n  login alice\n  password sommer\nAfter."), "machine shop.example\n" + LEFT_OUT + "\n" + LEFT_OUT + "\nAfter.")
+        self.assertEqual(shown("Key:\n" + body + "\n" + body[::-1] + "\nQIDAQAB==\n\nAfter."), "Key:\n" + "\n".join([LEFT_OUT] * 3) + "\n\nAfter.")
+        self.assertEqual(shown("Password:\nSommer26\nAfter."), "Password:\n" + LEFT_OUT + "\nAfter.")
+
+    def test_ordinary_lines_stay(self):
+        for line in ("pass: 141, fail: 36", "Pass: 12/14", "pass = 98%", "pass: 3s", "The pass is done.", "| pass | 141 |", "| pass | fail |\n|---|---|\n| 141 | 36 |", "The password is stored in the keychain.", "password: required",
+                     "Password: missing", "The login is done.", "login: /api/users", "It passes: 12 tests", "commit 9c762f6b5f2f1f0d3f0a1b2c3d4e5f60718293a4", "bypass: On", "| key | what it does |\n|---|---|\n| Enter | sends |"):
+            self.assertEqual(board_session_secrets.without_secrets(line, ()), line)
+
+    def test_the_rules_for_shared_cards_are_as_they_were(self):
+        """A shared card with a finding is held back whole, so the rules of Session are not for it."""
+        for line in ("pass: 141, fail: 36", "pw: sommer", "the pass is Sommer26", "login: admin / sommer", "| password | Sommer26 |"):
+            self.assertEqual(board_session_secrets.board_alone.board_share.secrets_in(line), [], line)
+
+    def test_an_odd_record_says_nothing_and_the_rest_shows(self):
+        odd = [{"type": "user", "message": "words", "timestamp": at(1)}, {"type": "assistant", "message": ["a"], "timestamp": at(1)}, {"type": "user", "timestamp": 5, "message": {"content": [{"type": "tool_result"}]}},
+               {"type": "assistant", "message": {"content": [{"type": "text", "text": ["a"]}, {"type": "tool_use", "input": "x"}, 7]}, "timestamp": at(1)}, {"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "prompt", "prompt": 5}}, 5, []]
+        self.write([typed(0, "One")] + odd + [says(2, "Still here."), dict(typed(3, "No time"), timestamp=None), dict(typed(4, "A number"), timestamp=1234), says(5, "And here.")])
+        held = self.reads()
+        self.assertEqual([entries(turn)[0] for turn in held.turns], [("you", "One"), ("you", "No time"), ("you", "A number")])
+        self.assertIn(("text", "Still here."), entries(held.turns[0]))
+        self.assertEqual(entries(held.turns[-1])[-1], ("text", "And here."))
+
+    def test_a_next_prompt_with_an_earlier_time_takes_nothing_from_the_turn_before(self):
+        self.write([typed(10, "First"), says(12, "Its answer."), typed(5, "Second"), says(20, "Another.")])
+        held = self.reads()
+        self.assertEqual([entries(held.turn_at(seconds(minutes)))[0][1] for minutes in (10, 11.9, 12.1, 21)], ["First", "First", "Second", "Second"])
+
+    def test_an_interruption_stands_in_the_turn_it_ends(self):
+        self.write([typed(0, "One"), says(1, "I begin."), typed(2, [{"type": "text", "text": "[Request interrupted by user]"}], origin=None), typed(3, "Two")])
+        self.assertEqual([entries(turn) for turn in self.reads().turns], [[("you", "One"), ("text", "I begin."), ("step", "You interrupted it")], [("you", "Two")]])
+
+    def test_a_long_turn_that_runs_has_its_beginning_for_a_line_from_before(self):
+        with mock.patch.multiple(board_session, END_BYTES=2000, CHUNK=700, TURN_BYTES=3000, FAR_BYTES=30000):
+            self.write([typed(0, "Before"), says(0.5, "Its answer."), typed(1, "Long"), says(2, "I begin.")] + [gives(3, "o" * 300) for _ in range(30)] + [says(4, "Later.")])
+            held = self.reads()
+            self.assertTrue(held.turns[0].cut)
+            turn = held.turn_at(seconds(2.5))
+            whole = [("you", "Long"), ("text", "I begin."), ("text", "Later.")]
+            self.assertEqual((turn is held.turns[0], turn.cut, entries(turn), turn.at), (True, False, whole, at(1)))
+            self.assertEqual(entries(held.turn_at(seconds(0.7))), [("you", "Before"), ("text", "Its answer.")])
+            # Without a line from before it stays cut while it runs, and is read again once it is over.
+            held = self.reads()
+            self.assertTrue(held.turn_at(seconds(4.5)).cut)
+            self.write([typed(6, "Next")], "a")
+            held.follow()
+            self.assertEqual((entries(held.turn_at(seconds(4.5))), [entries(turn) for turn in held.turns]), (whole, [[("you", "Next")]]))
 
     def test_it_follows_the_file_and_waits_for_the_end_of_a_line(self):
         self.write([typed(0, "One"), says(1, "First.")])
@@ -282,6 +350,58 @@ class CardTest(OnABoard):
         self.assertEqual((turn["several"], turn["steps"], [entry["kind"] for entry in turn["entries"]]), (True, 2, ["you", "text"]))
         self.assertNotIn("make b", json.dumps(turn))
 
+    def test_a_turn_that_worked_on_another_card_without_a_line_there_is_on_several(self):
+        self.write({"op": "set", "collection": "items", "doc_id": "q1", "data": {"stream": "b", "askedBy": "claude", "title": "Which?", "status": "open"}})
+        several = {"python3 board.py finish W2 --text done": True, "python3 board.py --project /work/web-shop block b --by W1": True, "python3 board.py finish W1 --text done": False,
+                   "python3 board.py batch <<'E'\n[{\"op\": \"add\", \"collection\": \"items\", \"data\": {\"stream\": \"b\", \"title\": \"Which?\"}}]\nE": True,
+                   "python3 board.py batch <<'E'\n[{\"op\": \"update\", \"collection\": \"streams\", \"doc_id\": \"b\", \"data\": {\"state\": \"idle\"}}]\nE": True,
+                   "python3 board.py batch <<'E'\n[{\"doc_id\": \"q1\", \"op\": \"update\", \"collection\": \"items\", \"data\": {}}]\nE": True,
+                   "python3 board.py batch <<'E'\n[{\"op\": \"update\", \"collection\": \"streams\", \"doc_id\": \"a\", \"data\": {\"news\": \"W2 waits for this\"}}]\nE": False,
+                   "python3 board.py batch <<'E'\n[{\"op\": \"update\", \"collection\": \"streams\", \"doc_id\": \"card-that-is-gone\", \"data\": {}}]\nE": True,
+                   "python3 board.py get streams/b": False, "python3 board.py status": False, "make b": False}
+        for n, command in enumerate(several):
+            self.put(typed(n * 10, "Go"), runs(n * 10 + 1, "Bash", command=command), says(n * 10 + 2, "Done."))
+            self.line("l" + str(n), "a", n * 10 + 2)
+        self.assertEqual({command: turn["several"] for command, turn in zip(several, self.turns("a"))}, several)
+        self.assertFalse(self.ask("b")[1].get("turns"))   # to work on a card without a line there is no turn of that card
+
+    def test_a_file_written_for_the_board_names_its_cards_too(self):
+        self.put(typed(0, "Go"), runs(1, "Write", file_path="/tmp/w.json", content=json.dumps([{"op": "add", "collection": "items", "data": {"stream": "b"}}])), runs(2, "Bash", command="python3 board.py batch /tmp/w.json"))
+        self.line("l1", "a", 3)
+        self.assertTrue(self.turns("a")[0]["several"])
+
+    def test_a_card_that_is_deleted_meanwhile_still_counts(self):
+        self.put(typed(0, "Do both"), runs(1, "Bash", command="make secret-of-b"), runs(2, "Bash", command="python3 board.py batch <<'E'\n" + json.dumps([{"op": "set", "collection": "talk", "doc_id": name, "data": {"stream": card}} for name, card in (("l1", "a"), ("l2", "b"))]) + "\nE"))
+        self.line("l1", "a", 2), self.line("l2", "b", 2)
+        self.assertTrue(self.turns("a")[0]["several"])
+        self.write({"op": "delete", "collection": "talk", "doc_id": "l2"}, {"op": "delete", "collection": "streams", "doc_id": "b"})
+        [turn] = self.turns("a")
+        self.assertEqual((turn["several"], turn["steps"]), (True, 2))
+
+    def test_a_reply_from_after_the_turn_is_not_given_in_it(self):
+        self.write({"op": "set", "collection": "items", "doc_id": "ask-on-a", "data": {"stream": "a", "askedBy": "claude", "title": "Red or blue?", "choice": "Red", "status": "answered", "repliedAt": at(30)}})
+        self.put(typed(0, "Go"), runs(1, "Bash", command="python3 board.py batch <<'E'\n" + json.dumps([{"collection": "items", "doc_id": "ask-on-a", "seenAt": "x"}]) + "\nE"), says(2, "I asked."), typed(40, "Next"), says(41, "Else."))
+        self.line("l1", "a", 2, item="ask-on-a")
+        [turn] = self.turns("a")
+        self.assertEqual((turn["you"], turn["items"]), ([], []))
+        self.line("l2", "a", 41, item="ask-on-a")
+        self.assertEqual([turn["you"] for turn in self.turns("a")], [[], [{"question": "Red or blue?", "words": "Red"}]])
+
+    def test_a_request_or_a_line_in_a_wrong_form_ends_no_connection(self):
+        self.put(typed(0, "One"))
+        self.line("l1", "a", 1)
+        for card in (["a"], {"a": 1}, None, 5):
+            self.assertEqual(self.ask(card)[0], 400, card)
+        self.line("odd", "a", 1, sid=7)
+        self.assertEqual(self.words("a"), [["One"]])
+
+    def test_a_long_turn_belongs_by_a_line_from_its_start(self):
+        output = "o" * 100_000
+        self.put(typed(0, "Long"), says(1, "I begin."), *[gives(2, output) for _ in range(260)], says(5, "Still at it."))
+        self.line("l1", "a", 1.5)
+        [turn] = self.turns("a")
+        self.assertEqual((turn["cut"], [entry["text"] for entry in turn["entries"]]), (False, ["Long", "I begin.", "Still at it."]))
+
     def test_only_what_changed_is_sent_again(self):
         self.put(typed(0, "One"), says(1, "First."), typed(10, "Two"), says(11, "Second."))
         self.line("l1", "a", 1), self.line("l2", "a", 11)
@@ -326,6 +446,31 @@ class CardTest(OnABoard):
         self.call("POST", "/api/seen", {"sid": OTHER, "event": "prompt", "agent": "bob", "folder": str(self.project), "session": "bob"})
         self.write({"op": "update", "collection": "streams", "doc_id": "b", "data": {"owner": "bob"}})
         self.assertEqual(self.ask("b", only="why")[1]["why"], "Bob does not show its conversation to the board, but for the turns that the board runs.")
+
+    def test_what_was_read_is_forgotten_after_ten_minutes_and_when_a_token_changes(self):
+        store = mock.Mock(lock=threading.RLock(), docs={"streams": {"a": {"data": {"no": 1}}}, "items": {}, "talk": {"l1": {"id": "l1", "data": {"stream": "a", "sid": SID, "sidAt": at(1)}}}}, records={}, hooks_seen={}, claude_ids={})
+        store.home_session.return_value, store.driver.newest_record.return_value = "home", (SID, {})
+        self.put(typed(0, "It is new-token"), says(1, "First."))
+        tokens, clock = [], [1000.0]
+        sessions = board_session.Sessions(store, self.project, lambda: list(tokens))
+        words = lambda: sessions.answer({"card": "a"})["turns"][0]["entries"][0]["text"]
+        with mock.patch.object(board_session.time, "monotonic", lambda: clock[0]):
+            self.assertEqual(words(), "It is new-token")
+            held = sessions.open[SID, "file"]
+            clock[0] += board_session.KEPT_SECONDS - 1
+            words()
+            self.assertIs(sessions.open[SID, "file"], held)
+            clock[0] += board_session.KEPT_SECONDS + 1
+            store.docs["talk"].clear()
+            store.driver.newest_record.return_value = (None, {})
+            store.driver.adapter_of.return_value = None
+            sessions.answer({"card": "a"})
+            self.assertEqual(sessions.open, {})
+            store.driver.newest_record.return_value = (SID, {})
+            store.docs["talk"]["l1"] = {"id": "l1", "data": {"stream": "a", "sid": SID, "sidAt": at(1)}}
+            words()
+            tokens.append("new-token")
+            self.assertEqual(words(), LEFT_OUT)
 
     def test_nothing_of_it_is_written_down(self):
         self.put(typed(0, "Words of a kind"), says(1, "An answer of a kind"))
@@ -372,7 +517,7 @@ class PageTest(OnABoard):
 
     def session(self, who, card="a", turns=TURNS):
         who.click("#view-session-" + card)
-        who.until("document.querySelectorAll('#session-%s .sessturn').length === %d" % (card, turns))
+        who.until("document.querySelectorAll('#session-%s .sessturn[id]').length === %d" % (card, turns))
 
     def rect(self, who, selector):
         return who.run("const r = document.querySelector(" + json.dumps(selector) + ").getBoundingClientRect(); return { top: r.top, bottom: r.bottom };")
@@ -437,6 +582,85 @@ return end ? { gap: bar.top - end.getBoundingClientRect().bottom, seen: bar.bott
                 self.assertTrue(wait_until(lambda: self.beside(who)["seen"] and self.beside(who)["gap"] <= 60, 5), self.beside(who))
                 self.assertTrue(who.run("return document.querySelector('.sessnew').hidden;"))
 
+    def test_a_selection_and_a_code_box_stay_while_the_page_asks_again(self):
+        self.put(typed(500, "Show it"), says(501, "The one line:\n\n```\n" + "wide " * 80 + "\n```\n\nSelect me."))
+        self.line("l500", "a", 501)
+        who = self.open()
+        self.session(who, turns=self.TURNS + 1)
+        who.run("""const pre = [...document.querySelectorAll('#session-a pre')].pop(); pre.scrollLeft = 120;
+const words = [...document.querySelectorAll('#session-a .sessyou .txt')].pop(); getSelection().selectAllChildren(words);
+window.taken = 0; new MutationObserver(found => { for (const one of found) for (const node of one.removedNodes) if (node.classList && node.classList.contains("sessturn")) taken++; }).observe(document.getElementById("session-a"), { childList: true });
+window.asked = 0; const ask = window.board.session; window.board.session = (body) => { asked++; return ask(body); };""")
+        who.until("asked >= 3")
+        self.put(says(502, "And one more."))
+        who.until("document.querySelector('#session-a').textContent.includes('And one more.')")
+        self.assertEqual(who.run("return [taken, getSelection().toString().trim(), [...document.querySelectorAll('#session-a pre')].pop().scrollLeft];"), [0, "Show it", 120])
+
+    def test_nothing_on_the_page_takes_the_text_out_of_it(self):
+        self.put(typed(500, "Quiet words"), says(501, "More quiet words with [a link](https://shop.example/a) and `src/quiet.py`."))
+        self.line("l500", "a", 501)
+        who = self.open()
+        who.run("""pinsOn = true; window.sent = []; const get = window.fetch; window.fetch = (address, how) => { sent.push(String(address) + ((how || {}).body || "")); return get(address, how); };""")
+        self.session(who, turns=self.TURNS + 1)
+        offers = "await new Promise(done => setTimeout(done, 100)); return [document.getElementById('pinSel').hidden, document.getElementById('askSel').hidden, selectionPin(), selectedInBlock()];"
+        nothing = [True, True, None, None]
+        self.assertEqual(who.run("getSelection().selectAllChildren([...document.querySelectorAll('#session-a .txt')].pop()); " + offers), nothing)
+        # From the card's head to its text box, right across the conversation, and out of it on either side.
+        for start, end in (("#head-a", "#notebar-a"), ("#head-a", "#session-a .txt"), ("#session-a .txt", "#notebar-a"), (".chatfind .wait", "#sessend-a")):
+            self.assertEqual(who.run("const range = document.createRange(); range.setStartBefore(document.querySelector('%s')); range.setEndAfter(document.querySelector('%s')); getSelection().removeAllRanges(); getSelection().addRange(range); " % (start, end) + offers), nothing, (start, end))
+        who.click("(document.querySelector('.steps > div'))")
+        # No button in it but Copy, nothing in it that one can drag onto the board, no hit in the board's search, and none of it in what the page keeps or sends.
+        self.assertEqual(who.run("return [...document.querySelectorAll('#session-a button')].map(b => b.textContent).filter(words => !/^(Copy|Copy path|Newest|New below)$/.test(words));"), [])
+        self.assertEqual(who.run("return document.querySelectorAll('#session-a [draggable=true], #session-a [data-source], #session-a .pinbtn, #session-a .askbtn, #session-a .keepbtn').length;"), 0)
+        self.assertEqual(who.run("return searchCards(state.streams, []).live.length === undefined ? -1 : (state.query = 'quiet', searchCards(state.streams, []).live.length);"), 0)
+        who.run("state.query = ''; render(); keepPlace();")
+        self.assertEqual(who.run("return [...sent, JSON.stringify(localStorage), JSON.stringify(sessionStorage), location.href, document.title].filter(text => /quiet/i.test(text));"), [])
+        # A selection on the same card outside of the conversation is still offered.
+        who.click("#view-short-a")
+        who.until("document.getElementById('talk-a')")
+        self.assertEqual(who.run("getSelection().selectAllChildren(document.querySelector('#talk-a .txt')); return selectionPin().text;"), "line l500")
+
+    def test_what_one_sends_from_further_up_leads_to_the_end(self):
+        for view in ("stacked", "split"):
+            with self.subTest(view=view):
+                who = self.open(view)
+                self.session(who)
+                who.browser.send("Input.dispatchMouseEvent", who.page, type="mouseWheel", x=900, y=400, deltaX=0, deltaY=-1200)
+                who.until("!document.querySelector('.sessnew').hidden")
+                who.click("#ask-a")
+                who.type("Sent from " + view)
+                who.click("#send-a")
+                who.until("[...document.querySelectorAll('#session-a .sessyou .txt')].pop().textContent === 'Sent from %s'" % view)
+                place = lambda: who.run("const r = [...document.querySelectorAll('#session-a .sessyou .txt')].pop().getBoundingClientRect(), bar = document.getElementById('notebar-a').getBoundingClientRect(); return r.top > 0 && r.bottom <= bar.top;")
+                self.assertTrue(wait_until(place, 3), self.beside(who))
+
+    def test_the_end_stays_over_a_text_box_that_grows(self):
+        who = self.open()
+        self.session(who)
+        who.run("await new Promise(done => setTimeout(done, 300)); document.getElementById('ask-a').style.height = '240px'; await new Promise(done => setTimeout(done, 300));")
+        self.assertTrue(-1 <= self.beside(who)["gap"] <= 60, self.beside(who))
+
+    def test_the_place_is_kept_when_something_changes_above(self):
+        who = self.open()
+        self.session(who)
+        who.browser.send("Input.dispatchMouseEvent", who.page, type="mouseWheel", x=900, y=400, deltaX=0, deltaY=-700)
+        who.until("!document.querySelector('.sessnew').hidden")
+        who.run("await new Promise(done => setTimeout(done, 300));")
+        was = self.rect(who, '#session-a [data-lines="l11"]')["top"]
+        # An older turn grows by a line of the card that comes late, and one more turn turns out to be on this card.
+        self.put(typed(-20, "Before all"), says(-19, "Words. " * 200))
+        os.replace(self.reordered(), self.file)
+        self.line("early", "a", -19)
+        who.until("document.querySelector('#session-a').textContent.includes('Before all')")
+        self.assertAlmostEqual(self.rect(who, '#session-a [data-lines="l11"]')["top"], was, delta=1)
+
+    def reordered(self):
+        """The conversation's file with its records in the order of their times."""
+        records = sorted(map(json.loads, self.file.read_text().splitlines()), key=lambda one: one["timestamp"])
+        path = self.file.with_suffix(".new")
+        path.write_text(lines_of(records))
+        return path
+
     def test_the_choice_holds_for_the_next_time_and_the_keys_reach_it(self):
         who = self.open()
         self.assertEqual(who.run("return document.querySelector('.viewswitch [aria-checked=true]').textContent;"), "Short")
@@ -495,8 +719,30 @@ return end ? { gap: bar.top - end.getBoundingClientRect().bottom, seen: bar.bott
         text = who.run("return [...document.querySelectorAll('#session-a .sessturn')].pop().innerText;")
         self.assertIn("1 step on several cards", text)
         self.assertIn("W1 is green.", text)
+        self.assertIn("What may be about another one is left out.", text)
         for other in ("W2 is red", "make both", "Do both"):
             self.assertNotIn(other, text)
+
+    def test_each_message_of_a_turn_on_two_cards_is_taken_by_itself_in_session_and_in_full(self):
+        self.write({"op": "update", "collection": "streams", "doc_id": "b", "data": {"no": 11}})
+        self.put(typed(600, "Go on"), says(601, "**W1** is done, with 14 tests.\n\nThey took a minute."), runs(602, "Bash", command="make b"), says(603, "Now the other card: its customer is Example Corp."),
+                 says(604, "**W11** is done too."), says(605, "Both are pushed. W1 waits for your look."))
+        self.line("m1", "a", 605), self.line("m2", "b", 605)
+        start, text = agent_claude.turn_from_hook({"transcript_path": str(self.file)})
+        self.assertEqual(self.call("POST", "/api/turn", {"sid": SID, "start": start, "text": text})[1]["kept"], True)
+        who = self.open()
+        self.session(who, turns=self.TURNS + 1)
+        shown = {"session": who.run("return [...document.querySelectorAll('#session-a .sessturn')].pop().innerText;")}
+        who.click("#view-full-a")
+        who.until("document.querySelector('.said.turn')")
+        shown["full"] = who.run("return document.querySelector('.said.turn > .txt').innerText;")
+        for position, words in shown.items():
+            for own in ("W1 is done, with 14 tests.", "They took a minute.", "W1 waits for your look."):
+                self.assertIn(own, words, position)
+            for other in ("Example Corp", "W11"):
+                self.assertNotIn(other, words, position)
+        self.assertIn("Example Corp", who.run("return [...document.querySelectorAll('.said.turn details')].pop().textContent;"))   # the rest of the message, folded
+        self.assertNotIn("\u2063", who.run("return document.querySelector('.said.turn').innerText;"))
 
 
 class Asks:
@@ -543,7 +789,7 @@ class BobTest(Asks, DriverTest):
         self.assertTrue(wait_until(lambda: "Ran(make test)" in shown(), 10), self.ask())
         [turn] = self.ask()["turns"]
         self.assertEqual(turn["you"], [{"question": "", "words": "How many files?"}])
-        self.assertEqual(shown(), ["First the files.", "Ran(" + board_session.mirror.LEFT_OUT + ")", "Ran(make test)"])
+        self.assertEqual(shown(), ["First the files.", "Ran(" + COMMAND_LEFT_OUT + ")", "Ran(make test)"])
         self.flag("go")
         self.closed(note)
         self.assertEqual(shown()[-1], "Two files.")

@@ -4429,6 +4429,7 @@ function noteBox(s, inTop) {
       ask.value = ""; showSending(dk, row);
       if (files.length || target) render();
       if (!one) return;
+      if (!person && sessionShown(s.id)) showNewest(s.id);  // where the words will stand
       return target ? sendFromBox(s, one, anyway) : sendNote(s, one);
     };
     let b, button;
@@ -5288,7 +5289,9 @@ function chatFind(s, chat) {
   return bar;
 }
 // How much the Chat shows, one choice per browser for all cards: "short", what stands on the card; "full"; or "session", nearly what the
-// agent's terminal shows (see sessionFace). A new browser starts with "short". Before 0.59.1 there was a tick, "Full text".
+// agent's terminal shows (see sessionFace). Before 0.59.1 there was a tick, "Full text", on unless somebody took it off. So a browser that
+// was in use then, which the keys of other choices or of the last place show, has "full", and a new one starts with "short". That is settled
+// once, here, since after the first press on the page no browser is new.
 // "full": Claude's lines of a turn on this card give way to one
 // entry at the place of the turn's last line, with the card's part of the text Claude wrote in the terminal in that turn
 // (see cardPart) shown open, and the lines themselves and the rest of the message in folds under it. The plugin's Stop hook keeps a turn in which the session wrote lines through board.py, with those
@@ -5298,7 +5301,7 @@ function chatFind(s, chat) {
 // tried again at the next drawing. Until an answer comes, none show.
 const CHAT_VIEWS = [["short", "Short", "What stands on the card, the newest on top"], ["full", "Full", "With all that the agent said in the terminal, the newest on top"],
   ["session", "Session", "Nearly as the terminal shows it: only the turns on this card, the newest at the bottom, beside the text box"]];
-let chatView = (() => { try { const kept = localStorage.getItem("board-chat-view"); return ["short", "full", "session"].includes(kept) ? kept : localStorage.getItem("board-full-text") === "on" ? "full" : "short"; } catch (e) { return "short"; } })();
+let chatView = (() => { try { const kept = localStorage.getItem("board-chat-view"); if (["short", "full", "session"].includes(kept)) return kept; const used = Object.keys(localStorage).some(key => key.startsWith("board-")), first = used && localStorage.getItem("board-full-text") !== "off" ? "full" : "short"; localStorage.setItem("board-chat-view", first); return first; } catch (e) { return "short"; } })();
 // What a card's Chat shows: Full in place of a Session that this card does not have, or while the person looks at one line of the card (goToSource).
 function viewOf(id) { const held = sessions[id]; return chatView === "session" && (!(window.board && window.board.session) || (held && (held.why || held.aside))) ? "full" : chatView; }
 const turnsOf = {};  // stream id -> { key: the ids of Claude's lines asked for, turns, asking, again }
@@ -5423,6 +5426,16 @@ function cardPart(text, label, several, known) {
   return mine.includes(true) ? cut("picked", mine) : { how: "lines", shown: "", rest: text };
 }
 
+// A card's part of the messages of one turn: { how, shown, rest } as cardPart gives it. Each message is taken by itself, so that the section
+// of one card does not run on into the next message, which can be about another card. When a message has a section for the card, the others
+// count only with what names it, also in a turn on this card alone. The board's hook puts BETWEEN_MESSAGES between the messages of a turn.
+const BETWEEN_MESSAGES = "\n\n\u2063\n\n";
+function messageShare(messages, label, several, known) {
+  const strict = several || (!!label && messages.some(text => cardPart(text, label, false, known).how === "section"));
+  const parts = messages.map(text => cardPart(text, label, strict, known)), join = (field) => parts.map(part => part[field]).filter(Boolean).join("\n\n");
+  const shown = join("shown"), rest = join("rest"), has = (how) => parts.some(part => part.how === how);
+  return { how: !shown ? "lines" : !rest ? "whole" : has("section") ? "section" : "picked", shown, rest };
+}
 // The switch Short, Full, Session, a radio group: one stop for the Tab key, and the arrow keys go from one position to the next. A Session
 // that a card does not have stays there, grey, and says why at a press.
 function viewSwitch(s, view) {
@@ -5550,29 +5563,31 @@ function sessionFace(s) {
 }
 // The lines around the turns.
 function sessionParts(id) {
-  const earlier = el("button", "linkbtn", "Show " + SESSION_STEP + " earlier turns"), says = el("div", "empty"), end = el("div", "chatend sessend"), below = el("div", "sessnew"), jump = el("button", "small");
+  const earlier = el("button", "linkbtn", "Show " + SESSION_STEP + " earlier turns"), oldest = oldestLine("", false), says = el("div", "empty"), end = el("div", "chatend sessend"), below = el("div", "sessnew"), jump = el("button", "small");
   earlier.type = jump.type = "button"; earlier.id = "sessearlier-" + id; end.id = "sessend-" + id; end.tabIndex = -1; below.hidden = true;
   earlier.addEventListener("click", () => { sessionOf(id).count += SESSION_STEP; askSession(id); });
   jump.addEventListener("click", () => { showNewest(id); end.focus({ preventScroll: true }); });
   below.append(jump);
-  return { earlier, says, end, below, jump };
+  return { earlier, oldest, says, end, below, jump };
 }
-// Puts these nodes, and no others, into the parent in this order. A node that is there already is not touched.
+// Puts these nodes, and no others, into the parent in this order. One that is there and stays is not taken out, which would end a selection
+// in it and scroll its code boxes back.
 function settleNodes(parent, nodes) {
+  for (const node of [...parent.childNodes]) if (!nodes.includes(node)) node.remove();
   nodes.forEach((node, n) => { if (parent.childNodes[n] !== node) parent.insertBefore(node, parent.childNodes[n] || null); });
-  while (parent.childNodes.length > nodes.length) parent.lastChild.remove();
 }
 function fillSession(s) {
-  const held = sessionOf(s.id), { earlier, says, end, below, jump } = held.parts, turns = held.turns || [], waiting = waitingWords(s, turns);
+  const held = sessionOf(s.id), { earlier, oldest, says, end, below, jump } = held.parts, turns = held.turns || [], waiting = waitingWords(s, turns);
   const nodes = new Map(turns.map(turn => [turn.id, turnNode(s, turn, held.nodes.get(turn.id))]));
   held.nodes = nodes;
   const last = turns[turns.length - 1], lastAt = last && last.last, status = sessionStatusLine(s);
   end.textContent = lastAt ? "Newest · " + showTime(lastAt, "stamp") + " " + zoneLabel(logTime(lastAt)) : "";
   says.textContent = held.trouble || (!held.turns ? "Reading the conversation…" : !held.whole ? "Looking for older turns…"
     : turns.length ? "" : held.since ? "Nothing on this card since the board's server started, " + showTime(held.since, "stamp") + " " + zoneLabel(logTime(held.since)) + "." : "Nothing on this card in the conversation yet.");
+  if (turns.length) oldest.textContent = oldestLine(turns[0].at, held.more).textContent;
   jump.textContent = held.fresh ? "New below" : "Newest";
   earlier.hidden = !held.more; earlier.disabled = held.asking && turns.length < held.count - SESSION_STEP;
-  settleNodes(held.box, [...(held.more ? [earlier] : []), ...(turns.length > 1 ? [oldestLine(turns[0].at, held.more)] : []), ...(says.textContent ? [says] : []), ...nodes.values(), ...waiting, ...(status ? [status] : []), end, below]);
+  settleNodes(held.box, [...(held.more ? [earlier] : []), ...(turns.length > 1 ? [oldest] : []), ...(says.textContent ? [says] : []), ...nodes.values(), ...waiting, ...(status ? [status] : []), end, below]);
 }
 // The person's words that are in none of the turns yet: the agent did not get to them.
 function waitingWords(s, turns) {
@@ -5595,21 +5610,21 @@ function youNode(question, words, images) {
   return node;
 }
 // The parts of a turn as [key, what draws it]: what the person wrote, the agent's text and its steps, in the order they came. Of a turn on
-// several cards the parts of the text that name this one, as in Full, else the card's own lines.
+// several cards the parts of the text that name this one, as in Full, else the card's own lines, and a word when something was left out.
 function turnParts(s, turn) {
   const parts = [], add = (key, draw) => parts.push([key, draw]), text = (words) => add("text " + words, () => structuredBox(words));
   if (turn.cut) add("cut", () => el("div", "wait", "The beginning of this turn is further back than the board reads."));
   for (const { question, words } of turn.you) add("you " + question + "\n" + words, () => youNode(question, words));
   const known = new Set(state.streams.filter(hasNumber).map(cardLabel)), label = hasNumber(s) ? cardLabel(s) : "";
   if (turn.several) {
-    for (const one of turn.entries.filter(e => e.kind === "you")) {
-      const part = cardPart(one.text, label, true, known);
-      if (part.how === "lines") add("else", () => el("div", "wait", "You typed something that does not name this card.")); else add("you " + part.shown, () => youNode("", part.shown, one.images));
-    }
+    const share = (texts) => label ? messageShare(texts, label, true, known) : { shown: "", rest: texts.join("\n\n") };  // nothing can name a card without a number
+    const typed = turn.entries.filter(e => e.kind === "you").map(one => [one, share([one.text])]);
+    for (const [one, part] of typed) if (part.shown) add("you " + part.shown, () => youNode("", part.shown, one.images));
     if (turn.steps) add("steps " + turn.steps, () => el("div", "steps", turn.steps + (turn.steps === 1 ? " step" : " steps") + " on several cards"));
-    const said = turn.entries.filter(e => e.kind === "text").map(e => e.text).join("\n\n"), part = said ? cardPart(said, label, true, known) : { how: "lines" };
-    if (part.how !== "lines") text(part.shown);
+    const said = share(turn.entries.filter(e => e.kind === "text").map(e => e.text));
+    if (said.shown) text(said.shown);
     else for (const t of turn.lines.map(id => state.talk.find(x => x.id === id)).filter(Boolean)) text(t.text || "");
+    if (said.rest || typed.some(([, part]) => part.rest)) add("else", () => el("div", "wait", "This turn was on several cards. What may be about another one is left out."));
     return parts;
   }
   for (let n = 0; n < turn.entries.length; n++) {
@@ -5731,7 +5746,7 @@ function talkFace(s) {
     if (!turn) { const { d, txt } = drawLine(t); return { t, d, text: searchText(txt) }; }
     const own = lines.filter(x => turnOfLine(x) === turn).reverse(), short = own.map(drawLine);
     const several = new Set(turn.lines.map(id => cardOf.get(id)).filter(Boolean)).size > 1;
-    const part = cardPart(String(turn.text || ""), hasNumber(s) ? cardLabel(s) : "", several, labels);
+    const part = messageShare(String(turn.text || "").split(BETWEEN_MESSAGES), hasNumber(s) ? cardLabel(s) : "", several, labels);
     const d = el("div", "said claude turn"); d.id = "turn-" + s.id + "-" + turn.id; d.dataset.part = part.how;
     const at = turn.end || t.at;
     const who = el("div", "who"); who.append(el("b", null, lineAgent(t)), document.createTextNode(" · " + showTime(at, "stamp") + " " + zoneLabel(logTime(at)) + " · in the terminal"));
@@ -9827,6 +9842,9 @@ function selectionPin() {
   const from = elementOf(sel.anchorNode), to = elementOf(sel.focusNode);
   const card = from && from.closest(".stream:not(.disc)");  // the words of a discussion stay out of the pins, which agents read
   if (!card || !to || to.closest(".stream") !== card) return null;
+  // Nor the words of a conversation, also when the selection only runs across them: they stay in this page.
+  const session = card.querySelector(".session");
+  if (session && sel.getRangeAt(0).intersectsNode(session)) return null;
   // The selection's source is the block or transcript line around it, else the card itself.
   const around = elementOf(sel.getRangeAt(0).commonAncestorContainer).closest("[data-source]");
   const source = around && card.contains(around) ? JSON.parse(around.dataset.source) : { stream: card.dataset.stream };

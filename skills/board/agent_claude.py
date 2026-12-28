@@ -430,6 +430,10 @@ def lines_from_end(path):
             yield rest.decode("utf-8", errors="replace")
 
 
+# Between two messages of a turn: a line with a sign that nobody sees, by which the page takes each message by itself (board.html messageShare).
+BETWEEN_MESSAGES = "\n\n\u2063\n\n"
+
+
 def turn_of(lines_last_first, last_message):
     """The start time of the last turn (None when its prompt is not found) and the text Claude wrote in it, from the
     transcript's lines given last first, which are parsed only as far back as the turn's prompt. A line that is not JSON
@@ -448,9 +452,9 @@ def turn_of(lines_last_first, last_message):
         elif is_prompt(record):
             start = record.get("timestamp")
             break
-    text = "\n\n".join(t for t in reversed(texts) if t.strip())
+    text = BETWEEN_MESSAGES.join(t for t in reversed(texts) if t.strip())
     if isinstance(last_message, str) and last_message.strip() and last_message.strip() not in text:
-        text = (text + "\n\n" + last_message).strip()
+        text = (text + BETWEEN_MESSAGES + last_message).strip() if text else last_message.strip()
     return start, text
 
 
@@ -506,11 +510,12 @@ def words_of_the_person(content, origin):
 
 
 def tool_line(name, given):
-    """A tool call as the terminal shows it: {text, detail, path}. `detail` is a path when `path` is true."""
+    """A tool call as the terminal shows it: {text, detail, path, command}. `detail` is a path when `path` is true, and a command or an address,
+    which can carry a password in many ways, when `command` is."""
     if name.startswith("mcp__"):
         return {"text": " - ".join(name.split("__")[1:]) + " (MCP)", "detail": "", "path": False}
     shown, key = SHOWN_TOOLS.get(name, (name, ""))
-    return {"text": shown, "detail": str(given.get(key) or ""), "path": key.endswith("_path")}
+    return {"text": shown, "detail": str(given.get(key) or ""), "path": key.endswith("_path"), "command": key in ("command", "url")}
 
 
 def conversation_parts(record):
@@ -519,7 +524,9 @@ def conversation_parts(record):
     if record.get("isSidechain"):
         return []
     if is_prompt(record):
-        return [{"kind": "turn", "id": str(record.get("uuid") or record.get("timestamp"))}] + words_of_the_person(record["message"]["content"], record.get("origin"))
+        words = words_of_the_person(record["message"]["content"], record.get("origin"))
+        # An interruption is written as a prompt. It ends the turn it stands in, and starts none.
+        return words if words and words[0]["kind"] == "step" else [{"kind": "turn", "id": str(record.get("uuid") or record.get("timestamp"))}] + words
     queued = record.get("attachment")
     if isinstance(queued, dict) and queued.get("type") == "queued_command" and queued.get("commandMode") == "prompt":  # typed while Claude worked
         return words_of_the_person(queued.get("prompt"), queued.get("origin"))

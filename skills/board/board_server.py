@@ -1688,7 +1688,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(403, "only the person opens a file, on the board's page")
             self.send_json(200, self.server.files.post(url.path))
         elif url.path == "/api/session":
-            # The Chat tab's position Session, for the page alone, reading too: no agent gets a conversation from here.
+            # The Chat tab's position Session, for the page, reading too. A plain call with the token, as board.py makes it, and another web page are
+            # refused. It is no wall against an agent on this computer that writes the page's Origin by hand: such a one can read the file itself.
             if body.get("page") is not True or self.headers.get("Origin") is None:
                 raise Refused(403, "a conversation shows on the board's page alone")
             self.send_json(200, self.server.sessions.answer(body))

@@ -56,7 +56,7 @@ class StopHookContractTest(unittest.TestCase):
         self.assertEqual(start, "2026-12-15T10:05:00.500Z")
         # Only the turn's own text blocks: no thinking, tool call, tool result, skill text or subagent text. The hook's
         # last_assistant_message is in the transcript already, so it is not added twice.
-        self.assertEqual(text, "Running the check now.\n\nThe check is green.")
+        self.assertEqual(text, "Running the check now." + agent_claude.BETWEEN_MESSAGES + "The check is green.")
 
     def test_the_project_folder_claude_code_names_wins_over_the_payload(self):
         project, other = new_project(), new_project()

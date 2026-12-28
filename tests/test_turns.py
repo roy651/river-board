@@ -94,7 +94,7 @@ class TranscriptTest(unittest.TestCase):
     def test_the_last_turn_is_its_text_blocks_only_across_a_compaction(self):
         start, said_text = agent_claude.turn_of(last_first(transcript()), "Part two.")
         self.assertEqual(start, "2026-12-15T10:05:00.500Z")
-        self.assertEqual(said_text, "Part one.\n\nPart two.")
+        self.assertEqual(said_text, "Part one." + agent_claude.BETWEEN_MESSAGES + "Part two.")
 
     def test_a_task_notification_starts_a_turn(self):
         records = transcript() + [prompt("2026-12-15T10:06:00.000Z", "<task-notification>done</task-notification>", origin={"kind": "task-notification"}),
@@ -108,11 +108,11 @@ class TranscriptTest(unittest.TestCase):
 
     def test_the_last_message_is_added_when_the_transcript_lags(self):
         start, said_text = agent_claude.turn_of(last_first(transcript()), "Part three, not written yet.")
-        self.assertEqual(said_text, "Part one.\n\nPart two.\n\nPart three, not written yet.")
+        self.assertEqual(said_text, agent_claude.BETWEEN_MESSAGES.join(["Part one.", "Part two.", "Part three, not written yet."]))
 
     def test_a_line_that_is_not_json_is_skipped(self):
         lines = lines_of(transcript()[:6]) + ["{broken", ""] + lines_of(transcript()[6:])
-        self.assertEqual(agent_claude.turn_of(reversed(lines), None), ("2026-12-15T10:05:00.500Z", "Part one.\n\nPart two."))
+        self.assertEqual(agent_claude.turn_of(reversed(lines), None), ("2026-12-15T10:05:00.500Z", "Part one." + agent_claude.BETWEEN_MESSAGES + "Part two."))
 
     def test_a_long_text_is_cut_with_a_note(self):
         cut = board_hooks.cut("x" * 25000)
@@ -129,7 +129,7 @@ class TranscriptTest(unittest.TestCase):
         path.write_text("\n".join(lines_of(records)) + "\n")
         self.assertGreater(path.stat().st_size, 1_000_000)
         whole = agent_claude.turn_of(reversed(path.read_text().splitlines()), None)
-        self.assertEqual(whole, ("2026-12-15T10:05:00.500Z", "Part one.\n\nPart two."))
+        self.assertEqual(whole, ("2026-12-15T10:05:00.500Z", "Part one." + agent_claude.BETWEEN_MESSAGES + "Part two."))
         with mock.patch.object(agent_claude, "READ_CHUNK", 4093):
             self.assertEqual(agent_claude.turn_of(agent_claude.lines_from_end(path), None), whole)
             with mock.patch.object(agent_claude, "READ_MAX", 200000):
@@ -175,7 +175,7 @@ class HookTest(BoardTest):
         [(doc_id, turn)] = self.turn_files().items()
         self.assertEqual(doc_id, "turn-" + start.strftime("%Y%m%d%H%M%S") + "-d7141425")
         self.assertEqual((turn["sid"], turn["start"], turn["text"], sorted(turn["lines"])),
-                         (SID, start.strftime("%Y-%m-%dT%H:%M:%SZ"), "Part one.\n\nPart two.", ["backdated", "in1"]))
+                         (SID, start.strftime("%Y-%m-%dT%H:%M:%SZ"), "Part one." + agent_claude.BETWEEN_MESSAGES + "Part two.", ["backdated", "in1"]))
         self.assertRegex(turn["end"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
         # The page asks for a card's turns: a turn shows on each card it wrote to.
         self.assertEqual([t["id"] for t in self.call("GET", "/api/turns?stream=a")[1]["turns"]], [doc_id])
@@ -529,14 +529,23 @@ console.log(JSON.stringify({ first: [first.entries, first.links.map(l => l[0])],
         line = next(line for line in page.splitlines() if line.startswith("let chatView = "))
         script = """
 const results = [];
-for (const [view, tick] of [[null, null], [null, "off"], [null, "on"], ["session", "on"], ["short", "on"], ["else", null]]) {
-  globalThis.localStorage = { getItem: (key) => ({ "board-chat-view": view, "board-full-text": tick })[key] };
-  results.push(eval(`(() => { """ + line.replace("`", "\\`") + """ return chatView; })()`));
+const read = () => eval(`(() => { """ + line.replace("`", "\\`") + """ return chatView; })()`);
+for (const [view, tick, other] of [[null, null, false], [null, "off", true], [null, "on", true], [null, null, true], ["session", "on", true], ["short", "on", true], ["else", "off", true]]) {
+  globalThis.localStorage = {};
+  const store = Object.create({ getItem(key) { return key in this ? this[key] : null; }, setItem(key, value) { this[key] = value; } });
+  if (other) store["board-places"] = "{}";
+  if (view) store["board-chat-view"] = view;
+  if (tick) store["board-full-text"] = tick;
+  globalThis.localStorage = store;
+  const first = read();
+  store["board-places"] = "{}";   // the first press on the page
+  results.push([first, read()]);
 }
 console.log(JSON.stringify(results));
 """
-        # The tick "Full text" of before 0.59.1 counts where somebody pressed it.
-        self.assertEqual(self.run_page_code(script), ["short", "short", "full", "session", "short", "short"])
+        # The tick "Full text" of before 0.59.1 was on until somebody took it off, also in a browser where nobody touched it. What the first load
+        # finds holds for the next one, when the browser is no longer new.
+        self.assertEqual(self.run_page_code(script), [[view, view] for view in ("short", "short", "full", "full", "session", "short", "short")])
 
 if __name__ == "__main__":
     unittest.main()

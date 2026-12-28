@@ -7,9 +7,10 @@ belong to the card.
   hundreds of MB, so it is never read whole: its end is read and then followed, and an older turn is looked up by the time of the card's line.
 - Of an agent that the board runs and that has no such file, the turns come from the memory of its window (board_watch.py).
 - What goes out is what the person typed, the agent's text and one line for each command or file: no output, no thinking, no text of the system or
-  of a hook. A line that looks like a secret by board_share's rules is left out, and the view says so in its place.
-- It goes to the board's page alone (board_server.py asks for the page's Origin). It is kept in memory only, for KEPT_SECONDS after the last look:
-  no log, snapshot, phone page, team server or agent gets any of it.
+  of a hook. A line or a command that looks like a secret is left out (board_session_secrets.py), and the view says so in its place.
+- A turn that also worked on another card shows only what names this one. In doubt it counts as one on several cards.
+- It goes to the board's page: board_server.py refuses another web page, and a call with the board's token alone. It is kept in memory only, for
+  KEPT_SECONDS after the last look: no log, snapshot, phone page or team server gets any of it, and nothing hands it to an agent.
 """
 
 import bisect
@@ -24,8 +25,8 @@ from pathlib import Path
 
 import agent
 import board_hooks
-import mirror
-from board_cards import Refused
+import board_session_secrets
+from board_cards import Refused, label_of
 
 CHUNK = 1024 * 1024
 END_BYTES = 4 * CHUNK          # of a file's end the first look reads this much
@@ -39,9 +40,36 @@ STEPS_TO_FIND = 5              # times in a file are a little out of order, so t
 END_MARK = 64
 STEP_MOST, TEXT_MOST = 300, 100 * 1024
 CUT = "\n(cut here)"
+SPOKEN = ("user", "assistant", "event_msg")   # the records of a conversation itself, in the files of both agents
 STAMP = "seenAt"               # what a session writes on a reply it was given
 NAMES = re.compile(r"[A-Za-z0-9][A-Za-z0-9_\-.~:@+]{3,199}")   # what can be a document's id (snapshot.DOC_ID)
 FOREVER = float("inf")
+FAR_BYTES = 10 * TURN_BYTES    # and that of an older turn, for a line of the card late in it
+
+# What a command that writes to the board names: cards for sure, and documents that can be a card or an item.
+READING = {"get", "list", "query", "status", "check", "snapshot", "sessions", "boards", "doctor", "wait", "next-due", "digest", "knowledge", "push-text", "start", "mirror", "overview-input", "phone-helper"}
+BOARD_COMMAND = re.compile(r"board\.py[\"']?((?:[ \t]+[^\s\"';|&<>()]{1,200}){1,20})")
+A_WRITE = re.compile(r"[\"']collection[\"']\s*:")
+ID = r"[A-Za-z0-9_\-.~:@+]{1,200}"
+CARD_NAMED = re.compile(r"\bstreams/(" + ID + r")|\b(?:stream|parent)[\"']?\s*[:=]\s*[\"'](" + ID + r")[\"']")
+CARD_WRITTEN = re.compile(r"[\"']collection[\"']\s*:\s*[\"']streams[\"'][^{}]{0,300}?[\"']doc_id[\"']\s*:\s*[\"'](" + ID + r")[\"']|[\"']doc_id[\"']\s*:\s*[\"'](" + ID + r")[\"'][^{}]{0,300}?[\"']collection[\"']\s*:\s*[\"']streams[\"']")
+DOCUMENT_NAMED = re.compile(r"\bitems/(" + ID + r")|\b(?:doc_id|item|card)[\"']?\s*[:=]\s*[\"'](" + ID + r")[\"']")
+
+
+LABEL = re.compile(r"W\d+(?:\.\d+)?", re.IGNORECASE)
+
+
+def names_in(pattern, text):
+    return {name for found in pattern.findall(text) for name in found if name}
+
+
+def texts_in(value):
+    """Every text in what a tool was given."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (dict, list)):
+        return [text for one in (value.values() if isinstance(value, dict) else value) for text in texts_in(one)]
+    return []
 
 
 def seconds_of(at):
@@ -63,13 +91,33 @@ class Turn:
         self.entries = []       # {kind: "you", text, images}, {kind: "text", text} or {kind: "step", text}
         self.named = set()      # what its commands name beside a stamp: among it the ids of the replies it was given
         self.given = {}         # card id -> [{question, words}], where the replies it was given are known (Watch)
+        self.cards = set()      # the cards its writes to the board name, by id or label
+        self.documents = set()  # and what else they name: items, or cards
+        self.heard = start      # the latest time in it
+
+    def begin(self, turn_id, at, start, place):
+        """The turn's real beginning, once it was found."""
+        self.id, self.at, self.start, self.place, self.cut = turn_id, at, start, place, False
+
+    def note_writes(self, given):
+        """Notes which cards and items a tool was told to write to, from all the texts it was given."""
+        text = "\n".join(texts_in(given))
+        commands = [command.split() for command in BOARD_COMMAND.findall(text)]
+        commands = [command[2:] if command[0] == "--project" else command for command in commands]
+        writing = [command for command in commands if command and command[0] not in READING]
+        if not writing and (commands or not A_WRITE.search(text)) and STAMP not in text:
+            return
+        self.cards |= {word for command in writing for word in command[1:] if LABEL.fullmatch(word)}
+        self.documents |= {word for command in writing for word in command[1:]}
+        self.cards |= names_in(CARD_NAMED, text) | names_in(CARD_WRITTEN, text)
+        self.documents |= names_in(DOCUMENT_NAMED, text)
 
 
 # A conversation in a file.
 
-def lines_before(file, offset):
-    """(place, line) of the whole lines before `offset`, where a line starts, last first, from at most TURN_BYTES."""
-    rest, place, least = b"", offset, max(0, offset - TURN_BYTES)
+def lines_before(file, offset, most):
+    """(place, line) of the whole lines before `offset`, where a line starts, last first, from at most `most` bytes."""
+    rest, place, least = b"", offset, max(0, offset - most)
     while place > least:
         size = min(CHUNK, place - least)
         place -= size
@@ -125,6 +173,8 @@ class FileConversation:
             file.seek(self.place - size)
             self.mark = file.read(size)
         del self.turns[:-TURNS_FOLLOWED]
+        while len(self.turns) > 1 and self.turns[0].cut:
+            del self.turns[0]  # it is over, and is looked up whole as an older turn
 
     def goes_on(self, file, state):
         if (state.st_dev, state.st_ino) != self.file or state.st_size < self.place or state.st_size - self.place > TURN_BYTES:
@@ -142,7 +192,7 @@ class FileConversation:
             if self.starts_turn(record_of(line)):
                 return place
             place += len(line)
-        found = self.start_before(file, aligned)
+        found = self.start_before(file, aligned, TURN_BYTES)
         if found is not None:
             return found
         if aligned:
@@ -152,40 +202,55 @@ class FileConversation:
         return aligned
 
     def starts_turn(self, record):
-        return any(part["kind"] == "turn" for part in self.adapter.conversation_parts(record))
+        return any(part["kind"] == "turn" for part in self.parts_of(record))
 
-    def start_before(self, file, offset):
+    def parts_of(self, record):
+        """What a record says. One in a form not known here says nothing, and the rest of the conversation shows."""
+        try:
+            return self.adapter.conversation_parts(record)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return []
+
+    def start_before(self, file, offset, most):
         """Where the last turn starts that starts before `offset`, or None."""
-        return next((place for place, line in lines_before(file, offset) if self.starts_turn(record_of(line))), None)
+        return next((place for place, line in lines_before(file, offset, most) if self.starts_turn(record_of(line))), None)
 
-    def read(self, file, place, turns, one=False):
-        """Reads the whole lines from `place` on into `turns`, and says where it stopped. `one`: up to the start of the second turn."""
+    def read(self, file, place, turns, one=False, stop=FOREVER):
+        """Reads the whole lines from `place` on, up to `stop`, into `turns`, and says where it ended. `one`: up to the start of the second turn."""
         file.seek(place)
         for line in file:
             if not line.endswith(b"\n"):
                 break  # still being written
+            if place >= stop:
+                break
             record = record_of(line)
             at = record.get("timestamp")
-            for part in self.adapter.conversation_parts(record):
+            when = seconds_of(at)
+            parts = self.parts_of(record)
+            if turns and when and record.get("type") in SPOKEN and not any(part["kind"] == "turn" for part in parts):
+                turns[-1].heard = max(turns[-1].heard, when)
+            for part in parts:
                 if part["kind"] == "turn":
-                    start = seconds_of(at) or 0
-                    if turns:
+                    start = when or 0
+                    if turns:  # times are a little out of order: a turn does not end before what was said in it
+                        start = max(start, turns[-1].heard)
                         turns[-1].until, turns[-1].after = start, place
                     if turns and one:
                         return place
-                    turns.append(Turn(part["id"], at, start, place))
+                    turns.append(Turn(part["id"], at if when else "", start, place))
                 elif turns:
                     self.take(turns[-1], part, at)
             place += len(line)
         return place
 
     def take(self, turn, part, at):
-        if isinstance(at, str):
+        if seconds_of(at):
             turn.at, turn.last = turn.at or at, max(turn.last, at)
         if part["kind"] == "step":
             given = json.dumps(part.get("input") or "", ensure_ascii=False)
             if STAMP in given:
                 turn.named.update(NAMES.findall(given))
+            turn.note_writes(part.get("input"))
             turn.entries.append({"kind": "step", "text": step_line(part, self.folder, self.tokens)})
         elif part["kind"] == "you":
             if not part["text"].startswith(OWN_PROMPTS):
@@ -205,21 +270,33 @@ class FileConversation:
         if when in self.missed:
             return None
         with open(self.path, "rb") as file:
-            place = self.start_before(file, self.place_of(file, when))
+            place = self.start_before(file, self.place_of(file, when), FAR_BYTES)
+            first = self.turns[0].place if self.turns else FOREVER
             for _ in range(STEPS_TO_FIND):
-                if place is None or (self.turns and place >= self.turns[0].place):
+                if place is None or place >= first:
                     break
                 found = []
-                self.read(file, place, found, one=True)
+                self.read(file, place, found, one=True, stop=first)
                 turn = found[0]
-                if turn.until == FOREVER:
-                    break  # the one that runs, whose beginning is too far back
+                if turn.after is None and self.turns and self.turns[0].cut:
+                    return self.made_whole(turn)
+                if turn.after is None:
+                    turn.until, turn.after = self.turns[0].start if self.turns else FOREVER, first
                 if turn.start <= when < turn.until:
                     self.older[turn.place] = turn
                     return turn
-                place = self.start_before(file, place) if when < turn.start else turn.after
+                place = self.start_before(file, place, FAR_BYTES) if when < turn.start else turn.after
         self.missed.add(when)
         return None
+
+    def made_whole(self, beginning):
+        """The turn that runs, whose beginning was further back than the first look reads: `beginning` is what stands before that."""
+        turn = self.turns[0]
+        turn.begin(beginning.id, beginning.at, beginning.start, beginning.place)
+        turn.entries[:0] = beginning.entries
+        for own, more in ((turn.named, beginning.named), (turn.cards, beginning.cards), (turn.documents, beginning.documents)):
+            own |= more
+        return turn
 
     def place_of(self, file, when):
         """Where the first line starts that is later than this time, by halves."""
@@ -251,26 +328,23 @@ class FileConversation:
         return None
 
 
-def without_secrets(text, tokens):
-    """The text with a word in place of each line that looks like a secret. Half a character, which JSON can hold, becomes a question mark."""
-    return mirror.without_secret_lines(text.encode("utf-8", "replace").decode("utf-8"), tokens)[0]
-
-
 def shown_text(text, tokens):
     """The text without the lines that look like a secret, and not longer than TEXT_MOST."""
-    text = without_secrets(text, tokens)
+    text = board_session_secrets.without_secrets(text, tokens)
     return text if len(text) <= TEXT_MOST else text[:TEXT_MOST] + CUT
 
 
 def one_line(text, tokens):
-    """The first line of a command, which is looked through whole before it is cut."""
-    lines = without_secrets(text.strip(), tokens).split("\n")
+    """The first line of a text, which is looked through whole before it is cut."""
+    lines = board_session_secrets.without_secrets(text.strip(), tokens).split("\n")
     line = lines[0][:STEP_MOST]
     return line + (" …" if len(lines) > 1 or line != lines[0] else "")
 
 
 def step_line(part, folder, tokens):
-    """One command or file in one line: Bash(git status), Update(src/shop.py)."""
+    """One command or file in one line: Bash(git status), Update(src/shop.py). Of a command that may hold a secret the tool alone shows."""
+    if part.get("command") and board_session_secrets.holds_back(part["detail"]):
+        return one_line(part["text"], tokens) + "(" + board_session_secrets.COMMAND_LEFT_OUT + ")"
     line = one_line(short_path(part["detail"], folder) if part["path"] else part["detail"], tokens)
     return one_line(part["text"], tokens) + ("(" + line + ")" if line else "")
 
@@ -317,6 +391,7 @@ class WatchedConversation:
                 held = self.lines.get(view["id"])
                 kept[view["id"]] = held if held and held[0] == change else (change, self.line(view))
                 turns[-1].entries.append(kept[view["id"]][1])
+                turns[-1].note_writes([view.get("command"), view.get("arguments")])
                 turns[-1].last = at
         self.turns, self.lines = turns, kept
 
@@ -328,8 +403,12 @@ class WatchedConversation:
     def line(self, view):
         if view["kind"] == "text":
             return {"kind": "text", "text": shown_text(view["text"], self.tokens)}
-        command = view.get("command")
-        return {"kind": "step", "text": "Ran(" + one_line(command, self.tokens) + ")" if command else one_line(view.get("title") or "A tool", self.tokens)}
+        command, title = view.get("command"), view.get("title") or "A tool"
+        if command:
+            return {"kind": "step", "text": step_line({"text": "Ran", "detail": command, "path": False, "command": True}, self.folder, self.tokens)}
+        # The title of a tool can be its command.
+        held = board_session_secrets.holds_back(title)
+        return {"kind": "step", "text": "A tool(" + board_session_secrets.COMMAND_LEFT_OUT + ")" if held else one_line(title, self.tokens)}
 
     def turn_at(self, when):
         return next((turn for turn in reversed(self.turns) if turn.start <= when), None)
@@ -342,13 +421,17 @@ class Board:
     replies on it."""
 
     def __init__(self, store, card_id):
+        if not isinstance(card_id, str):
+            raise Refused(400, "a card is named by its id")
         with store.lock:
             card = store.docs["streams"].get(card_id)
             if card is None:
                 raise Refused(404, "no card " + str(card_id))
             self.card, self.session = card_id, card["data"].get("owner") or store.home_session()
-            talk = [dict(doc["data"], id=doc["id"]) for doc in store.docs["talk"].values() if doc["data"].get("sid") and doc["data"].get("sidAt")]
+            talk = [dict(doc["data"], id=doc["id"]) for doc in store.docs["talk"].values() if isinstance(doc["data"].get("sid"), str) and doc["data"].get("sidAt")]
             self.items = {doc["id"]: doc["data"] for doc in store.docs["items"].values()}
+            self.cards = {doc_id: doc_id for doc_id in store.docs["streams"]}   # a card by its id, and by its label
+            self.cards.update({label_of(doc["data"]): doc_id for doc_id, doc in store.docs["streams"].items() if label_of(doc["data"])})
             self.now_sid = store.driver.newest_record(self.session)[0] or store.claude_ids.get(self.session)
             wrote = {line["sid"] for line in talk if line.get("stream") == card_id}
             self.sids = {sid: conversation_of(store, sid) for sid in sorted(wrote | {self.now_sid} - {None}) if board_hooks.SESSION_ID.match(str(sid))}
@@ -366,7 +449,7 @@ class Board:
         return [when for when, line in reversed(self.lines.get(sid, [])) if line.get("stream") == self.card]
 
     def about(self, turn, sid):
-        """(the cards the turn is on, its lines on this card, the ids of the replies on this card that it was given)."""
+        """(the cards that the turn belongs to, those it worked on, its lines on this card, the ids of the replies on this card that it was given)."""
         whens = self.whens.get(sid, [])
         lines = [line for _, line in self.lines.get(sid, [])[bisect.bisect_left(whens, turn.start):bisect.bisect_left(whens, turn.until)]]
         stamped = {name for name in turn.named if name in self.items}
@@ -376,7 +459,10 @@ class Board:
         answered = {line["item"]: line["sidAt"] for line in own if line.get("item") in self.items}
         given = {name for name in given if words_on(self.items[name]) and self.replied(name) <= (seconds_of(turn.last) or 0)}
         given |= {name for name, at in answered.items() if words_on(self.items[name]) and self.replied(name) <= seconds_of(at)}
-        return cards, [line["id"] for line in own], given
+        # A card that is gone counts as another one, since what was said of it can stand in the turn.
+        worked = {self.cards.get(name) or self.cards.get(name.upper(), "gone: " + name) for name in turn.cards}
+        worked |= {self.items[name].get("stream") if name in self.items else self.cards[name] for name in turn.documents if name in self.items or name in self.cards}
+        return cards, cards | worked, [line["id"] for line in own], given
 
     def replied(self, name):
         return seconds_of(self.items[name].get("repliedAt")) or FOREVER
@@ -490,8 +576,9 @@ class Sessions:
                             own[turn.id] = (turn, sid)
                 except OSError:
                     continue  # the file went away while it was read: the next look says so
+            own = {turn.id: (turn, sid) for turn, _ in own.values()}  # one that was made whole has another id now
             for turn_id, pair in own.items():   # a conversation that went on in another file has its older turns in both
-                if turn_id not in found or board.about(*pair)[1]:
+                if turn_id not in found or board.about(*pair)[2]:
                     found[turn_id] = pair
         return sorted(found.values(), key=lambda pair: (pair[0].start, pair[0].place))[-wanted - 1:], whole
 
@@ -510,7 +597,7 @@ class Sessions:
     def view(self, board, turn, sid, given):
         """The turn as the page gets it. Of a turn on several cards the page shows what names this card, and of its commands how many they were. Each
         reply stands in the first turn that was given it (`given`)."""
-        cards, lines, replies = board.about(turn, sid)
+        _, cards, lines, replies = board.about(turn, sid)
         tokens = self.known_tokens or []
         asked = [board.items[name] for name in sorted(replies - given, key=lambda name: str(board.items[name].get("repliedAt") or ""))]
         given |= replies

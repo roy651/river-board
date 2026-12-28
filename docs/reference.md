@@ -1042,7 +1042,8 @@ cards blocked by a teammate's card, since the copy leaves your machine. "The tea
 
 The Chat tab of a card has a switch with three positions, at its top right. **Short** shows what stands on the card, **Full** adds
 all that the agent said in the terminal, and **Session** shows the conversation nearly as the terminal does (see [Session](#session)). A new
-browser starts with Short, and your choice is kept per browser, for all cards.
+browser starts with Short. One that was in use before 0.59.1 starts with Full, unless you had taken off the tick "Full text" there. Your choice is
+kept per browser, for all cards.
 
 What Claude writes in the terminal at the end of a turn is often fuller than the lines it puts on a card. The plugin
 keeps that text so you can read it from the card. In Full, Claude's lines from a turn give way to one entry at the place of the
@@ -1052,7 +1053,8 @@ that belong to no stored turn, show as before. A turn that wrote to two cards sh
 
 **A card's part of a message.** One message often covers several cards. Each card shows the sections that open with its label
 (a heading, a bold line, or the "Stream:" echo) and the list items that start with it. In a message without such sections
-it shows the paragraphs and list items that name the card, else the card's own lines. "Rest of this message" holds what is
+it shows the paragraphs and list items that name the card, else the card's own lines. Each message of a turn is taken by itself: a section ends
+with its message. "Rest of this message" holds what is
 left, closed. A turn on one card with no such section shows whole. The chat's search reads what shows and the folded
 lines, and says how many messages hold the text in their rest.
 
@@ -1122,12 +1124,16 @@ each command or file.
   turn you were reading stays in view where the new position has it.
 - **It follows the end** while the end is in view. Once you scroll up nothing moves, and a button over the text box says "New below" when something
   new came.
-- **Only the turns of this card.** A turn belongs to a card when the session wrote a line on it, or was given a reply of yours on it. A turn on
-  several cards shows the parts of the text that name this one, and only how many steps it took. The newest 200 turns show, and more at a press.
-- **What is left out.** The output of commands, the agent's thinking, and texts of the system and of hooks. A line that looks like a secret, by the
-  rules for shared cards, gives way to "(left out, it looks like a secret)". Those rules know the common forms of keys and passwords, not every one.
-- **It stays on this computer.** The board's server reads it for its own page alone, keeps it in memory only, and forgets it ten minutes after the
-  last look. It never goes to your team, the phone page, a snapshot or an agent.
+- **Only the turns of this card.** A turn belongs to a card when the session wrote a line on it, or was given a reply of yours on it. A turn that
+  also worked on another card, with a line, an ask or a change there, shows the parts of the text that name this one, only how many steps it took,
+  and a line that says so when something was left out. The newest 200 turns show, and more at a press.
+- **What is left out.** The output of commands, the agent's thinking, and texts of the system and of hooks. A line that looks like a password or a
+  key gives way to "(left out, it looks like a secret)". A command that could carry one shows its tool alone, "Bash(left out, may hold a secret)",
+  and in doubt it does. These rules know many forms of secrets, not every one.
+- **It stays on this computer.** The board's server reads it for its page, keeps it in memory only, and forgets it ten minutes after the last look.
+  Nothing of it goes to your team, the phone page or a snapshot, and you cannot pin it or have it explained. The server refuses other web pages, and
+  a plain call with the board's token, as `board.py` makes it. That is no wall against an agent on this computer that sets out to read it: such an
+  agent can mostly read the conversation's own file.
 
 Where it comes from: for Claude Code its file under `~/.claude/projects`, for Codex its rollout file. Such a file can have hundreds of MB. The board
 reads its end, follows it, and looks older turns up by the time of the card's lines. For IBM Bob and Antigravity it is what the board's server saw

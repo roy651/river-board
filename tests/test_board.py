@@ -1420,8 +1420,8 @@ function drawTeam() {}
         """The page's text helpers and its structured-text renderer, with the stand-in document."""
         page = PAGE.read_text() if page is None else page
         names = ["richText", "rich", "structured", "inlineText", "codeBox", "copyButton", "pathAtStart", "trimUrl", "webLink",
-                 "pathChip", "freshLine", "replyText", "splitChoice", "said", "firstSentence", "endsSentence", "chatOf", "chatLines", "chatEntries", "cardEntries", "chatEnd", "revealLine", "chatLinks", "chatMatches", "chatJump", "jumpInChat", "chatFind", "whoName", "structuredBox", "cardPart", "lineSections", "sectionMark", "leadingLabels", "messageBlocks", "namesCard", "keptAnswers"]
-        consts = [line for line in page.splitlines() if line.startswith(("const FILE_EXT", "const WORD", "const PATH_START", "const LOG_LINE_MAX", "const CHAT_LAST", "const chats"))]
+                 "pathChip", "freshLine", "replyText", "splitChoice", "said", "firstSentence", "endsSentence", "chatOf", "chatLines", "chatEntries", "cardEntries", "chatEnd", "revealLine", "chatLinks", "chatMatches", "chatJump", "jumpInChat", "chatFind", "whoName", "structuredBox", "cardPart", "messageShare", "lineSections", "sectionMark", "leadingLabels", "messageBlocks", "namesCard", "keptAnswers"]
+        consts = [line for line in page.splitlines() if line.startswith(("const FILE_EXT", "const WORD", "const PATH_START", "const LOG_LINE_MAX", "const CHAT_LAST", "const chats", "const BETWEEN_MESSAGES"))]
         return self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + self.TREE + self.TEAM_STUBS
 
     def test_page_renders_a_multi_line_paragraph_block_as_structured_text(self):
@@ -2509,7 +2509,7 @@ globalThis.window = globalThis;
 const pinnable = (node) => node;
 const listening = { sessions: ["zed"], home: "home" };
 waits = (session) => listening.sessions.includes(session);
-const viewOf = () => "short", oldestLine = () => el("div");
+const viewOf = () => "short", oldestLine = () => el("div"), sessionShown = () => false;
 const turnOf = () => null, viewSwitch = () => el("div"), cardTurns = () => [];
 const state = { items: [], talk: [] };
 const read = { unread: false, readAt: "", rank: 1 };
@@ -2544,7 +2544,7 @@ const pinnable = (node) => node;
 waits = () => false;
 const listening = { sessions: [], home: "home" };
 const hostile = "<img src=x onerror=1>";
-const viewOf = () => "short", oldestLine = () => el("div");
+const viewOf = () => "short", oldestLine = () => el("div"), sessionShown = () => false;
 const turnOf = () => null, viewSwitch = () => el("div"), cardTurns = () => [];
 const state = { items: [], talk: [
   { id: "t1", stream: "a", who: "claude", kind: "update", text: "first update", at: "2026-12-08T11:10:00Z" },
@@ -2592,7 +2592,7 @@ globalThis.window = globalThis;
 const pinnable = (node) => node;
 waits = () => false;
 const listening = { sessions: [], home: "home" };
-const viewOf = () => "short", oldestLine = () => el("div");
+const viewOf = () => "short", oldestLine = () => el("div"), sessionShown = () => false;
 const turnOf = () => null, viewSwitch = () => el("div"), cardTurns = () => [];
 const editing = new Set();
 let heldRead = null;
@@ -2767,7 +2767,7 @@ const state = { streams: [], items: [
   { id: "x", stream: "b", askedBy: "you", reply: "hello", status: "answered", repliedAt: "2026-12-08T11:40:00Z" },
 ], talk: [] };
 globalThis.window = globalThis;
-const viewOf = () => "short", oldestLine = () => el("div");
+const viewOf = () => "short", oldestLine = () => el("div"), sessionShown = () => false;
 const turnOf = () => null, viewSwitch = () => el("div"), cardTurns = () => [];
 const items = [lineItem({ stream: "a", item: "i1", text: "go" }).id, lineItem({ stream: "a", item: "", text: "hello" }).id, lineItem({ stream: "a", item: "", text: "other" })];
 // Thirty lines, the person's newest a note on an item Claude has not read.
@@ -3886,7 +3886,7 @@ applyZone("UTC");
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
 const state = { streams: [], db: null, items: [], talk: [] };
 const attachButton = () => el("button", null, "Attach files");
-const viewOf = () => "short", oldestLine = () => el("div");
+const viewOf = () => "short", oldestLine = () => el("div"), sessionShown = () => false;
 const turnOf = () => null, viewSwitch = () => el("div"), cardTurns = () => [];
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
 const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, fail = (e) => { throw e; }, clearSendFailure = () => {};
@@ -5242,7 +5242,7 @@ globalThis.window = globalThis;
 const pinnable = (node) => node;
 const listening = { sessions: [], home: "home" };
 waits = () => true;
-const viewOf = () => "short", oldestLine = () => el("div");
+const viewOf = () => "short", oldestLine = () => el("div"), sessionShown = () => false;
 const turnOf = () => null, viewSwitch = () => el("div"), cardTurns = () => [];
 const state = { items: [], talk: [] };
 const card = { id: "n", no: 57, title: "Nightly", state: "parked", repeat: { every: "daily", at: "09:00", tz: "UTC" },

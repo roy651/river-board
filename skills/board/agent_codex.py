@@ -193,10 +193,10 @@ def turn_from_hook(hook):
             else:
                 texts = []  # the start of another turn: the rollout is not this turn's, keep only the hook's message
             break
-    text = "\n\n".join(t for t in reversed(texts) if t.strip())
+    text = agent_claude.BETWEEN_MESSAGES.join(t for t in reversed(texts) if t.strip())
     last = hook.get("last_assistant_message")
     if isinstance(last, str) and last.strip() and last.strip() not in text:
-        text = (text + "\n\n" + last).strip()
+        text = (text + agent_claude.BETWEEN_MESSAGES + last).strip() if text else last.strip()
     return (start if isinstance(start, str) else None), text
 
 
@@ -226,7 +226,7 @@ def conversation_parts(record):
     if kind == "CommandExecution":
         command = item.get("command")
         words = str(command[-1]) if isinstance(command, list) and command else str(command or "")  # ["/bin/zsh", "-lc", the command]
-        return [{"kind": "step", "text": "Ran", "detail": words, "path": False, "input": {"command": words}}]
+        return [{"kind": "step", "text": "Ran", "detail": words, "path": False, "command": True, "input": {"command": words}}]
     if kind == "FileChange":
         return [{"kind": "step", "text": "Edited", "detail": str(path), "path": True, "input": {}} for path in item.get("changes") or {}]
     if kind == "McpToolCall":
