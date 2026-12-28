@@ -55,8 +55,12 @@ RULES_LEFT = "({count} more of the person's rules did not fit here. Read them wi
 # The fields of the head's metadata, in this order, and the entry's own name for each.
 METADATA = (("title", "title"), ("kind", "kind"), ("scope", "scope"), ("workspace", "workspace"), ("tags", "tags"), ("from-card", "fromCard"), ("from-stream", "fromStream"),
             ("from-item", "fromItem"), ("from-workspace", "fromWorkspace"), ("from-by", "fromBy"), ("from-date", "fromDate"), ("from-words", "fromWords"), ("kept", "kept"), ("updated", "updated"), ("version", "version"),
-            ("on-ice", "onIce"), ("still-true", "trueOn"), ("skill", "skill"))
+            ("on-ice", "onIce"), ("still-true", "trueOn"), ("skill", "skill"),
+            # An entry that the person shared with their team, or took from it (board_team_knowledge.py): the card of the team and the team, the version there whose words the person
+            # said yes to, the mark of these words, and whose they are, "" for the person's own.
+            ("team-card", "teamCard"), ("team", "teamKey"), ("team-version", "teamVersion"), ("team-words", "teamWords"), ("team-from", "teamFrom"))
 FROM = tuple(field for _, field in METADATA if field.startswith("from"))
+TEAM = tuple(field for _, field in METADATA if field.startswith("team"))
 WRITTEN = ("title", "description", "text", "tags", "kind", "scope")   # what the person or their agent writes
 
 
@@ -332,6 +336,10 @@ def tags_of(value):
 def checked(fields, own_tokens=()):
     """What was written, put in order, or Refused with what is wrong with it. A secret is looked for in the words as they were written."""
     refuse_secret(fields, own_tokens)
+    return in_order(fields)
+
+
+def in_order(fields):
     text = str(fields.get("text") or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     if len(text) > TEXT_MAX:
         raise Refused(400, "the text has " + str(len(text)) + " characters, and at most " + str(TEXT_MAX) + " fit: keep what helps the next time")
@@ -352,13 +360,17 @@ def refuse_secret(fields, own_tokens=()):
             raise Refused(409, "Not kept: " + where + (" look like they hold " if where == "the tags" else " looks like it holds ") + kind + ". Take it out first")
 
 
-def new_name(title, avoid=(), never=()):
-    """A name from the title, with a number when another entry has it, or it is one of `avoid`, and with "-recipe" when it is one of `never`. A title without a Latin letter gets the day."""
+def plain_name(title):
     letters = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower()
     parts = re.findall(r"[a-z0-9]+", letters)
     while len(parts) > 1 and len("-".join(parts)) > NAME_MAX - 4:
         parts.pop()
-    name = "-".join(parts)[:NAME_MAX - 4] or "entry-" + now_text()[:10]
+    return "-".join(parts)[:NAME_MAX - 4]
+
+
+def new_name(title, avoid=(), never=()):
+    """A name from the title, with a number when another entry has it, or it is one of `avoid`, and with "-recipe" when it is one of `never`. A title without a Latin letter gets the day."""
+    name = plain_name(title) or "entry-" + now_text()[:10]
     name += "-recipe" if name in never else ""
     taken, number = {path.name for path in place().iterdir()} | set(avoid), 1
     while (name if number == 1 else name + "-" + str(number)) in taken:
@@ -411,10 +423,10 @@ def delete(name, base):
                 draft_file(draft["id"]).unlink(missing_ok=True)
 
 
-def save(fields, project, name=None, base=None, source=None, own_tokens=(), elsewhere=False, avoid=(), never=(), check=None):
+def save(fields, project, name=None, base=None, source=None, own_tokens=(), elsewhere=False, avoid=(), never=(), check=None, team=None):
     """The person's yes to these words: a new entry, or those of `name` in place of the ones with the hash `base`. `source`: where a new one comes from (FROM).
     `elsewhere`: an entry of another workspace stays there. `avoid`, `never`: see new_name. `check`: may refuse the entry as it is about to be kept. The field `skill` is the
-    tick of a recipe (board_skills.py): without a word about it, it stays as the person said it last."""
+    tick of a recipe (board_skills.py): without a word about it, it stays as the person said it last. `team`: more of its fields, when the words come from the person's team."""
     tick, fields = fields.get("skill"), checked(fields, own_tokens)
     with locked():
         before = unchanged(name, base) if name else None
@@ -422,7 +434,8 @@ def save(fields, project, name=None, base=None, source=None, own_tokens=(), else
         entry = dict({field: (kept if name else source or {}).get(field) or "" for field in FROM}, **fields)
         project = kept["workspace"] if elsewhere and kept.get("workspace") else project
         entry["workspace"] = workspace_of(project) if entry["scope"] == "workspace" else ""
-        entry.update(onIce=kept.get("onIce", ""), kept=kept.get("kept") or now_text(), trueOn=now_text())
+        entry.update(onIce=kept.get("onIce", ""), kept=kept.get("kept") or now_text(), trueOn=now_text(), **{field: kept.get(field) or "" for field in TEAM})
+        entry.update(team or {})
         entry["skill"] = "yes" if entry["kind"] == "recipe" and (kept.get("skill") if tick is None else tick) else ""
         entry["name"] = name or new_name(fields["title"] or fields["description"], avoid, never)
         if check:
@@ -444,6 +457,15 @@ def still_true(name, base):
         if approved().get(name) != hash_of(before):
             raise Refused(409, "The words of this entry are not those you said yes to: look at them first")
         return put(name, dict(parsed(name, before), trueOn=now_text()), before, new_words=False)
+
+
+def tie(name, team, base=None):
+    """The entry says to which card of the team it belongs (`team`: the fields of TEAM), or with empty ones to none. Its words stay, and so does the day of the last yes to them. `base`: refused when the
+    entry is another one by now."""
+    with locked():
+        before = unchanged(name, base) if base else text_of(name)
+        entry = parsed(name, before)
+        return put(name, dict(entry, **team, trueOn=last_yes(entry)), before, approved().get(name) == hash_of(before), new_words=False)
 
 
 def lay_on_ice(name, base, on, project):

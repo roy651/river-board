@@ -1,0 +1,344 @@
+"""Tests of the knowledge of the team on the page, 0.59.0: sharing an entry, the second yes, "Use it" only after the whole text was on the screen, the inbox, a change while somebody reads, what
+differs in a new version, the questions in the drawer, and the group with its filters. Real boards and a real hub, each page in headless Chrome with a real mouse and real keys.
+
+Run from the plugin folder:
+  python3 -m unittest discover -s tests -p test_team_knowledge_page_0590.py
+"""
+
+import json
+import os
+import unittest
+
+from disc_people import PeopleCase
+from test_board import CHROME
+from test_discussions_link_0580 import press
+from test_team_knowledge_0590 import FINDING, LATER, RULE, SECOND, WORD, KnowledgeCase
+
+LONG = dict(FINDING, title="A long one", text="\n".join("Line " + str(n) + " of the long text." for n in range(1, 160)))
+
+
+@unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
+@unittest.skipIf(os.name == "nt", "the browser is driven over a pipe")
+class TeamKnowledgePageTest(KnowledgeCase, PeopleCase):
+    def tab(self, person, view="stacked"):
+        person.run("setView('%s')" % view)
+        person.click('[id^="tab-t:"]')
+
+    def open(self, card, person, view="stacked"):
+        self.tab(person, view)
+        person.until('discCard("disc-%s")' % card)
+        person.run('for (const st of ["teamknow", "knowold", "inbox"]) openedStates.add(st); render();')
+        person.click('[data-stream="disc-%s"].splitrow, #head-disc-%s' % (card, card))
+        person.until('document.querySelector("#entrystate-disc-%s")' % card)
+
+    def text(self, person, selector):
+        return person.run('const e = document.querySelector(%s); return e && e.textContent' % json.dumps(selector))
+
+    def off(self, person, button, card):
+        return person.run('const b = document.querySelector("#%s-disc-%s"); return b && b.disabled' % (button, card))
+
+    def reads(self, person, card, button):
+        """Scrolls through a short text, and waits until this button under it is on, and long enough for a press to count."""
+        person.until('document.querySelector("#%s-disc-%s")' % (button, card))
+        person.run("""const at = document.querySelector("#%s-disc-%s"), frame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))), pane = cardPane();
+document.querySelector("#entrystate-disc-%s").scrollIntoView({ block: "center" }); await frame();
+for (let n = 0; n < 120 && at.isConnected && at.disabled; n++) { (pane || window).scrollBy(0, 40); await frame(); }""" % (button, card, card))
+        person.until('!document.querySelector("#%s-disc-%s").disabled' % (button, card))
+        person.run("await new Promise(done => setTimeout(done, 750));")
+
+    def scroll(self, person, steps=40, by=300):
+        """The wheel, turned a little at a time, as a person reads."""
+        for _ in range(steps):
+            person.browser.send("Input.dispatchMouseEvent", person.page, type="mouseWheel", x=900, y=400, deltaX=0, deltaY=by)
+            person.run("await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));")
+
+    def drawer(self, person, name):
+        person.run('setView("stacked")')
+        if not person.run('return document.getElementById("knowFold").open'):
+            person.click("#knowSum")
+        person.until('know && know.entries.some(e => e.name === "%s")' % name)
+        person.click("#know-" + name)
+        person.until('knowDialog.open && document.getElementById("knowClose")')
+
+    def test_share_a_rule_say_yes_and_use_it(self):
+        for view in ("stacked", "split"):
+            with self.subTest(view):
+                entry = self.keeps(self.alice, **dict(RULE, title="Ask first, " + view))
+                a, b = self.page(self.alice, "alice"), self.page(self.blake, "blake")
+                self.drawer(a, entry["name"])
+                a.press("Share with the team...")
+                a.until('document.getElementById("shareText")')
+                said = self.text(a, "#knowDialog")
+                for words in ("Your team sees this text and your name.", "A rule needs a yes from one more person", RULE["description"], RULE["text"]):
+                    self.assertIn(words, said)
+                a.press("Share with the team")
+                a.until('document.getElementById("knowOnTeam")')
+                self.assertIn("It waits for a yes from one more person", self.text(a, "#knowBody"))
+                b.until('discs.cards.some(s => s.title === "Ask first, %s")' % view)
+                card = b.run('return discs.cards.find(s => s.title === "Ask first, %s").disc.id' % view)
+                self.open(card, b, view)
+                self.assertIsNone(self.off(b, "entryuse", card))
+                self.assertIn("This text steers agents.", self.text(b, ".entrydo"))
+                self.reads(b, card, "entryyes")
+                b.press("Yes, offer it to the team")
+                b.until('document.querySelector("#entryuse-disc-%s")' % card)
+                self.assertEqual(self.own(self.blake).get(entry["name"]), None)
+                self.reads(b, card, "entryuse")
+                b.run("await new Promise(done => setTimeout(done, 750));")
+                b.click("#entryscope-me-disc-" + card)
+                b.press("Use it")
+                b.until('document.querySelector("#entryown-disc-%s")' % card)
+                kept = self.own(self.blake)[entry["name"]]
+                self.assertEqual((kept["teamFrom"], kept["scope"], kept["confirmed"]), ("Alice", "me", True))
+                b.press("Open my entry")
+                b.until("knowDialog.open")
+                self.assertIn("These are words of Alice, a teammate.", self.text(b, "#knowBody"))
+                b.click("#knowClose")
+                self.know(self.blake, action="delete", name=kept["name"], base=self.entry(self.blake, kept["name"])["hash"])
+                for one in (a, b):
+                    one.browser.send("Page.navigate", one.page, url="about:blank")
+
+    def test_the_buttons_are_off_until_the_whole_text_was_on_the_screen(self):
+        card = self.shares(**LONG)
+        for view, height in (("stacked", 800), ("split", 800), ("stacked", 480)):
+            with self.subTest(view, height=height):
+                b = self.page(self.blake, "blake", height=height)
+                self.open(card, b, view)
+                b.run("await new Promise(done => setTimeout(done, 400));")
+                self.assertTrue(self.off(b, "entryuse", card))
+                self.assertIn("Scroll through the whole text first.", self.text(b, ".entrydo"))
+                # To jump to its end is not to read it.
+                b.run('document.querySelector("#entryuse-disc-%s").scrollIntoView({ block: "center" }); await new Promise(done => setTimeout(done, 300));' % card)
+                self.assertTrue(self.off(b, "entryuse", card))
+                b.run('document.querySelector("#entrystate-disc-%s").scrollIntoView({ block: "center" }); await new Promise(done => setTimeout(done, 300));' % card)
+                self.scroll(b, by=height // 4, steps=60)
+                self.reads(b, card, "entryuse")
+                self.assertNotIn("Scroll through", self.text(b, ".entrydo"))
+                # Left and opened again, it has to be read again.
+                b.run('goToTab(null); await new Promise(done => setTimeout(done, 100)); goToTab(teamTab().key); await new Promise(done => setTimeout(done, 300));')
+                b.until('document.querySelector("#entryuse-disc-%s")' % card)
+                self.assertTrue(self.off(b, "entryuse", card))
+                b.browser.send("Page.navigate", b.page, url="about:blank")
+        self.assertEqual(self.own(self.blake), {})
+
+    def test_words_that_change_while_one_reads_do_not_change_under_the_hand(self):
+        card = self.shares(**FINDING)
+        b = self.page(self.blake, "blake")
+        self.open(card, b)
+        self.reads(b, card, "entryuse")
+        place = lambda: b.run('const r = document.querySelector("#entryuse-disc-%s").getBoundingClientRect(); return [r.left, r.top]' % card)
+        before = place()
+        self.shares_change(self.alice, card, text=SECOND)
+        b.until('document.querySelector("#entryshow-disc-%s")' % card)
+        now = place()
+        self.assertTrue(now[0] == before[0] and abs(now[1] - before[1]) < 2 and self.off(b, "entryuse", card), (before, now))
+        self.assertIn(WORD, self.text(b, "#summary-disc-" + card))
+        self.assertIn("Alice changed the words meanwhile.", self.text(b, ".entrydo"))
+        b.press("Show it")
+        b.until('document.querySelector("#summary-disc-%s").textContent.includes("%s") && !document.querySelector("#entryuse-disc-%s").disabled' % (card, SECOND, card))
+        b.run("await new Promise(done => setTimeout(done, 750));")
+        b.press("Use it")
+        b.until('document.querySelector("#entryown-disc-%s")' % card)
+        self.assertEqual(self.entry(self.blake, self.name(self.blake, card))["text"], SECOND)
+
+    def test_a_yes_of_somebody_else_does_not_turn_the_button_into_use_it(self):
+        avery = self.joined("Avery")
+        card = self.shares()
+        b = self.page(self.blake, "blake")
+        self.open(card, b)
+        self.reads(b, card, "entryyes")
+        self.until(lambda: card in self.rows(avery))
+        self.yes(avery, card)
+        b.until('document.querySelector("#entryshow-disc-%s")' % card)
+        self.assertEqual((self.off(b, "entryyes", card), self.off(b, "entryuse", card)), (True, None))
+        b.press("Show it")
+        b.until('document.querySelector("#entryuse-disc-%s")' % card)
+
+    def test_a_double_press_on_yes_is_no_use_it(self):
+        card = self.shares()
+        b = self.page(self.blake, "blake")
+        self.open(card, b)
+        self.reads(b, card, "entryyes")
+        b.press("Yes, offer it to the team")
+        b.until('document.querySelector("#entryuse-disc-%s")' % card)
+        b.run('const use = document.querySelector("#entryuse-disc-%s"); use.disabled = false; use.click(); await new Promise(done => setTimeout(done, 300));' % card)   # as fast as nobody reads
+        self.assertEqual(self.own(self.blake), {})
+
+    def test_the_inbox_has_a_rule_by_itself_and_one_line_for_the_others(self):
+        rule = self.shares()
+        first, second = self.shares(**FINDING), self.shares(**dict(FINDING, title="Prices are net", kind="decision", tags="prices"))
+        self.yes(self.blake, rule)
+        for view in ("stacked", "split"):
+            with self.subTest(view):
+                b = self.page(self.blake, "blake")
+                b.until("discs.cards.length === 3")
+                self.assertEqual(b.run('return document.querySelector(\'[id^="tab-t:"] .n\').textContent'), "1")
+                self.tab(b, view)
+                b.until('document.querySelector("#newEntries")')
+                self.assertEqual(self.text(b, "#newEntries"), "2 new entries from the team")
+                self.assertEqual(b.run('return [...document.querySelectorAll("#group-inbox [data-stream]")].map(e => e.dataset.stream)'), ["disc-" + rule])
+                self.assertEqual(b.run('return [...document.querySelectorAll("#group-teamknow [data-stream]")].map(e => e.dataset.stream).sort()'), sorted(["disc-" + second, "disc-" + first]))
+                b.run('setFolded("teamknow", true); entryFilter.sort = "rule"; render();')
+                b.click("#newEntries")
+                b.until('document.activeElement.id === document.querySelector("#group-teamknow [data-stream]").id || document.activeElement.id.startsWith("head-disc-") || chosenId.startsWith("disc-know")')
+                b.browser.send("Page.navigate", b.page, url="about:blank")
+        # Read, it is not new any more. Not for me takes the rule out of the inbox.
+        b = self.page(self.blake, "blake")
+        self.open(first, b)
+        b.until('!discCard("disc-%s").disc.know.fresh' % first)
+        b.until('document.querySelector("#newEntries").textContent === "1 new entry from the team"')
+        self.open(rule, b)
+        self.reads(b, rule, "entryuse")
+        b.press("Not for me")
+        b.until('discCard("disc-%s").disc.know.status === "aside"' % rule)
+        self.assertIsNone(b.run('const n = document.querySelector(\'[id^="tab-t:"] .n\'); return n && n.textContent'))
+        self.assertIn("You can still take it.", self.text(b, "#entrystate-disc-" + rule))
+
+    def test_a_new_version_shows_what_changed_beside_the_words_one_has(self):
+        card = self.shares(**dict(FINDING, text="One.\nTwo.\nThree."))
+        name = self.uses(self.blake, card)["entry"]
+        self.shares_change(self.alice, card, text="One.\nTwo, " + SECOND + ".\nThree.", tags="search, new")
+        b = self.page(self.blake, "blake")
+        self.open(card, b)
+        self.assertIn("Alice has changed this. Your agents keep the words you said yes to", self.text(b, "#entrystate-disc-" + card))
+        self.assertEqual(b.run('return [...document.querySelectorAll("#summary-disc-%s .changed")].map(e => e.textContent)' % card), ["Two, " + SECOND + ".", "Tags: search, new"])
+        b.click("(document.querySelector('#entrydecide, .face details.fold summary'))")
+        self.assertEqual(b.run('return [...document.querySelectorAll(".face details.fold[open] .entrytext .changed")].map(e => e.textContent)'), ["Two.", "Tags: search"])
+        self.reads(b, card, "entryuse")
+        b.press("Keep the words I have")
+        b.until('discCard("disc-%s").disc.know.aside' % card)
+        self.assertIn("Two.", self.entry(self.blake, name)["text"])
+        b.until('document.querySelector("#entryuse-disc-%s") && !document.querySelector("#entryuse-disc-%s").disabled' % (card, card))
+        b.run("await new Promise(done => setTimeout(done, 750));")
+        b.press("Use it")
+        self.until(lambda: SECOND in self.entry(self.blake, name)["text"])
+
+    def test_the_drawer_says_what_the_team_did_and_asks(self):
+        card = self.shares(**FINDING)
+        name = self.uses(self.blake, card)["entry"]
+        b = self.page(self.blake, "blake")
+        self.drawer(b, name)
+        self.assertIn("from Alice", self.text(b, "#know-" + name))
+        self.assertIsNone(self.text(b, "#knowShare"))
+        self.shares_change(self.alice, card, text=SECOND)
+        b.until('document.getElementById("knowNews").textContent.includes("changed on the team")')   # nothing moves in the open dialog
+        b.press("Show")
+        b.until('document.getElementById("knowTeamNew")')
+        b.click("#knowClose")
+        self.assertIn("Alice has changed this", self.text(b, "#know-" + name))
+        self.assertIn("1 changed by the team", self.text(b, "#knowSum"))
+        self.ask_board(self.alice, "delete", card=card, press=press())
+        b.until('document.getElementById("knowSum").textContent.includes("1 to keep or not")')
+        b.click("#know-" + name)
+        b.until('document.getElementById("knowEnded")')
+        self.assertIn("Alice deleted this for the team. Do you keep Alice's words as your own? Until you say, your agents have them.", self.text(b, "#knowEnded"))
+        b.press("Keep it as mine")
+        self.until(lambda: self.entry(self.blake, name)["teamCard"] == "")
+        b.until('!document.getElementById("knowEnded")')
+        self.assertEqual(self.entry(self.blake, name)["text"], FINDING["text"])
+
+    def test_a_change_of_ones_own_is_offered_to_the_team_and_never_goes_by_itself(self):
+        card = self.shares(**FINDING)
+        name = self.name(self.alice, card)
+        self.changes(self.alice, name, text=SECOND)
+        a = self.page(self.alice, "alice")
+        self.drawer(a, name)
+        self.assertIn("changed since you shared it", self.text(a, "#know-" + name))
+        a.press("Share the change...")
+        a.until('document.getElementById("shareText")')
+        self.assertEqual(self.shown(self.blake, card)["text"], FINDING["text"])
+        self.assertEqual(a.run('return [...document.querySelectorAll("#shareText .changed")].map(e => e.textContent)'), [SECOND])
+        a.press("Share the change")
+        self.until(lambda: self.shown(self.blake, card)["text"] == SECOND)
+        a.until('!document.getElementById("knowTeamOwn") && document.getElementById("knowOnTeam")')
+
+    def test_an_open_card_says_that_an_entry_its_agent_read_has_changed(self):
+        card = self.shares(**FINDING)
+        name = self.uses(self.blake, card)["entry"]
+        self.write(self.blake, "streams", "w20", no=20, title="Faster search", state="running")
+        self.blake.cli("knowledge", "get", name, "--card", "w20")
+        self.shares_change(self.alice, card, title="Search is " + SECOND)
+        b = self.page(self.blake, "blake")
+        b.until('document.getElementById("usedentry-w20-%s")' % name)
+        self.assertEqual(self.text(b, '[data-stream="w20"] .relations'), "An entry you used has changed: " + FINDING["title"])
+        b.click("#usedentry-w20-" + name)
+        b.until('document.querySelector("#entrystate-disc-%s")' % card)
+
+    def test_the_group_can_be_narrowed_down(self):
+        rule, finding = self.shares(), self.shares(**FINDING)
+        old = self.shares(**dict(FINDING, title="Long ago", tags="history"))
+        self.ask_board(self.alice, "old", card=old, on=True, press=press())
+        self.both(old, state="old")
+        b = self.page(self.blake, "blake")
+        self.tab(b)
+        b.until("discs.cards.length === 3")
+        shown = lambda: b.run('return [...document.querySelectorAll("#group-teamknow [data-stream]")].map(e => e.dataset.stream.slice(5))')
+        self.assertEqual(shown(), [rule, finding])   # the rule that waits stands first, though the other is newer
+        self.assertEqual(b.run('return document.querySelector("#band-knowold").getAttribute("aria-expanded")'), "false")
+        b.click("#entrysort-finding")
+        self.assertEqual(shown(), [finding])
+        b.click("#entrysort-finding")
+        b.click('[id="entrytag-prices"]')
+        self.assertEqual(shown(), [rule])
+        b.click('[id="entrytag-prices"]')
+        b.click("#entryFind")
+        b.type("reads all")
+        self.assertEqual((shown(), b.run("return document.activeElement.id")), ([finding], "entryFind"))
+        b.type(" zebra")
+        self.assertIn("Nothing here fits.", self.text(b, "#group-teamknow"))
+
+    def test_suggest_take_over_and_words_kept_when_it_is_deleted(self):
+        card = self.shares(**FINDING)
+        a, b = self.page(self.alice, "alice"), self.page(self.blake, "blake")
+        self.open(card, b)
+        self.assertEqual(b.run('return [document.querySelector("#askagent-disc-%s"), [...document.querySelectorAll("#actionsmenu-disc-%s button")].map(b => b.textContent)]' % (card, card)), [None, ["Follow"]])
+        b.press("Suggest a change")
+        b.click("#entrysentence-disc-" + card)
+        b.type("Now " + SECOND + ". ")
+        b.press("Suggest it")
+        b.until('document.querySelector("#mysuggestion-disc-%s")' % card)
+        self.open(card, a)
+        a.until('document.querySelector(".suggestion")')
+        self.assertIn(SECOND, self.text(a, ".suggestion"))
+        a.press("Take it over")
+        self.until(lambda: self.row(self.alice, card)["status"] == "changed")
+        a.until('document.querySelector("#entryuse-disc-%s")' % card)   # his words are not in use for her agents either
+        b.until('document.querySelector("#sumedit-disc-%s")' % card)
+        b.press("Suggest a change")
+        b.click("#sumtext-disc-" + card)
+        b.type(LATER)
+        self.ask_board(self.alice, "delete", card=card, press=press())
+        b.until('document.body.textContent.includes("Alice deleted this entry. Your words are kept.")')
+        self.assertIn(LATER, self.text(b, '[data-stream="disc-%s"]' % card))
+
+    def test_tell_the_team_in_ones_own_words(self):
+        card = self.shares(**FINDING)
+        name = self.uses(self.blake, card)["entry"]
+        self.blake.cli("knowledge", "used", name, "--wrong", "--why", "it is quick now")
+        b = self.page(self.blake, "blake")
+        self.drawer(b, name)
+        b.press("Tell the team...")
+        b.until('document.activeElement.id === "ask-disc-%s"' % card)
+        b.type("it reads the index.")
+        b.press("Post to the team")
+        self.reaches(self.alice, card, 1)
+        self.assertEqual(self.texts(self.alice, card), [("Blake", "This is wrong: it reads the index.")])
+
+    def test_an_older_version_can_be_read_and_erased(self):
+        card = self.shares(**FINDING)
+        self.shares_change(self.alice, card, title="Clean", description="Clean.", text="Clean.", tags="")
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.click('(document.querySelector(".face details.fold summary"))')
+        a.press("Read it")
+        a.until('document.querySelector(".face details.fold .entrytext")')
+        self.assertIn(FINDING["text"], self.text(a, ".face details.fold"))
+        a.press("Erase it...")
+        a.press("Erase it")
+        a.until('document.querySelector(".face details.fold").textContent.includes("You erased its words, for everybody.")')
+        self.assertNotIn(WORD, self.text(a, ".face details.fold"))
+        self.assertNotIn(WORD, "".join(path.read_text() for path in (self.hub.data / "shared").glob(card + "*")))
+
+
+if __name__ == "__main__":
+    unittest.main()

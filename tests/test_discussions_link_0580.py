@@ -237,16 +237,15 @@ class CopyTest(DiscussionCase):
         self.team(self.alice, "leave")
         self.assertEqual(self.ask_board(self.alice, "list")["can"], False)
 
-    def test_backlog_and_knowledge_are_not_taken_for_discussions(self):
+    def test_a_card_of_another_kind_says_what_it_is(self):
         token = json.loads((self.alice.board_dir / "team.json").read_text())["token"]
         made = {}
         for kind, body in (("backlog", {"blocks": []}), ("knowledge", {"sort": "finding", "text": "Searches are slow."})):
             status, made[kind] = self.hub.call("POST", "/api/shared/create", dict({"clientId": press(), "kind": kind, "title": "Faster search"}, **body), token)
             self.assertEqual(status, 200, made[kind])
         card = self.opened(self.alice)
-        self.until(lambda: made["backlog"]["card"] in self.rows(self.alice))
-        # A card of the backlog says what it is, and knowledge is not here at all.
-        self.assertEqual({card_id: row["kind"] for card_id, row in self.rows(self.alice).items()}, {card: "discussion", made["backlog"]["card"]: "backlog"})
+        self.until(lambda: {made["backlog"]["card"], made["knowledge"]["card"]} <= set(self.rows(self.alice)))
+        self.assertEqual({card_id: row["kind"] for card_id, row in self.rows(self.alice).items()}, {card: "discussion", made["backlog"]["card"]: "backlog", made["knowledge"]["card"]: "knowledge"})
 
 
 class PostTest(DiscussionCase):

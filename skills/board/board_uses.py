@@ -160,12 +160,19 @@ def opened(server, body):
             try:
                 keep(store, entry, opened=held(store, entry)["opened"] + 1, last=now)
                 if entry["name"] in [one["name"] for one in board_list.listed(server.project, [entry])]:   # the search never offers another, so nothing is to compare
-                    note_day(store, "opened", {"card": card, "entry": entry["name"], "at": now})
+                    note_day(store, "opened", {"card": card, "entry": entry["name"], "at": now, "words": entry["words"]})
             except (OSError, Refused):
                 counted = "the board could not write"
         else:
             counted = "more than " + str(CALLS_AN_HOUR) + " times in an hour"
         return {"entry": dict(entry, uses=uses_of(store, entry)), "card": card, "counted": counted}
+
+
+def cards_that_read(store, name):
+    """{card id: the mark of the words that it opened last} of this entry, as far as the days are kept (DAYS_KEPT). For "An entry you used has changed" (board_team_knowledge.py)."""
+    with store.lock:
+        days = [doc["data"] for doc in sorted(store.listing(COLLECTION), key=lambda doc: doc["id"]) if doc["id"].startswith("day-")]
+    return {one["card"]: one.get("words") or "" for day in days for one in day.get("opened") or [] if one["entry"] == name and one["card"]}
 
 
 def used(server, body):

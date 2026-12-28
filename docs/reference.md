@@ -1743,7 +1743,7 @@ does; the owner's own token makes a pass unnecessary. For the owner: `GET /api/t
 ### Team cards
 
 Since 0.55.0 the hub keeps cards that belong to the team and to no member: discussions, backlog and knowledge. This is the hub's part.
-Boards show the discussions since 0.58.0 (see [Discussions](#discussions)) and the backlog since 0.59.0 (see [Backlog](#backlog)), and the team's knowledge not yet.
+Boards show the discussions since 0.58.0 (see [Discussions](#discussions)), and since 0.59.0 the backlog (see [Backlog](#backlog)) and the team's knowledge (see [Knowledge of the team](#knowledge-of-the-team)).
 
 | Kind | Its states | Who changes them |
 |---|---|---|
@@ -2063,6 +2063,7 @@ A board on a team has a tab "Team: <the team's name>", right after All. It is yo
 - A card with what you asked, on which nobody is waited for any more, stands with the cards of its state: idle, running and so on.
 - **Discussions**, right under the Inbox, and the closed ones in a folded line of their own (see [Discussions](#discussions)).
 - **Backlog**, under them, and what is done there in a folded line of its own (see [Backlog](#backlog)).
+- **Knowledge**, under that, and what is old in a folded line of its own (see [Knowledge of the team](#knowledge-of-the-team)).
 - **Following 3 cards**: colleagues' cards you track, while nothing changed. They are not among the blocked cards on All either.
 - **Done**: notes you answered or read, and what is over.
 
@@ -2188,6 +2189,38 @@ stands on the team's tab, under Discussions: Ready, then Taken, then Ideas, each
 
 On the disk the cards lie with the discussions (`data/team_cards/`). The page asks the board's server with `POST /api/shared/<act>`: `put`, `ready`, `take`, `giveback`, `finish`, beside those of Discussions. The work card has `teamCard`, and its first note `passed` as under "Ask Claude"; an entry with
 `mine: true` is the person's own. The hub's roster has `backlog` per member: whether their board shows it.
+
+### Knowledge of the team
+
+Since 0.59.0. An entry of what you keep can be shared with the team, and you can use what a colleague shared. It stands in the group Knowledge on the team's tab, under the backlog, and is a card of the whole team like a discussion: its Summary is the entry itself, and Chat,
+Artifacts, "@", Follow, Mute and suggestions work as there. It needs a team server of 0.55.0 or newer.
+
+**Only you hand a colleague's words to your agents.** Your agents get no word of an entry, and do not hear that there is one, before you press **Use it** on that very entry. There is no switch for all of them. With Use it they get just the words that stood on the page.
+
+- **Sharing**: "Share with the team..." on an entry in your drawer shows its whole text once more, with "Your team sees this text and your name". It goes out with its title, sentence, text, tags and kind, and with nothing else: not the card it came from, nor its workspace. A text that looks like it holds a secret is held. Your own entry stays as it
+  is, and its dialog leads to the shared one. When you change it later, the drawer says "changed since you shared it", and "Share the change..." sends it. Nothing goes by itself.
+- **A rule needs a second yes.** It waits in the group until somebody other than its author pressed "Yes, offer it to the team", which says that the text steers agents. Then it stands in everybody's inbox, with **Use it** and **Not for me**. That second yes gives the rule to nobody's agents, also not to those of the one who said it.
+- **A decision, a recipe or a finding** can be used at once. The inbox has one line for them, "3 new entries from the team", which leads to the first. An entry has the mark New until its whole text was on your screen, or you pressed one of the buttons.
+- **The buttons are off until the whole text was on your screen.** When somebody changes the words while you read, or gives the second yes, what stands before you stays, the buttons go off, and "Show it" brings what is there now.
+- **Use it** asks where the entry holds, this workspace or everywhere, and for a recipe whether your agents get it as a skill, which is off until you tick it. The entry then lies in your own knowledge, "from Avery", and your agents are given it as they are given your own: a rule at their start, the others in the list, which says "from Avery" too. Counts,
+  "Wrong", "Still true?", ice and your own changes work as for your own entries. A rule that has no room beside your own is refused.
+- **Not for me** puts it aside for you alone. You can still take it later. An entry that you delete from your own knowledge counts as put aside too.
+- **A new version is new words.** Your agents keep the ones you said yes to. The entry, the drawer and the inbox say that there are others. Its Summary shows them with what changed marked, and under them the words your agents have. "Use it" takes the new ones, and "Keep the words I have" leaves it at that until the next version. A version of a rule needs a
+  second yes of its own first, and the one in use is offered until then. Your own change of such an entry becomes an older version of it.
+- **"An entry you used has changed"** stands on an open card of yours whose agent opened the entry and read other words than there are now. The line is on the page alone. It goes when the agent opens the entry again after your Use it, or when the card is done.
+- **When the team has it no more** (somebody deleted it, set it to old, or erased the words you use, or you are not on the team any more), your entry asks "Do you keep Avery's words as your own?": "Keep it as mine" or "Put it on ice". Until you answer it stays as it is. What you shared yourself stays with the team when you leave.
+- **Refining it**: the chat of the entry is the people's, and no agent reads it. Whoever may not change the entry suggests a change. A suggestion that the owner took over is a new version by its writer, so it is new words for the owner's agents too. There is no "Ask Claude" on an entry, since asking would hand its words over.
+- When an agent of yours says that an entry is wrong, that stays on your board. "Tell the team..." beside the question opens the entry's chat with your own words to finish.
+- **Its owner** and an admin erase an older version under "Older versions", and delete the entry. Who keeps it sets it to old under Actions, and back: a rule needs a second yes again then. Erased words go from the server at once and from each board's copy when it next hears of it.
+- Characters that a page cannot show are left out of a colleague's text, on the page and in the entry alike. A text that is too long for an entry, or looks like it holds a secret, cannot be used, and the entry says why.
+- A colleague on a board before 0.59.0 does not see the group. The share dialog and "@" say so. An older board on your own machine that changes a used entry drops its tie to the team: it is an entry of your own then, and the team's card offers Use it again.
+
+As elsewhere this is a rule of the board and not a wall: the copy of the team's entries lies on your disk, in `data/team_cards/`, and no command, hook, wake line or list names it. With a rule whose next version waits, that file has the version in use too, as `inUse`.
+
+A used or shared entry has these fields in its file, under `metadata`: `team-card`, `team` (a short name of the team), `team-version` (the version whose words you said yes to), `team-words` (their mark) and `team-from` (whose they are, missing on your own). What you looked at, use and put aside stands in `team_marks.json`: `seen`, `used` and `aside`, each a version.
+
+The page asks the board's server with `POST /api/shared/<act>`: `share` `{name, base}`, `sharechange` `{card, name, base, version}`, `secondyes` and `use` `{card, version, words}`, where `words` is the mark of the words that the page showed, `aside`, `own` `{name, base}`, `old` `{card, on}`, `erase` and `version` `{card, version}`, beside those of Discussions. `list` has
+`kept`, how your entries stand with the team, by name. `ask` and `link` are refused. The hub's roster has `knowledge` per member: whether their board shows it.
 
 ### The team's page
 

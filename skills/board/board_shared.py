@@ -1,4 +1,4 @@
-"""Discussions, and the cards of the backlog (board_backlog.py): cards that belong to the team and not to one member (river_hub.py, "Team cards"). What is said here of a discussion holds for both. `SharedCards` keeps this board's copy
+"""Discussions, the cards of the backlog (board_backlog.py) and the team's knowledge (board_team_knowledge.py): cards that belong to the team and not to one member (river_hub.py, "Team cards"). What is said here of a discussion holds for all. `SharedCards` keeps this board's copy
 of them, answers the page, and says which lines are new to the person. `link` is the board's board_team.TeamLink.
 
 A discussion is never a card of the board: it is in no collection of the store, so no command, wake line, hook or prompt has it. What the person
@@ -7,13 +7,15 @@ alone reads and posts here (board_server.py asks for the page's own address in O
 board's commands, not a wall: the files on the disk hold the words.
 
 Files, all readable by the owner only:
-  data/team_cards/<card id>.json   the copy of one discussion, {card, lines}, beside the team's cache
+  data/team_cards/<card id>.json   the copy of one discussion, {card, lines}, beside the team's cache. Of a rule whose next version waits for its yes also
+                                   `inUse`, the version before
   data/team_cards.json             {can, declines, fetchedAt, gone}: whether the hub keeps discussions, whether it knows "No, thanks" to a suggestion,
                                    when it last answered, and who deleted which discussion ({<card id>: name})
-  team_marks.json                  the person's own: {cards: {<card id>: {read, line, names, follow, mute}}, refused: [...], left: [...]}. `read` is
+  team_marks.json                  the person's own: {cards: {<card id>: {read, line, names, follow, mute, seen, used, aside}}, refused: [...], left: [...]}. `read` is
                                    the number of the last chat line they saw and `line` its id, `names` the ids of the lines naming them
                                    that they saw, `refused` holds their lines that the hub did not take, with why, and what they had asked their agent on a
-                                   discussion that is gone, with whose answer it is (`agent`), and `left` those from a team the board has left since
+                                   discussion that is gone, with whose answer it is (`agent`), and `left` those from a team the board has left since. `seen`, `used` and `aside`
+                                   are versions of an entry of knowledge
 
 The copy follows the hub by each card's `stamp`: the list is compared at each connect and on `resync`, and one card is read at an event
 `shared`. A chat line goes out through the outbox of the link, with the page's press as its id, so it also waits for a hub that is away.
@@ -39,16 +41,18 @@ import board_backlog
 import board_links
 import board_notes
 import board_team
+import board_team_knowledge
 from board_cards import Refused
 
 DECLINE = "decline"            # in the hub's `can` since 0.59.0
 FEATURE = "shared"             # in the hub's `can`, in the header X-River-Features, and the kind of the event
-KINDS = {"discussion": "discussion", "backlog": "backlog card"}  # the kinds of team card this board shows, and their words
+KINDS = {"discussion": "discussion", "backlog": "backlog card", "knowledge": "entry"}  # the kinds of team card this board shows, and their words
 LINE = "/api/shared/line"      # the only path of these in the outbox
 FOLDER, STATE_FILE, MARKS_FILE = "team_cards", "team_cards.json", "team_marks.json"
 NAMED = "named"                # the document in meta with the lines that name the person
 PUSH_WITHIN = timedelta(hours=12)  # an older one is no news for the phone: this board was off, or new to the team
 NAMED_MOST = 20
+NAMED_ON = {"backlog": "backlog", "knowledge": "tab"}  # what that document says of the card, beside a discussion. An agent reads it, so it does not say that there is an entry of knowledge
 TITLE_MAX, OUTCOME_MAX = 500, 500      # as the hub has them
 SUMMARY_BYTES = 64 * 1024 - 200        # of a title and its summary, with room for how the hub writes them
 OWNER_SILENT = timedelta(days=7)
@@ -104,6 +108,7 @@ class SharedCards:
         self.cards = {}                     # card id -> {card, lines}
         self.can, self.declines, self.fetched_at, self.gone = False, False, None, {}
         self.asks, self.work, self.backlog = board_ask.Asks(self), board_links.WorkCards(self), board_backlog.Backlog(self)
+        self.knowledge = board_team_knowledge.TeamKnowledge(self)
         self.own_due = True                 # a card of the board that has to do with a discussion changed, or may have before this start
         self.load()
 
@@ -208,6 +213,7 @@ class SharedCards:
                     held = self.cards.get(card_id)
                 if not held or held["card"].get("stamp") != stamp:  # else a press has read it meanwhile
                     self.fetch(card_id, membership)
+        self.knowledge.find_shared()
         self.said_changed()
         self.work.follow()
 
@@ -260,10 +266,11 @@ class SharedCards:
         if found is None:
             self.drop(card_id)
             return
+        in_use = self.knowledge.in_use(found["card"])
         with self.lock:
             self.on_the_same_team(membership)
             self.mark_the_same(card_id, found["lines"])
-            self.cards[card_id] = {"card": found["card"], "lines": found["lines"]}
+            self.cards[card_id] = dict({"card": found["card"], "lines": found["lines"]}, **({"inUse": in_use} if in_use else {}))
             self.write(self.file_of(card_id), self.cards[card_id])
             for line in found["lines"]:
                 self.landed.pop(line["id"], None)
@@ -370,6 +377,14 @@ class SharedCards:
         kept = self.read(self.link.board_dir / MARKS_FILE)
         return {"cards": kept["cards"] if isinstance(kept.get("cards"), dict) else {}, **{name: kept[name] if isinstance(kept.get(name), list) else [] for name in ("refused", "left")}}
 
+    def note(self, card_id, **fields):
+        """These fields of the person's mark on a card. None takes one out."""
+        with self.lock:
+            marks = self.marks()
+            mark = dict(marks["cards"].get(card_id) or {}, **fields)
+            marks["cards"][card_id] = {name: value for name, value in mark.items() if value is not None}
+            self.keep_marks(marks)
+
     def keep_marks(self, marks):
         self.write(self.link.board_dir / MARKS_FILE, marks)
 
@@ -391,7 +406,7 @@ class SharedCards:
         store, me = self.link.store, self.me()
         with self.lock:
             marks = self.marks()["cards"]
-            found = [dict({"id": line["id"], "by": str(line["by"]["name"]), "at": line["at"], "told": False, "pushed": False}, **({"kind": board_backlog.KIND} if self.kind_of(card_id) == board_backlog.KIND else {}))
+            found = [dict({"id": line["id"], "by": str(line["by"]["name"]), "at": line["at"], "told": False, "pushed": False}, **({"kind": NAMED_ON[self.kind_of(card_id)]} if self.kind_of(card_id) in NAMED_ON else {}))
                      for card_id, held in self.cards.items() for line in self.news(held, marks.get(card_id) or {}, me)[2]] if me else []
         found = sorted(found + self.asks.news(), key=lambda line: line["at"])[-NAMED_MOST:]
         with store.lock:
@@ -406,28 +421,31 @@ class SharedCards:
 
     def list(self, body):
         """Every discussion as the page lists it, whether the hub can and answers, the person's lines it did not take, those
-        of a team the board has left (`left`), and who deleted which (`gone`)."""
-        on = self.on_team()
+        of a team the board has left (`left`), who deleted which (`gone`), and how the person's own entries stand with the team (`kept`, by name)."""
+        on, entries = self.on_team(), self.knowledge.entries()
         pending = self.pending() if on else {}
         with self.lock:
             marks, me, admin = self.marks(), self.me(), on and self.link.permissions()["admin"]
-            cards = [self.row(held, marks["cards"].get(card_id) or {}, pending.get(card_id, []), me, admin) for card_id, held in self.cards.items()] if on and self.can else []
+            tied = self.knowledge.tied(entries)
+            cards = [self.row(held, marks["cards"].get(card_id) or {}, pending.get(card_id, []), me, admin, tied.get(card_id)) for card_id, held in self.cards.items()] if on and self.can else []
             return {"can": on and self.can, "declines": self.declines, "cards": sorted(cards, key=lambda card: card["updatedAt"], reverse=True), "hubOk": self.link.state == "connected",
-                    "fetchedAt": self.fetched_at, "refused": marks["refused"] if on else [], "left": marks["left"] + ([] if on else marks["refused"]), "gone": self.gone if on else {}}
+                    "fetchedAt": self.fetched_at, "refused": marks["refused"] if on else [], "left": marks["left"] + ([] if on else marks["refused"]), "gone": self.gone if on else {},
+                    "kept": self.knowledge.kept(entries, marks["cards"])}
 
     def on_team(self):
         return self.link.team() is not None and not self.link.removed() and not self.link.leaving()
 
-    def row(self, held, mark, pending, me, admin):
-        """A discussion in the list. `key` is another one whenever `one` would give something else."""
+    def row(self, held, mark, pending, me, admin, entry=None):
+        """A discussion in the list. `key` is another one whenever `one` would give something else. `entry`: the person's own of a card of knowledge."""
         card, lines, leads = held["card"], held["lines"], self.leads(held["card"], me)
+        know = self.knowledge.row(held, mark, me, entry) if card.get("kind") == board_team_knowledge.KIND else None
         follows, new, named = self.news(held, mark, me)
         return dict({key: card.get(key) for key in ("id", "title", "state", "owner", "createdBy", "createdAt", "updatedAt", "outcome")},
                     kind=card.get("kind") or "discussion", taker=card.get("taker"), work=self.stands(card),
-                    key=" ".join([str(card.get("stamp"))] + [line["id"] for line in pending]), summary=bool(card["summary"]["blocks"]),
+                    key=" ".join([str(card.get("stamp"))] + [line["id"] for line in pending] + ([entry["hash"]] if entry else [])), summary=bool(know or card["summary"]["blocks"]),
                     lines=len(lines), writers=sorted({line["by"]["name"] for line in lines}, key=str.casefold), pending=len(pending), follows=follows, muted=mark.get("mute") is True,
                     new=len(new), named=[line["n"] for line in named], read=mark.get("read") or 0, leads=leads,
-                    suggested=sum("declined" not in one and person_id(one["by"]) != me for one in card.get("suggestions") or []) if leads else 0, mayDelete=bool(admin) or person_id(card["owner"]) == me)
+                    suggested=sum("declined" not in one and person_id(one["by"]) != me for one in card.get("suggestions") or []) if leads else 0, mayDelete=bool(admin) or person_id(card["owner"]) == me, **({"know": know, "title": know["title"]} if know else {}))
 
     @staticmethod
     def stands(card):
@@ -446,6 +464,8 @@ class SharedCards:
         held = self.held(body)
         pending = self.pending().get(held["card"]["id"], [])
         there = {line["id"] for line in held["lines"]}
+        if held["card"].get("kind") == board_team_knowledge.KIND:
+            return {"card": held["card"], "lines": held["lines"], "pending": [line for line in pending if line["id"] not in there], "know": self.knowledge.whole(held)}
         return {"card": held["card"], "lines": held["lines"], "pending": [line for line in pending if line["id"] not in there],
                 "along": board_ask.goes_along(held)[1]}  # what would go with a question to an agent now
 
@@ -472,17 +492,21 @@ class SharedCards:
     # What the person does.
 
     def act(self, act, body):
-        acts = {"list": self.list, "read": self.one, "mark": self.mark, "create": self.create, "line": self.line, "withdraw": self.withdraw, "summary": self.summary,
+        know = self.knowledge
+        acts = {"share": know.share, "sharechange": know.share_change, "secondyes": know.second_yes, "use": know.use, "aside": know.put_aside, "own": know.keep_as_own, "old": know.set_old, "erase": know.erase, "version": know.older,
+                "list": self.list, "read": self.one, "mark": self.mark, "create": self.create, "line": self.line, "withdraw": self.withdraw, "summary": self.summary,
                 "close": self.close, "open": self.open_again, "delete": self.delete, "drop": self.drop_refused, "people": self.people,
                 "ask": self.asks.ask, "putaway": self.asks.put_away, "suggest": self.suggest, "accept": self.accept, "decline": self.decline, "takeback": self.take_back,
                 "put": self.backlog.put, "ready": self.backlog.set_state, "take": self.backlog.take, "giveback": self.backlog.give_back, "finish": self.backlog.finish, "link": self.work.link, "unlink": self.work.take_off}
         if act not in acts:
             raise Refused(404, "no such address")
+        if act in board_team_knowledge.NOT_HERE and self.held(body)["card"].get("kind") == board_team_knowledge.KIND:
+            raise Refused(409, "that is not for an entry of the team's knowledge")
         return acts[act](body)
 
     def mark(self, body):
         """{card, read: the number of the last line seen, names: the numbers of lines naming the person that were on the screen, answers: true once what
-        their agent wrote was, or follow, or mute}."""
+        their agent wrote was, or follow, or mute, or seen: the version of an entry that was on the screen whole}."""
         held = self.held(body)
         if body.get("answers") is True:
             self.asks.seen(held["card"]["id"])
@@ -496,6 +520,8 @@ class SharedCards:
                 mark.update(follow=True, mute=False, read=last)  # what was there before is no news
             if isinstance(body.get("mute"), bool):
                 mark["mute"] = body["mute"]
+            if type(body.get("seen")) is int:
+                mark["seen"] = max(mark.get("seen") or 0, min(body["seen"], held["card"]["summary"]["version"]))
             if mark.get("read"):
                 mark["line"] = ids.get(mark["read"])
             if isinstance(body.get("names"), list):
@@ -582,8 +608,10 @@ class SharedCards:
         return self.change("summary", body, version=body.get("version"), **self.summary_of(body))
 
     def summary_of(self, body):
-        """{blocks, title} of the form for the summary, once nothing in it looks like a secret."""
-        self.held(body)
+        """{blocks, title} of the form for the summary, once nothing in it looks like a secret. Of an entry of knowledge {text, title}."""
+        held = self.held(body)
+        if held["card"].get("kind") == board_team_knowledge.KIND:
+            return self.knowledge.written(held, body)
         text, title = body["text"].strip() if isinstance(body.get("text"), str) else "", one_line(body.get("title"))
         if "title" in body and not 1 <= len(title) <= TITLE_MAX:
             raise Refused(400, "a discussion needs a title of 1 to " + str(TITLE_MAX) + " characters")
@@ -597,7 +625,7 @@ class SharedCards:
     def accept(self, body):
         """The owner takes a suggestion over, {suggestion, version: the summary they see}. With `text` they put the two together: the suggestion becomes a version, so that its
         writer sees what became of it, and theirs the next."""
-        mixed = self.summary_of(body) if "text" in body else None
+        mixed = self.summary_of(body) if "text" in body or "fields" in body else None
         if mixed and len(json.dumps(mixed, ensure_ascii=False).encode("utf-8")) > SUMMARY_BYTES:  # before the first of the two writes
             raise Refused(413, "the title and the summary are too long together, at most 64 KB")
         who = next((one["by"]["name"] for one in self.held(body)["card"].get("suggestions") or [] if one["id"] == body.get("suggestion")), "")
@@ -743,7 +771,8 @@ def push_line(meta):
     names, agents = [list(dict.fromkeys(str(line.get("by")) for line in lines if (line.get("agent") is True) is by_agent)) for by_agent in (False, True)]
     if not names:
         return board_notes.and_words(agents) + " answered you on a discussion" if agents else ""
-    on = "on a card of the backlog" if all(line.get("kind") == board_backlog.KIND for line in lines if not line.get("agent")) else "in a discussion"
+    kinds = {line.get("kind") for line in lines if not line.get("agent")}
+    on = "on the team's tab" if "tab" in kinds else "on a card of the backlog" if kinds == {board_backlog.KIND} else "in a discussion"
     if (docs.get("settings") or {}).get("pushNumbersOnly") is True or len(names) > 3:
         return "You were named " + on
     return board_notes.and_words(names) + " named you " + on

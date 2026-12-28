@@ -53,8 +53,8 @@ def listed(project, entries=None):
 # The lines.
 
 def full_line(entry):
-    """With the day on which the person last said that it is right."""
-    return "- " + entry["name"] + " | " + entry["kind"] + ", " + board_knowledge.last_yes(entry)[:10] + " | " + (entry["title"] + ": " if entry["title"] else "") + entry["description"]
+    """With the day on which the person last said that it is right, and with the name of the teammate whose words they took."""
+    return "- " + entry["name"] + " | " + entry["kind"] + ", " + board_knowledge.last_yes(entry)[:10] + (", from " + entry["teamFrom"] if entry["teamFrom"] else "") + " | " + (entry["title"] + ": " if entry["title"] else "") + entry["description"]
 
 
 def title_line(entry):

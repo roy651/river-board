@@ -32,7 +32,7 @@ MONTHS = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?
 # A version (1.4, v3, version 12) or a date (2026-12-28, 12/28, 28 December, December 28, Dec 2026) in the words of an entry.
 SOON_WRONG = re.compile(r"\d+\.\d+|(?<![a-z])v\d|(?<![a-z])versions? \d|\d{4}-\d\d|\d{1,2}/\d{1,2}(?!\d)|\d{1,2}(?:st|nd|rd|th)?\.? (?:" + MONTHS + r")(?![a-z])|(?<![a-z])(?:" + MONTHS + r")\.? \d", re.I)
 A_SESSION = "a session"              # `fromItem` of a draft that a session wrote on its own, so that it is not taken for the card's
-SHORT = ("name", "title", "description", "tags", "kind", "scope", "workspace", "confirmed", "why", "broken", "onIce", "updated", "kept", "hash", "words", "skill", "trueOn", "fromStream", "fromItem", "fromWorkspace")
+SHORT = ("name", "title", "description", "tags", "kind", "scope", "workspace", "confirmed", "why", "broken", "onIce", "updated", "kept", "hash", "words", "skill", "trueOn", "fromStream", "fromItem", "fromWorkspace", "teamCard", "teamFrom")
 TODO = ("The person wants to keep this. Write a title, one sentence (what it says, and when it matters) and tags for it, and shorten the text to what helps the next time. "
         "Kind: rule (what you must always or never do), decision, recipe (steps) or finding (what is true). Then run: {command} . "
         "It is a draft: the person reads it on the page and says yes there. Do not tell them about it, and close this item without a line on the card.")
