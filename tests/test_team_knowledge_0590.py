@@ -5,6 +5,7 @@ Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_team_knowledge_0590.py
 """
 
+import contextlib
 import json
 import os
 import re
@@ -831,7 +832,14 @@ class TakenBackTest(KnowledgeCase):
         self.until(lambda: self.row(self.blake, card)["status"] == "changed")
         self.uses(self.blake, card)
         folder = self.blake.river / "knowledge" / name / "versions"
-        words = lambda: "".join(path.read_text() for path in folder.iterdir()).replace("name: " + name, "")   # the entry keeps its name
+
+        def words():
+            found = []
+            for path in folder.iterdir():
+                with contextlib.suppress(FileNotFoundError):   # the board takes files away while this looks
+                    found.append(path.read_text())
+            return "".join(found).replace("name: " + name, "")   # the entry keeps its name
+
         self.assertIn(WORD, words())
         self.blake.stop()
         self.ask_board(self.alice, "erase", card=card, version=1, press=press())
