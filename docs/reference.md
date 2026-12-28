@@ -423,7 +423,7 @@ a team already stays on it. On the team's page, under Settings, an invite shows 
 
 On a board without a card the page shows the first steps with the agent the board is for (`board_steps.py`), each with its command to copy.
 It ticks a step once it noticed it: a hook of that agent reached the board, a session of it listened, a card was written or the
-agent wrote on one. An agent the board runs has one step to tick, its first card, with a hint beside it: how to sign in, and for Codex the question about the folder.
+agent wrote on one. An agent the board runs has one step to tick, its first card, with a hint beside it: the button Sign in, and for Codex the question about the folder.
 When all are ticked the panel goes. Close puts it away for this board, and First steps in the settings menu opens it again. When the
 installer connects a further agent to a board that is there, or you name one with `--agent`, the page shows that agent's steps beside the
 cards. `meta/steps` keeps this: `added` and `closed`, each with a time per agent.
@@ -491,7 +491,7 @@ fresh snapshot of it and loads it into the local board. The old page is left as 
   The numbers of one that sleeps are read from its files, so looking does not wake it. One that runs is never restarted from here. A
   workspace whose folder is gone has "Take off the list", which removes the entry of the list and no other file.
 - **Agents**: Claude Code, Codex, IBM Bob and Antigravity. Whether you are signed in comes from `claude auth status`, `codex login status` and
-  `agy login --status`, of which only the yes or no is taken. Bob has no such command. Connect shows what [init](#init) would write, or Claude Code's own
+  `agy login --status`, of which only the yes or no is taken. Bob has no such command. An agent that is signed out has the button Sign in, as on a card. Connect shows what [init](#init) would write, or Claude Code's own
   install command, and a second press does it. If the files changed between the two, it shows them again first. Antigravity is connected workspace
   by workspace. Where Claude Code's plugin is the only copy of River Board, Codex, Bob and Antigravity need the installer's line, which the page shows: their hooks
   need a copy that stays in its place.
@@ -1146,7 +1146,7 @@ panel. A click opens it. Escape or a click elsewhere closes it.
   pace is that of the last hour for the 5 hours and of the last day for the 7 days. It shows from the third change of the figure on, 20 minutes after the first.
 - **Where they come from.** Claude: your status line (see [Session meters](#session-meters)), for all your sessions and their helpers.
   Codex: the limits of your ChatGPT plan, from its app server. Antigravity: `agy usage --json`. Both are asked every 15 minutes while a board page
-  is open and the project has a session of theirs, which starts no model turn. The board does not judge their pace yet. IBM Bob says nothing of a quota. Type the coins you have a month with the small cog in
+  is open and the project has a session of theirs, which starts no model turn. Antigravity signed out is not asked, and its row says so. The board does not judge their pace yet. IBM Bob says nothing of a quota. Type the coins you have a month with the small cog in
   Bob's row, and the day the month starts. Only what the board runs is counted: what you use in a terminal or in the Bob app is missing.
 - **Burn rate.** The tokens of this board's Claude sessions today, by the hour, of the home session, its helpers and the other
   sessions on this board (a new one in the folder counts from Connect on), weighed by the public price of each kind of token and model. The percent of the week per hour is Claude's own figure, not made from tokens. The board
@@ -1453,12 +1453,25 @@ machine starts with these switches off, and the page says so once. The first sta
   | What | The ask | What to do, for Bob | For Antigravity |
   |---|---|---|---|
   | The quota is used up | "Bob's quota is used up", with what the agent said | More coins, or the next month | Wait until it resets: `agy usage --json` says when |
-  | Signed out | "Sign in to Bob" | `bob` | `agy login` |
+  | Signed out | "Sign in to Bob", with the button Sign in | `bob` | `agy login` |
   | Too old | "Update Bob", with its version and the one it needs | `npm install -g @ibm/bob@latest` | `agy update` |
   | Gone | "Install Bob" | `npm install -g @ibm/bob` | See https://antigravity.google |
 
   When the board already knows that an agent is too old or gone, there is no ask: the line under your reply says so, and that the board looks
   again every 2 minutes. Explain and the written overview say the first two in a sentence of their own.
+- **Sign in**, on that ask, in the first steps and on the start page, opens a terminal window with the agent's own sign-in command running.
+  The browser opens from there, and a code, where there is one, goes into that window: neither it nor a password goes through the board.
+  Antigravity and Codex say when you are signed in. The board asks them every 3 seconds for ten minutes, then closes the ask and goes on by itself.
+  Bob does not say it, so choose "Try again" once you are signed in. Only a press on the page opens the window, and it runs the command of the table
+  and nothing else. The button is not on the phone page. macOS opens `sign-in-<agent>.command` from the river-board folder in your terminal program, Linux
+  takes `x-terminal-emulator`, `gnome-terminal`, `konsole` or `xterm`, Windows a console window. Where none opens, the page says so and shows the command.
+  Two windows for one agent are at least ten seconds apart. When the board's server starts anew while such an ask is open, it asks the agent for ten minutes too, without a word on the page.
+- **No login page by itself.** Signed out, Antigravity opens the browser when it is started without a window. So before each start of it, for a turn or for the
+  usage panel, the board asks it whether you are signed in (`agy login --status`), and does not start it when it says "not signed in". When it could not check, as
+  without a network, the board starts it as before. So a login page can still come up in one rare case: the sign-in ran out, and the network came back between the
+  question and the start. "Try again" on the page starts it without the question. When that turn ends well although it says that you are not signed in, as with a key in place of the
+  Google account, the board keeps that for this machine (`sign-in-not-needed.json` in the river-board folder) and asks no more, until Antigravity itself says that it is signed out.
+  Codex opens no such page: the board starts it, and it says before a turn whether it needs a login. With a provider of your own it does not.
 - **The limit**: 20 turns an hour for the board (`meta/settings.turnsPerHour` gives another number), then an ask. Left
   alone it goes on when the hour has room.
 - **Trust**: `bob acp` takes a folder with no trust decision as trusted for the session, and refuses one marked untrusted.
@@ -2449,6 +2462,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_overview_turn.py` | The written overview of a board whose home session the board runs |
 | `skills/board/board_stops.py` | Why a session stopped: the file the hook leaves, and the server's reading of it |
 | `skills/board/board_sign_in.py` | The day the agent's sign-in ends, for the page's reminder |
+| `skills/board/board_login.py` | The button Sign in: the terminal window with the agent's sign-in command, and the wait for it |
 | `skills/board/board_unable.py` | Quota used up, signed out, too old, gone: the same words and buttons for each agent the board runs |
 | `skills/board/board_agent_asks.py` | The phone push of what an agent the board runs asks: which ask waits for it, and until when |
 | `skills/board/board_results.py` | The phone push of a recurring card's result: which result waits for it, and until when |

@@ -653,7 +653,7 @@ th { font-weight: 600; color: var(--muted); font-size: 12px; text-transform: upp
 
 button { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
 button:hover { border-color: var(--fg); }
-button:disabled { opacity: 0.5; cursor: default; }
+button:disabled, .signin button[aria-disabled] { opacity: 0.5; cursor: default; }
 button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 500; }
 button.opt[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
@@ -993,6 +993,8 @@ dialog.explain .explainq { font-weight: 600; }
 .firststeps li.done .stepmark { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 .firststeps li.done .steptext { color: var(--muted); }
 .firststeps .codebox pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.signin { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; min-width: 0; }
+.signin > .fold, .signin > .codebox { max-width: 100%; }
 .firststeps .stepbody { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .updatedone { border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 4px 4px 0; padding: 10px 14px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 8px; }
 .updatelog { margin: 0; max-height: 14em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; color: var(--muted); }
@@ -1438,6 +1440,44 @@ function noCardOnTab(key) {
   const open = el("button", null, "New card");
   open.id = "emptyNewCard"; open.addEventListener("click", openNewForm); line.append(open);
   return line;
+}
+// Sign in to an agent that is signed out (board_login.py): the button, what became of its press (`signIns` of the server's listening event,
+// one word for each agent), and the command for a terminal. `goesOn`: on an ask, what the person wrote waits for it. `key` names the place.
+const signInOpening = new Set(), signInFailed = {};   // the agents whose press is on its way, and agent -> {text, at: its word then} of one that failed
+async function pressSignIn(agent, again) {
+  if (signInOpening.has(agent)) return;
+  signInOpening.add(agent); delete signInFailed[agent]; render();
+  try { await window.board.signIn({ agent, again }); } catch (e) { signInFailed[agent] = { text: String(e && e.message || e), at: (listening.signIns || {})[agent] || "" }; }
+  signInOpening.delete(agent); render();
+}
+function signInState(agent) { return signInOpening.has(agent) ? "opening" : (listening.signIns || {})[agent] || ""; }
+function signInPart(agent, name, key, command, goesOn) {
+  const now = signInState(agent), part = el("div", "signin"), row = el("div", "row"), said = el("span", "wait"), again = now === "waiting" || now === "opened" || now === "in";
+  const words = {
+    opening: "",
+    waiting: "Waiting for your sign-in in the terminal window that opened." + (goesOn ? " Then " + name + " goes on by itself." : ""),
+    opened: "A terminal window opened. Sign in there" + (goesOn ? ", then choose Try again." : "."),
+    in: name + " says that you are signed in." + (goesOn ? " Choose Try again." : ""),
+    stopped: "Nobody signed in for ten minutes, so the board stopped waiting." + (goesOn ? " Press Sign in again, or choose Try again once you are signed in." : ""),
+    none: "The board found no terminal to open. Run the command below in one.",
+  };
+  const failed = signInFailed[agent] && signInFailed[agent].at === now ? signInFailed[agent].text : "";
+  const press = el("button", again ? "linkbtn" : "primary", again ? (now === "in" ? "Open the window all the same" : "Open the window again") : "Sign in");
+  press.type = "button"; press.id = "signin-" + key;
+  if (now === "opening") { press.replaceChildren(wheel(), "Opening a window"); press.setAttribute("aria-disabled", "true"); }  // not `disabled`, which would lose the focus
+  press.setAttribute("aria-label", press.textContent + ": " + name);
+  press.addEventListener("click", () => pressSignIn(agent, again));
+  said.setAttribute("role", "status");
+  if (now === "waiting") said.append(wheel());
+  said.append([now === "waiting" || !failed ? words[now] || "" : "", failed].filter(Boolean).join(" "));
+  row.append(...(again ? [said, press] : [press, said]));
+  part.append(row, now === "none" ? commandBox(command) : fold("signin-command-" + key, "Or run it in a terminal", [commandBox(command)]));
+  return part;
+}
+// The same under the ask that says so, or null where the page cannot do it.
+function signInOnAsk(item) {
+  const drive = driveOf(item.drive.session), command = (item.blocks || []).find(b => b.t === "code");
+  return drive && command && state.canWrite && window.board && window.board.signIn ? signInPart(drive.agent, drive.name, item.id, command.v, true) : null;
 }
 // The status of a reply on a card of such an agent, as a row, or null for any other session and for a settled reply.
 function driveStatus(s, item) {
@@ -1920,7 +1960,8 @@ function usageQuotas() {
     if (a.agent === "bob" && state.canWrite) who.append(quotaCog());
     who.append(el("span", "quiet", a.note)); row.append(who);
     if (a.agent === "bob" && quotaDraft) row.append(quotaForm());
-    if (!a.limits.length) row.append(a.agent === "claude" && metersAreOff() ? metersOffNote() : el("div", "quiet wide", "No figures yet."));
+    if (a.signedOut) row.append(el("div", "wide", a.limits.length ? "Signed out. These are the last figures." : "Signed out."));
+    else if (!a.limits.length) row.append(a.agent === "claude" && metersAreOff() ? metersOffNote() : el("div", "quiet wide", "No figures yet."));
     row.append(...a.limits.map(limitView));
     return row;
   });
@@ -2870,9 +2911,11 @@ function renderItem(item) {
   head.append(el("span", "chip", item.kind || "decision"), ...askChip(item), rich("span", "item-title", item.title || ""));
   if (stamp(item)) head.append(el("span", "stream-meta", stamp(item)));
   card.append(head);
+  const signIn = item.drive && item.drive.hold === "signin" && !sent && !closed ? signInOnAsk(item) : null, signInWaits = !!signIn && signInState(driveOf(item.drive.session).agent) === "waiting";
   const notes = !sent && !closed ? heldNotes(item) : null, unsentNote = notes && notes.some(note => !note.sent);
   if (notes) card.append(...blocksWithNotes(item, notes));
-  else if (item.blocks && !closed) card.append(renderBlocks(item.blocks, { stream: item.stream, item: item.id }));
+  else if (item.blocks && !closed) card.append(renderBlocks(signInWaits ? [] : signIn ? item.blocks.filter(b => b.t !== "code") : item.blocks, { stream: item.stream, item: item.id }));
+  if (signIn) card.append(signIn);
   const permission = item.drive && item.drive.permission && !sent && !closed ? permissionNote(item) : null;
   if (permission) card.append(permission);
   const aside = item.drive && item.drive.aside && !sent && !closed ? asideNote(item) : null;
@@ -2901,8 +2944,9 @@ function renderItem(item) {
   forgetOldAnswer(item);
   if (d.sentBefore) card.append(said("You", d.sentBefore.reply, null, d.sentBefore.choice, d.sentBefore.files));
   if (Array.isArray(item.options) && item.options.length) {
-    const opts = el("div", "opts");
-    for (const o of item.options) {
+    const opts = el("div", "opts"), offered = signInWaits ? item.options.slice(1) : item.options;  // it goes on by itself, without Try again
+    if (signInWaits && !offered.includes(d.choice)) d.choice = "";
+    for (const o of offered) {
       const b = timed("button", "opt", o); b.setAttribute("aria-pressed", String(d.choice === o));
       b.disabled = sendingNow.has(item.id);  // another choice now would be lost: it can be made once the first one is there
       b.addEventListener("click", () => { d.choice = d.choice === o ? "" : o; render(); });
@@ -2918,7 +2962,7 @@ function renderItem(item) {
   if (!item.drive) { acceptFiles(ta, d, render); card.append(ta, pendingFiles(d, render)); }
   else if (item.kind === "question") card.append(ta);
   const row = el("div", "row actions");
-  const s = el("button", unsentNote ? null : "primary", (notes ? "Answer " : "Send to ") + cardAgent(item.stream)); s.disabled = d.uploading > 0 || sendingNow.has(item.id);
+  const s = el("button", unsentNote || (signIn && !d.choice) ? null : "primary", (notes ? "Answer " : "Send to ") + cardAgent(item.stream)); s.disabled = d.uploading > 0 || sendingNow.has(item.id);
   s.addEventListener("click", () => {
     if (!d.uploading && (d.choice || d.reply.trim() || d.files.length)) return sendItem(item, replyPatch(d, item), s);
     if (d.sentBefore && !d.uploading) { delete drafts[item.id]; editing.delete(item.id); render(); }  // nothing to add after all
@@ -6658,7 +6702,8 @@ function stepsPanel(name) {
     if (step.tick) { number++; mark.textContent = done ? "\u2713" : String(number); mark.setAttribute("aria-label", "Step " + number + (done ? ", done" : "")); mark.setAttribute("role", "img"); }
     item.className = done ? "done" : "";
     body.append(el("div", step.tick ? "steptext" : "hint", step.text));
-    if (step.command) body.append(commandBox(step.command));
+    if (step.signIn && state.canWrite && window.board && window.board.signIn) body.append(signInPart(step.signIn, agentSteps.name, "steps-" + name, step.command, false));
+    else if (step.command) body.append(commandBox(step.command));
     if (step.note) body.append(el("div", "hint", step.note));
     item.append(mark, body); list.append(item);
   }
@@ -6669,7 +6714,7 @@ function drawFirstSteps() {
   const box = document.getElementById("firstSteps"), names = stepsShown(), sent = stepsSent();
   document.getElementById("stepsOpen").hidden = !sent;
   // Drawn again only when something in it changed, so that a Copy button keeps its word and its focus.
-  const shown = JSON.stringify(names.map(name => [sent.agents[name], sent.agents[name].steps.map(s => !!s.tick && stepTicked(name, sent.agents[name], s.tick)), Object.values(listening.drivable || {}).map(d => d && d.problem)]));
+  const shown = JSON.stringify(names.map(name => [sent.agents[name], sent.agents[name].steps.map(s => !!s.tick && stepTicked(name, sent.agents[name], s.tick)), Object.values(listening.drivable || {}).map(d => d && d.problem), signInState(name), signInFailed[name], state.canWrite]));
   if (box.dataset.shown !== shown) { box.dataset.shown = shown; box.replaceChildren(...names.map(stepsPanel)); }
   box.hidden = !names.length;
   // The panel stands in place of the empty page's line, but for an agent the board runs, whose form for the first card is open.

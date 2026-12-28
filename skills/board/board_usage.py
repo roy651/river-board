@@ -25,6 +25,7 @@ import agent
 import board_coins
 import board_driver
 import board_hooks
+import board_login
 import board_meters
 import board_tokens
 from board_cards import Refused
@@ -93,6 +94,7 @@ class Usage:
         self.lock = threading.Lock()            # over `limits` and `asked`
         self.limits = {}                        # agent -> its limits as last read, [(limit, when read)]
         self.asked = {}                         # agent -> time.monotonic() of the last question
+        self.signed_out = set()                 # the agents that said so when they were to be asked
         self.samples = Samples(board_dir)
         self.tokens = board_tokens.Tokens()
         self.zone = None                        # the zone of this machine, once known
@@ -167,7 +169,22 @@ class Usage:
                 self.note_sample(name)
             elif self.store.count("page") and not board_driver.switched_off() and time.monotonic() - self.asked.get(name, float("-inf")) >= every:
                 self.asked[name] = time.monotonic()
-                threading.Thread(target=self.ask, args=(adapter,), daemon=True).start()
+                threading.Thread(target=self.start_and_ask, args=(adapter,), daemon=True).start()
+
+    def start_and_ask(self, adapter):
+        """Asks an agent that has to be started for it, but not one that is signed out and would open a login page."""
+        out = board_login.signed_out(adapter)
+        with self.lock:
+            (self.signed_out.add if out else self.signed_out.discard)(adapter.NAME)
+        if not out:
+            self.ask(adapter)
+
+    def ask_soon(self, adapter):
+        """The person signed in to the agent: it is asked with the next look."""
+        self.asked.pop(adapter.NAME, None)
+        with self.lock:
+            self.signed_out.discard(adapter.NAME)
+        self.wanted.set()
 
     def ask(self, adapter):
         """An answer that fails leaves the last figures, which then show their age."""
@@ -235,7 +252,7 @@ class Usage:
             limits = self.coin_limits(now) if coins else self.limits_now(name, now)
             if limits or getattr(adapter, "LIMITS", None):
                 note = ("coins, what the board runs" if quota_of(self.settings()) else "coins, no limit known") if coins else getattr(adapter, "LIMITS_NOTE", "")
-                found.append({"agent": name, "name": adapter.SHORT_NAME, "letters": adapter.LETTERS, "note": note, "limits": limits})
+                found.append({"agent": name, "name": adapter.SHORT_NAME, "letters": adapter.LETTERS, "note": note, "limits": limits, "signedOut": name in self.signed_out})
         return found
 
     def limits_now(self, name, now):

@@ -83,7 +83,7 @@ class Machine:
             if shutil.which(tool):
                 (self.bin / tool).symlink_to(shutil.which(tool))
         self.script("python3", 'exec "' + sys.executable + '" "$@"')
-        bodies = {"codex": 'if [ "$1" = --version ]; then echo "codex-cli 0.180.0"; else echo "' + ACCOUNT + '"; exit 1; fi',
+        bodies = {"codex": 'if [ "$1" = --version ]; then echo "codex-cli 0.180.0"; else echo "' + ACCOUNT + '"; echo "Not logged in" >&2; exit 1; fi',
                   "bob": "echo 2.2.0", "agy": 'if [ "$1" = --version ]; then echo 1.6.2; else exit 0; fi'}
         for name in agents:
             if name == "claude":

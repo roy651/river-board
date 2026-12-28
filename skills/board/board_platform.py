@@ -423,6 +423,41 @@ def open_in_browser(url):
         webbrowser.open(url)
 
 
+TERMINALS = (("x-terminal-emulator", "-e"), ("gnome-terminal", "--"), ("konsole", "-e"), ("xterm", "-e"))   # on Linux, with the option before the command
+TERMINAL_SECONDS = 1   # one that cannot open its window ends within this, with an error
+
+
+def keeps_the_window():
+    """Whether a terminal window stays open once its program is over, as macOS has it."""
+    return sys.platform == "darwin"
+
+
+def open_terminal(file, environment):
+    """Opens a terminal window that runs this file of the board's own. False when there is none to open. On macOS `open` gives the file to the
+    program the person has for .command files, which needs no permission to steer another program."""
+    if windows():
+        subprocess.Popen([str(file)], env=environment, creationflags=subprocess.CREATE_NEW_CONSOLE)
+        return True
+    if sys.platform == "darwin":
+        try:
+            return subprocess.run(["open", str(file)], env=environment, stdin=subprocess.DEVNULL, capture_output=True, timeout=OPEN_SECONDS).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+    if not (environment.get("DISPLAY") or environment.get("WAYLAND_DISPLAY")):
+        return False
+    return any(terminal_opens([shutil.which(name), option, str(file)], environment) for name, option in TERMINALS if shutil.which(name))
+
+
+def terminal_opens(command, environment):
+    try:
+        opened = subprocess.Popen(command, env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return opened.wait(TERMINAL_SECONDS) == 0
+    except subprocess.TimeoutExpired:
+        return True
+    except OSError:
+        return False
+
+
 def replace(source, target, once=False):
     """os.replace. On Windows a replace fails while another process has the target open, for example a second
     command reading it at that moment, so it is tried again for up to about a second. `once` is for a caller that holds a lock

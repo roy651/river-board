@@ -262,6 +262,8 @@ STAND_IN = """
     doctor: () => call("GET", "/api/doctor"),
     // The answer to an ask of an agent the board runs, {item, choice, reply} -> {passedOn}, with its line in the chat.
     answer: (body) => call("POST", "/api/answer", body),
+    // Opens a terminal window that signs the person in to an agent, {agent, again} -> {state} (see board_login.py).
+    signIn: (body) => call("POST", "/api/sign-in", Object.assign({ page: true }, body)),
     // Ends the waiter of the session whose tab the person closed, when one is connected.
     endWaiter: (session) => call("POST", "/api/end-waiter", { session }),
     // The sessions that are not on the board (board_connect.py), which come as `offers` with onListening.
@@ -1344,7 +1346,7 @@ class Store:
 
     def announce_listening(self):
         """Tells every stream which sessions listen, the home session, the session record (records_for_page), what the
-        sessions the board runs are doing (`drive`, board_driver.Driver.view), the agent this server was started by (`agent`),
+        sessions the board runs are doing (`drive`, board_driver.Driver.view), what became of a press on Sign in (`signIns`, board_login.py), the agent this server was started by (`agent`),
         whose name an unrecorded session gets, and how it can run a session no conversation is recorded for, by its name
         (`drivable`, with `problem`: why it cannot run that agent, "" when it can, null when it did not look, `about`: what
         the person must know of it, and `since`: replies from before it start no turn, Driver.starts_a_turn)."""
@@ -1353,6 +1355,7 @@ class Store:
             self.broadcast(event_text("listening", {"sessions": self.waiting_sessions(), "home": self.home_session(), "records": self.records_for_page(),
                                                     "agent": dict(agent.abilities(own), name=own.SHORT_NAME, repliesThroughHooks=own.REPLIES_THROUGH_HOOKS),
                                                     "drive": self.driver.view() if self.driver else {},
+                                                    "signIns": self.driver.sign_ins.view() if self.driver else {},
                                                     "offers": self.connect.for_page() if self.connect else [],
                                                     "drivable": {adapter.SESSION_NAME: dict(drive_fields(adapter), problem=self.driver.problem(adapter) if self.driver else None, about=adapter.DRIVE_INFO, since=self.driver.since_of(adapter) if self.driver else None)
                                                                  for adapter in board_driver.driven_adapters()},
@@ -1618,6 +1621,13 @@ class Handler(BaseHTTPRequestHandler):
             # The page's answer to an ask of an agent the board runs: {item, choice, reply}. No other address of the page or
             # of board.py writes such an ask, but for the import from the phone page (`phone` on /api/write).
             self.send_json(200, self.server.store.driver.answer(body))
+        elif url.path == "/api/sign-in":
+            # Sign in, on the page alone: a browser names its page in Origin, which `check_caller` compared. Of the body only the agent's name counts.
+            if body.get("page") is not True or self.headers.get("Origin") is None:
+                raise Refused(403, "only the person signs in to an agent, on the board's page")
+            if board_driver.switched_off():
+                raise Refused(409, "This board runs no agents: " + board_driver.OFF_VARIABLE + " is off.")
+            self.send_json(200, self.server.store.driver.sign_ins.press(body.get("agent"), body.get("again") is True))
         elif url.path in ("/api/block", "/api/unblock", "/api/finish"):
             # board.py's commands of the same names, for sessions.
             self.send_json(200, getattr(board_waits, url.path[len("/api/"):])(self.server.store, body))

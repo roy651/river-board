@@ -58,6 +58,7 @@ SECONDS = {
     "test_connect_0510": 51,
     "test_antigravity_0490": 50,
     "test_calm_look_0520": 50,
+    "test_sign_in_0590": 50,
     "test_chat_0410": 50,
     "test_passed_on_0550": 62,
     "test_standing_0531": 50,

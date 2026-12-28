@@ -852,13 +852,31 @@ SHELL_NAMES = ("CLAUDE_CONFIG_DIR",)     # variables that say where its folders 
 ASK_SECONDS = 15
 
 
-def quiet_run(command):
+def quiet_run(command, hides=()):
     """A finished run of an agent's command that only answers a question, from the home folder, or None when it did not run or
-    did not end in time. Its output is for the caller alone."""
+    did not end in time: then what it started itself ends too. Its output is for the caller alone. `hides`: how the variables begin that it does not get."""
+    environment = {name: value for name, value in os.environ.items() if not name.startswith(tuple(hides))}
     try:
-        return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=ASK_SECONDS, cwd=Path.home())
+        with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=Path.home(), env=environment, **board_platform.own_group()) as running:
+            try:
+                said = running.communicate(timeout=ASK_SECONDS)
+            except (ValueError, subprocess.SubprocessError):
+                board_platform.end_group(running.pid)
+                return None
+            return subprocess.CompletedProcess(command, running.returncode, *said)
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
+
+
+def signed_in_by(command, signed_out, hides):
+    """What an agent's command that asks whether someone is signed in says: True when it ends well, False only when its words hold
+    `signed_out`, else None. It fails the same way for other reasons, such as no network. Nothing of its words is kept."""
+    done = quiet_run(command, hides)
+    if done is None:
+        return None
+    if done.returncode == 0:
+        return True
+    return False if signed_out in (done.stdout + done.stderr).lower() else None
 
 
 def signed_in():
