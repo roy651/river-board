@@ -755,7 +755,7 @@ class Store:
             return [dict(self.result(write["collection"], write["press"]), again=True) if before else self.result(*next(made)[:2]) for write, before in zip(asked, made_before)]
 
     def not_opened(self, writes):
-        """What a command says of the cards that these writes would open to the team, if they could: they clear the private tick or leave it out of a whole card, or tick the card public."""
+        """What a command says of the cards that these writes would open to the team, if they could (board_share.with_tick)."""
         said = []
         for write in writes:
             data, doc_id = write.get("data"), str(write.get("doc_id", ""))
@@ -763,11 +763,12 @@ class Store:
                 continue
             doc = self.docs["streams"].get(doc_id)
             before = doc["data"] if doc else self.private_gone.get(doc_id, {})
+            wanted = merge(before, data) if doc and write["op"] == "update" else data
+            private = board_share.with_tick(before, wanted).get("private")
             name = board_waits.name_of(doc or {"id": doc_id or "the card", "data": data})
-            if before.get("private") is True:
-                if data.get("private", True if write["op"] == "update" else None) is not True:
-                    said.append(name + " stays private: only the person takes that off, on the board's page.")
-            elif data.get("private") is False and before.get("private") is not False:
+            if private is True and wanted.get("private") is not True:
+                said.append(name + " stays private: only the person takes that off, on the board's page.")
+            elif wanted.get("private") is False and private is not False:
                 said.append(name + " is not ticked public: only the person does that, on the board's page.")
         return said
 
@@ -1897,6 +1898,8 @@ class Handler(BaseHTTPRequestHandler):
             return team.pass_on(body)
         if action in ("send", "reply", "done", "writeback"):  # each writes the outbox first, so nothing is done yet when a file fails
             return board_team.files_tried(lambda: getattr(team, action)(body))
+        if action == "share" and body.get("answer") == "choose" and body.get("page") is not True and self.headers.get("Origin") is None:
+            raise Refused(403, "only the person chooses which cards the team sees, on the board's page. A session has new-only and all")
         if action in ("take", "share", "track", "untrack", "stopwaiting", "keepwaiting", "blockedby", "unblock"):
             return getattr(team, action)(body)
         if action == "visibility":

@@ -319,7 +319,7 @@ class LeaveTest(BoardsTest):
         reads = lambda card_id: self.mia.call("GET", "/api/team/card?member=alice&id=" + card_id)[0]
         time.sleep(3)  # the quiet time of the tests is half a second
         self.assertEqual([reads("p1"), reads("p2")], [404, 404])
-        self.ok(self.alice, "POST", "/api/team/share", {"answer": "choose", "cards": ["p2"]})
+        self.ok(self.alice, "POST", "/api/team/share", {"answer": "choose", "cards": ["p2"], "page": True})
         self.assertTrue(wait_until(lambda: reads("p2") == 200, 10))
         self.assertEqual((reads("p1"), self.alice.card("p1")["private"], self.alice.card("p2")["private"]), (404, True, False))
 

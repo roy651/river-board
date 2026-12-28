@@ -374,7 +374,7 @@ class SharedCards:
 
     def drop(self, card_id, why=""):
         by, what = self.gone.get(card_id), KINDS[self.kind_of(card_id)]
-        self.lose(self.asks.end(card_id, self.title_of(card_id), why or (by + " deleted the " + what + "." if by else "The " + what + " is not there any more.")))
+        self.asks.end(card_id, self.title_of(card_id), why or (by + " deleted the " + what + "." if by else "The " + what + " is not there any more."), self.lose)
         self.work.gone(card_id)
         with self.lock:
             self.cards.pop(card_id, None)
@@ -412,13 +412,13 @@ class SharedCards:
 
     def settle_removal(self, said):
         """The person's agent answers no more about a discussion, and their work cards are like any other: the first part of forget."""
-        self.lose(self.asks.end(None, "", said))
+        self.asks.end(None, "", said, self.lose)
         self.work.gone(None)
 
     def forget(self):
         """The board left the team: its copy goes, and the marks, whose cards are gone with it. The person's lines that were never posted stay,
         to be copied."""
-        self.lose(self.asks.end(None, "", "You left the team."))
+        self.asks.end(None, "", "You left the team.", self.lose)
         self.work.gone(None)
         self.work.leaving = False
         with self.lock:

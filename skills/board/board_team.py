@@ -125,6 +125,8 @@ INSIGHTS_TEAM_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_INSIGHTS_TEAM_SEC
 INSIGHTS_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_INSIGHTS_SECONDS", 1800))
 INSIGHTS_WEEKS = 8
 TRACK_PREFIX = "track-card-"   # + <member>-<card>: the tracker's card that follows a teammate's card
+BLOCKED_BY = "Blocked by "      # + whom: the chat line of a block by the person, by which the board knows its own words again (boards_words)
+OWN_LABEL = re.compile(r"W\d+(?:\.\d+)?")  # of a card of the person's own
 UNBLOCK_PREFIX = "unblock-"    # + <card id>: the item that says what a blocked card waited on is done
 ASK_PREFIX = "ask-"            # + <note id>: the card for a note that waits and was sent from no card
 THAT_IS_ALL = "That is all"    # the person's press on an answer they need nothing more on
@@ -920,29 +922,35 @@ class TeamLink:
         return self.cache.get("teamName") or (self.team() or {}).get("team") or "the team"
 
     def not_sent(self):
-        """Empties the outbox of a board that leaves, and says on the cards what did not go out. A note's tracking card ends
+        """Empties the outbox of a board that leaves, and says on the cards what did not go out: one entry after the other, which goes once its card says so. After a stop in between it is said once
+        more, in the same lines. A note's tracking card ends
         with that; the words stay in its chat. The ask a note went out from is open again (refused). What went to the hub without
         an answer may have arrived, and is told apart (not_confirmed)."""
-        outbox = self.change_outbox(lambda outbox: [])
+        for entry in self.read_outbox():
+            self.say_not_sent(entry)
+            self.change_outbox(lambda outbox: [one for one in outbox if one["clientId"] != entry["clientId"]])
+
+    def say_not_sent(self, entry):
         how = self.how_it_ended()
         why = "the hub did not take it before " + how
-        for entry in outbox:
-            if entry["path"] == board_shared.LINE:
-                self.shared.refused(entry, "it may have arrived: the team's server did not answer before " + how if entry.get("tried") else why)
-            if self.store is None or not carries_words(entry):
-                continue
-            if entry.get("tried"):
-                self.not_confirmed(entry)
-                continue
-            track_id = "track-" + entry["clientId"]
-            with self.store.lock:
-                if entry["path"] == "/api/send" and self.store.get("streams", track_id) and not self.ask_of_note(entry["clientId"]):
-                    line, at = "Not sent: " + why + ".", now_text()
-                    self.store.write([{"op": "update", "collection": "streams", "doc_id": track_id,
-                                       "data": dict({"state": "done", "blocked": None, "summary": line, "readAt": at}, **touched(at))},
-                                      talk(track_id, "you", "click", line, at)])
-                else:
-                    self.refused(entry, why)
+        if entry["path"] == board_shared.LINE:
+            self.shared.refused(entry, "it may have arrived: the team's server did not answer before " + how if entry.get("tried") else why)
+        if self.store is None or not carries_words(entry):
+            return
+        if entry.get("tried"):
+            self.not_confirmed(entry)
+            return
+        track_id = "track-" + entry["clientId"]
+        with self.store.lock:
+            track = self.store.get("streams", track_id) if entry["path"] == "/api/send" else None
+            again = track and track["data"].get("archived") and str(track["data"].get("summary")).startswith(board_notes.NOT_SENT)  # its ask was opened again, before a stop
+            if track and not again and not self.ask_of_note(entry["clientId"]):
+                line, at = "Not sent: " + why + ".", now_text()
+                self.store.write([{"op": "update", "collection": "streams", "doc_id": track_id,
+                                   "data": dict({"state": "done", "blocked": None, "summary": line, "readAt": at}, **touched(at))},
+                                  talk(track_id, "you", "click", line, at, doc_id="unsent-" + entry["clientId"])])
+            else:
+                self.refused(entry, why)
 
     def not_confirmed(self, entry):
         """A note or reply that the hub may have taken, when the board leaves and cannot ask any more. The ask stays as sent, or it
@@ -962,13 +970,13 @@ class TeamLink:
             words, writes = "It may not have arrived: " + who + (" confirmed it." if who == "nobody" else " did not confirm it."), []
             if track:
                 writes += [{"op": "update", "collection": "streams", "doc_id": track["id"], "data": dict({"state": "done", "blocked": None, "summary": words}, **touched(at))},
-                           talk(track["id"], "board", "update", words, at)]
+                           talk(track["id"], "board", "update", words, at, doc_id="unsure-track-" + note_id)]
             if ask:
                 unsure = lambda record: dict(record, unsure=True) if isinstance(record, dict) and record.get("noteId") == note_id else record
                 writes.append({"op": "update", "collection": "items", "doc_id": ask["id"], "data": {"sentNotes": [unsure(record) for record in ask["data"]["sentNotes"]], "sent": unsure(ask["data"].get("sent"))}})
             if card:
                 writes += [{"op": "update", "collection": "streams", "doc_id": card["id"], "data": touched(at)},
-                           talk(card["id"], "board", "update", ("Your note: " if is_note else "Your answer: ") + words[0].lower() + words[1:], at)]
+                           talk(card["id"], "board", "update", ("Your note: " if is_note else "Your answer: ") + words[0].lower() + words[1:], at, doc_id="unsure-" + note_id)]
             if writes:
                 self.store.write(writes)
 
@@ -976,13 +984,20 @@ class TeamLink:
         """The board left the team, or was taken off it, so no word comes from it any more. A card that waited for one ends with a line: a note's
         tracking card and a tracked teammate's card are done, but one with something not read yet stays until Got it. Received
         notes stay. A card of the person's that waits on a teammate's card waits no more, and comes to them (end_wait). A
-        draft for a teammate loses its receiver. First every team card gets its mark, so that nothing goes out from one."""
+        draft for a teammate loses its receiver. First every team card gets its mark, so that nothing goes out from one, and one with something unread its line. After a stop
+        in between, the mark is there and the end is not: a marked card that still waits is ended too."""
         said, reply = sentence(self.how_it_ended()) + ". ", "Left the team" if self.gone() is None else "Not on the team any more"
         with self.store.lock:
-            of_the_team = [doc for doc in self.store.docs["streams"].values() if isinstance(doc["data"].get("team"), dict) and not doc["data"]["team"].get("teamLeft")]
-            marks = [{"op": "update", "collection": "streams", "doc_id": doc["id"], "data": {"team": {"teamLeft": True}}} for doc in of_the_team]
+            team_cards = [doc for doc in self.store.docs["streams"].values() if isinstance(doc["data"].get("team"), dict)]
+            of_the_team = [doc for doc in team_cards if not doc["data"]["team"].get("teamLeft")]
+            follows = lambda doc: doc["data"]["team"].get("role") == "sender" or tracked_of(doc) is not None
+            line_of = lambda doc: said + ("No more answers come to this note." if doc["data"]["team"].get("role") == "sender" else "This card is not followed any more.")
+            unread = [doc for doc in of_the_team if follows(doc) and doc["data"].get("state") != "done" and is_open(self.store.get("items", doc["id"]))]
+            ends = [doc for doc in of_the_team if doc not in unread] + [doc for doc in team_cards if doc["data"]["team"].get("teamLeft") and (doc["data"].get("state") in ("blocked", "parked") if follows(doc) else board_waits.role_of(doc) == "asked")]
+            marks = [{"op": "update", "collection": "streams", "doc_id": doc["id"], "data": dict({"team": {"teamLeft": True}}, **(touched(now_text()) if doc in unread else {}))} for doc in of_the_team]
             marks += [{"op": "update", "collection": "items", "doc_id": doc["id"], "data": board_notes.without_receivers(doc["data"], lambda to: self.was_for(to, str(team_name)))}
                       for doc in self.store.docs["items"].values() if doc["data"].get("status") in ("open", "answered") and board_notes.has_unsent_receivers(doc["data"])]
+            marks += [talk(doc["id"], "you", "click", line_of(doc), now_text()) for doc in unread]
             if marks:
                 self.store.write(marks)
             for wait in [doc for doc in self.store.docs["items"].values() if board_notes.is_wait(doc["data"]) and not doc["data"]["note"].get("teamLeft")]:
@@ -994,22 +1009,19 @@ class TeamLink:
             for doc in [doc for doc in self.store.docs["streams"].values() if isinstance(doc["data"].get("blockedBy"), dict) and doc["data"]["blockedBy"].get("member")]:
                 self.end_wait(doc, said)
             self.only_for_this_team()
-            for doc in of_the_team:
-                data, card_id, at = doc["data"], doc["id"], now_text()
-                team = data["team"]
+            for doc in ends:
+                card_id, at = doc["id"], now_text()
                 self.store.write(self.ask_is_over(doc, set()))
-                if (team.get("role") == "sender" or tracked_of(doc) is not None) and data.get("state") != "done":
-                    line = said + ("No more answers come to this note." if team.get("role") == "sender" else "This card is not followed any more.")
-                    unread = is_open(self.store.get("items", card_id))
-                    fields = {} if unread else {"state": "done", "blocked": None, "summary": line, "readAt": at}
-                    self.store.write([{"op": "update", "collection": "streams", "doc_id": card_id, "data": dict(fields, **touched(at))},
-                                      talk(card_id, "you", "click", line, at)])
+                if follows(doc) and doc["data"].get("state") != "done":
+                    self.store.write([{"op": "update", "collection": "streams", "doc_id": card_id, "data": dict({"state": "done", "blocked": None, "summary": line_of(doc), "readAt": at}, **touched(at))},
+                                      talk(card_id, "you", "click", line_of(doc), at)])
 
     def only_for_this_team(self, ticks=True):
         """Takes off every card what the next team must not read, or was not given: the board's words of a teammate's card (without_words), "Share anyway" and a public tick. A join does it once more, for a
         board that left a team in an older version, but leaves the public ticks (`ticks`), which the sharing question is about then."""
         with self.store.lock:
-            changed = [(doc["id"], doc["data"], board_share.without_given(self.without_words(doc["data"]), ticks)) for doc in self.store.docs["streams"].values() if doc["data"].get("team") is None]
+            words = self.boards_words()
+            changed = [(doc["id"], doc["data"], board_share.without_given(self.without_words(doc["data"], words.get(doc["id"])), ticks)) for doc in self.store.docs["streams"].values() if doc["data"].get("team") is None]
             # An update of these fields alone: a card written whole is refused when it is parked until a day that is past, and that would hold up the leave.
             fields = [(card_id, before, {field: None for field in before if field not in after}) for card_id, before, after in changed if after != before]
             writes = [{"op": "update", "collection": "streams", "doc_id": card_id, "data": dict(gone, blocked="Waiting on a teammate") if "blocked" in gone and before.get("state") == "blocked" else gone}
@@ -1401,7 +1413,9 @@ class TeamLink:
             if wait:
                 self.wait_refused(wait, why, bool(asked))
             track = self.store.get("streams", "track-" + entry["clientId"]) if path == "/api/send" else None
-            if track:
+            if track and not asked and str(track["data"].get("summary")).startswith(board_notes.NOT_SENT):
+                pass  # it ended so before a stop
+            elif track:
                 fields = {"state": "done", "archived": True, "blocked": None, "summary": board_notes.NOT_SENT + why} if asked else {"blocked": board_notes.NOT_SENT + why}
                 if track["data"]["team"].get("stopped") and not asked:
                     fields["state"] = "blocked"  # the person stopped waiting for an answer to a note that nobody got
@@ -1413,7 +1427,7 @@ class TeamLink:
             card_id = entry.get("card") if path == "/api/send" else "note-" + entry["body"]["noteId"] if path in ("/api/reply", "/api/take", "/api/done") else None
             if card_id and self.store.get("streams", card_id):
                 self.store.write([{"op": "update", "collection": "streams", "doc_id": card_id, "data": touched(at)},
-                                  talk(card_id, "board", "update", "Not delivered: " + why, at)])
+                                  talk(card_id, "board", "update", "Not delivered: " + why, at, doc_id="undelivered-" + entry["clientId"])])
 
     def wait_refused(self, wait, why, asked):
         """Nobody got the note this wait is about. From an ask, which is open again with the note in it, the wait goes. Else it becomes an ask
@@ -1948,7 +1962,7 @@ class TeamLink:
                 elif answer == "choose" and visibility == "private":
                     writes.append({"op": "update", "collection": "streams", "doc_id": card_id, "data": {"private": False}})
             if writes:
-                self.store.write(writes, by_page=True)  # the person's answer
+                self.store.write(writes, by_page=answer == "choose")  # which the page alone sends (board_server.team_action)
         self.update_state(sharing={"answer": answer, "at": now_text()}, ask=None, joining=False)
         self.restore_was_asked()
         self.reconcile_due = True
@@ -2937,11 +2951,11 @@ class TeamLink:
         with self.store.lock:
             doc = self.store.get("streams", card_id)
             before, at = doc["data"].get("blockedBy"), now_text()
-            kept = {key: value for key, value in self.without_words(doc["data"], before).items() if key not in PARK_FIELDS}  # a parked card is no longer parked
+            kept = {key: value for key, value in self.without_words(doc["data"], self.boards_words().get(card_id)).items() if key not in PARK_FIELDS}  # a parked card is no longer parked
             data = dict(kept, state="blocked", blocked="Waiting on " + waiting, blockedBy=blocked_by, **touched(at))
             woken = close_note(UNBLOCK_PREFIX + card_id, "Blocked by " + waiting, at) if is_open(self.store.get("items", UNBLOCK_PREFIX + card_id)) else []
             self.store.write(woken + [{"op": "set", "collection": "streams", "doc_id": card_id, "data": data},
-                                      talk(card_id, "you", "click", "Blocked by " + waiting + ".", at)])
+                                      talk(card_id, "you", "click", BLOCKED_BY + waiting + ".", at)])
         if isinstance(before, dict) and before.get("member") and (before.get("member"), before.get("card")) != (member_id, on):
             self.queue_untrack(before["member"], before["card"], card_id)
         return {"card": card_id, "blocked": data["blocked"]}
@@ -2961,7 +2975,7 @@ class TeamLink:
                 raise Refused(409, card_id + " is not blocked")
             at = now_text()
             writes = close_note(UNBLOCK_PREFIX + card_id, "Unblock", at) if is_open(self.store.get("items", UNBLOCK_PREFIX + card_id)) else []
-            kept = {key: value for key, value in self.without_words(data, data.get("blockedBy")).items() if key not in ("blocked", "blockedBy", "due")}
+            kept = {key: value for key, value in self.without_words(data, self.boards_words().get(card_id)).items() if key not in ("blocked", "blockedBy", "due")}
             self.store.write(writes + [{"op": "set", "collection": "streams", "doc_id": card_id, "data": dict(kept, state="idle", **touched(at))},
                                        talk(card_id, "you", "resume", "Unblocked.", at)])
         before = data.get("blockedBy")
@@ -2987,14 +3001,25 @@ class TeamLink:
         elif isinstance(blocked_by, dict) and blocked_by.get("member"):
             self.queue_untrack(blocked_by["member"], blocked_by["card"], doc["id"])
 
+    def boards_words(self):
+        """{card id: {"news": texts, "blocked": texts}}: what the board wrote there of a teammate's card, "Blake's W12 is done" and "Waiting on Blake's W12". The card's chat has a line of the board's for each
+        (on_tracked, blockedby), so no text of anybody else's is taken for one. Called with the store's lock."""
+        labels, found = {label_of(doc["data"]) for doc in self.store.docs["streams"].values()}, {}
+        for line_id, doc in self.store.docs["talk"].items():
+            data = doc["data"]
+            text, card = str(data.get("text")), data.get("stream")
+            if line_id.startswith("hub-tracked-") and text.endswith("."):
+                found.setdefault(card, {}).setdefault("news", set()).add(text[:-1])
+            elif data.get("who") == "you" and data.get("kind") == "click" and text.startswith(BLOCKED_BY) and text.endswith("."):
+                on = text[len(BLOCKED_BY):-1]
+                if on not in labels and not OWN_LABEL.fullmatch(on):
+                    found.setdefault(card, {}).setdefault("blocked", set()).add("Waiting on " + on)
+        return found
+
     @staticmethod
-    def without_words(data, blocked_by=None):
-        """The card's fields without what the board wrote there of a teammate's card, "Waiting on Blake's W12" in `blocked` and "Blake's W12 is done" in `news`: teammates read both, and it holds only as long
-        as the wait (`blocked_by`). What somebody else wrote stays."""
-        card = r"[^,;:\n]{1,60}'s (?:W\d+(?:\.\d+)?|" + re.escape(str((blocked_by or {}).get("label"))) + ")"
-        boards = {"blocked": "Waiting on " + card, "news": card + " is (?:done|no longer shared)"}
-        gone = {field for field, words in boards.items() if isinstance(data.get(field), str) and re.fullmatch(words, data[field])}
-        return {key: value for key, value in data.items() if key not in gone}
+    def without_words(data, words):
+        """The card's fields without these words of the board's (boards_words of the card). Teammates read both fields, and what they say holds only as long as the wait."""
+        return {field: value for field, value in data.items() if not (field in ("news", "blocked") and value in (words or {}).get(field, ()))}
 
     def release_blocked(self, card_ids):
         """A blocked-by card that left blocked through a write other than Unblock (a session set it running, it was
@@ -3008,7 +3033,7 @@ class TeamLink:
                 continue
             woken = close_note(UNBLOCK_PREFIX + card_id, "No longer blocked", now_text()) if is_open(self.store.get("items", UNBLOCK_PREFIX + card_id)) else []
             self.store.write(woken + [{"op": "set", "collection": "streams", "doc_id": card_id,
-                                       "data": {key: value for key, value in (self.without_words(doc["data"], blocked_by) if blocked_by.get("member") else doc["data"]).items() if key != "blockedBy"}}])
+                                       "data": {key: value for key, value in (self.without_words(doc["data"], self.boards_words().get(card_id)) if blocked_by.get("member") else doc["data"]).items() if key != "blockedBy"}}])
             if blocked_by.get("member"):
                 self.queue_untrack(blocked_by["member"], blocked_by["card"], card_id)
 

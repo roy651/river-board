@@ -162,7 +162,7 @@ class SharingTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == ["w4"], SYNC), seen(bob, "alice"))
         self.answered(bob, "--all")
         self.assertTrue(wait_until(lambda: seen(alice, "bob") == ["w1", "w2"], 10), seen(alice, "bob"))
-        status, answer = cara.call("POST", "/api/team/share", {"answer": "choose", "cards": ["w1"]})
+        status, answer = cara.call("POST", "/api/team/share", {"answer": "choose", "cards": ["w1"], "page": True})
         self.assertEqual((status, answer["ticked"]), (200, 1))  # w1 is chosen and shares by default; w2 is not chosen
         self.assertTrue(wait_until(lambda: seen(alice, "cara") == ["w1"], 10), seen(alice, "cara"))
 

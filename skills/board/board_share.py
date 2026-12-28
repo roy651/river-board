@@ -80,9 +80,12 @@ def without_given(card, ticks=True):
 
 def with_tick(before, card):
     """The card's fields after a write that is not the person's on the page: a private tick stays as it was, with the field that says who put it there, and a public
-    one is not taken, since that shares the card on a team whose default is private. Nor is "Share anyway". `before`: the fields it had, {} for a new card."""
+    one is not taken, since that shares the card on a team whose default is private. Nor is "Share anyway". A card that was no card for the team, a note's or a digest's result, does
+    not become one by such a write without a private tick. `before`: the fields it had, {} for a new card."""
     if card.get("shareAnyway") is not None and card["shareAnyway"] != before.get("shareAnyway"):
         card = {field: value for field, value in card.items() if field != "shareAnyway"}
+    if any(before.get(field) is not None and card.get(field) is None for field in ("team", "run")):
+        card = dict(card, private=True)  # what kept the card at home goes, so its tick does from now on
     if before.get("private") is not True:
         return card if card.get("private") is not False or before.get("private") is False else {field: value for field, value in card.items() if field != "private"}
     kept = {field: before[field] for field in ("private", "privateBy") if field in before}

@@ -226,11 +226,11 @@ class Asks:
 
     # The end of a discussion on this board.
 
-    def end(self, disc_id, title, why):
-        """The discussion is gone, or the board left the team: these cards go with it, since they hold colleagues' words. Gives what the person would lose, as lines
+    def end(self, disc_id, title, why, keep):
+        """The discussion is gone, or the board left the team: these cards go with it, since they hold colleagues' words. `keep` gets what the person would lose, before it goes, as lines
         that were not posted ({press, card, title, text, why, at}): each answer they have not put away or posted, with whose it is (`agent`), and a question nobody answered."""
         if self.store is None:
-            return []
+            return
         with self.store.lock:
             left, gone, docs = [], self.cards(disc_id), self.store.docs
             names = self.agent_names() if gone else {}
@@ -245,9 +245,9 @@ class Asks:
             ids = {card["id"] for card in gone}
             writes = [{"op": "delete", "collection": name, "doc_id": doc["id"]} for name in ("items", "talk") for doc in docs[name].values() if doc["data"].get("stream") in ids]
             writes += [{"op": "delete", "collection": name, "doc_id": card_id} for name in ("streams", "reads") for card_id in ids if card_id in docs[name]]
+            keep(left)
             if writes:
                 self.store.write(writes)
-        return left
 
     def exchanges(self, card):
         """[(the person's question, the agent's lines after it)] of this card, oldest first. A line belongs to the item it names, else to the last question before it. The

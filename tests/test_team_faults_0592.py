@@ -62,6 +62,18 @@ class TickTest(unittest.TestCase):
         self.put("w2", no=2, title="Two")
         self.assertEqual(self.tick("w2"), {})
 
+    def test_a_card_that_the_team_did_not_see_is_not_opened_in_two_writes(self):
+        """First it is made a team card, or a digest's result, and leaves its private parent, then that is taken back."""
+        for n, field in enumerate(("team", "run")):
+            for op in ("update", "set"):
+                with self.subTest(field, op=op):
+                    card_id = field + "-" + op
+                    self.put(card_id, no=1, sub=10 * n + len(op), title="Private through it", parent="w1")
+                    self.put(card_id, "update", **{field: {"x": 1}, "parent": None, "no": 9, "sub": None})
+                    self.put(card_id, op, **dict({field: None} if op == "update" else {}, no=9, title="Out"))
+                    self.assertEqual(self.tick(card_id), {"private": True})
+        self.assertEqual(self.store.not_opened([{"op": "update", "collection": "streams", "doc_id": "team-set", "data": {"private": None}}]), ["W9 stays private: only the person takes that off, on the board's page."])
+
     def test_a_private_card_that_is_deleted_and_made_again_is_private(self):
         self.put("w1a", no=1, sub=1, title="Private through it", parent="w1")
         self.store.write([{"op": "delete", "collection": "streams", "doc_id": card_id} for card_id in ("w1", "w1a", "w2")])
@@ -115,6 +127,18 @@ class TickOverHttpTest(unittest.TestCase):
             self.assertEqual(self.board.cli(*command).returncode, 0)
             self.assertIs(self.board.card("w1")["private"], True)
 
+    def test_only_the_page_names_the_cards_that_the_team_sees(self):
+        def share(answer, **more):
+            origin = {"Origin": "http://127.0.0.1:" + str(self.board.info["port"])} if more.pop("origin", False) else {}
+            connection = http.client.HTTPConnection("127.0.0.1", self.board.info["port"], timeout=10)
+            connection.request("POST", "/api/team/share", body=json.dumps(dict({"answer": answer}, **more)), headers=dict({"Content-Type": "application/json", "X-Board-Token": self.board.info["token"]}, **origin))
+            response = connection.getresponse()
+            response.read()
+            connection.close()
+            return response.status
+        # 409: this board is on no team, which is looked at after who asks.
+        self.assertEqual([share("choose", cards=["w1"]), share("choose", cards=["w1"], page=True), share("choose", cards=["w1"], origin=True), share("new-only"), share("all")], [403, 409, 409, 409, 409])
+
     def test_who_the_page_is(self):
         clears = {"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": False}}
         for more in ({}, {"phone": True}, {"phone": True, "origin": True}, {"restore": True}, {"restore": True, "origin": True, "page": True}):
@@ -164,13 +188,21 @@ class LinkCase(unittest.TestCase):
         """What the team is told of the card, or None."""
         return self.link.judge(card_id, self.link.view())[2]
 
-    def waits_on_blake(self, card_id="w1", woken=True, seq=5, **more):
-        self.put(card_id, **dict({"no": 1, "title": "One", "state": "blocked", "blocked": "Waiting on Blake's W12", "blockedBy": {"member": "blake", "card": "w12", "label": "W12", "title": "Release"}}, **more))
+    def waits_on_blake(self, card_id="w1", woken=True, seq=5, name="Blake", label="W12"):
+        """The person blocks this card by one of a colleague's, whose card may have no number."""
+        self.link.names["blake"], self.on = name, label or "auth-refactor"
+        self.link.cache["cards"] = {"blake": {self.on: {"card": {"label": label, "title": "Release", "state": "running"}}}}
+        self.put(card_id, no=1, title="One", state="idle")
+        self.link.blockedby({"card": card_id, "member": "blake", "on": self.on})
+        self.assertEqual(self.card(card_id)["blocked"], "Waiting on " + name + "'s " + self.on)
         if woken:
             self.is_done(card_id, seq)
 
     def is_done(self, card_id="w1", seq=5):
-        self.link.on_tracked({"seq": seq, "target": card_id, "member": "blake", "card": "w12", "why": "done", "head": {"label": "W12"}})
+        self.link.on_tracked({"seq": seq, "target": card_id, "member": "blake", "card": self.on, "why": "done", "head": {}})
+
+
+WHOSE = [("Blake", "W12"), ("Blake S. Reed", "W12.3"), ("Blake, Ann", "W12"), ("Blake: QA; nights", "W12"), ("Blake", "")]
 
 
 class NamesTest(LinkCase):
@@ -179,13 +211,14 @@ class NamesTest(LinkCase):
     def test_they_go_when_the_wait_ends(self):
         ends = {"its session goes on": lambda: self.put("w1", "update", state="running"), "Unblock": lambda: self.link.unblock({"card": "w1"}),
                 "blocked by another": lambda: (self.put("w2", no=2, title="Two"), self.link.blockedby({"card": "w1", "on": "w2"}))}
-        for name, end in ends.items():
-            for woken in (True, False):
-                with self.subTest(name, woken=woken):
-                    self.waits_on_blake(woken=woken, seq=len(self.store.docs["talk"]) + 10)
-                    self.assertIn("Blake's W12", json.dumps(self.form()))
-                    end()
-                    self.assertNotIn("Blake", json.dumps([self.card(), self.form()]))
+        for how, end in ends.items():
+            for name, label in WHOSE:
+                for woken in (True, False):
+                    with self.subTest(how, name=name, label=label, woken=woken):
+                        self.waits_on_blake(woken=woken, seq=len(self.store.docs["talk"]) + 10, name=name, label=label)
+                        self.assertIn("Blake", json.dumps(self.form()))
+                        end()
+                        self.assertNotIn("Blake", json.dumps([self.card(), self.form()]))
 
     def test_they_stay_while_it_waits_and_so_does_what_others_wrote(self):
         self.waits_on_blake()
@@ -195,14 +228,30 @@ class NamesTest(LinkCase):
         self.assertEqual((self.card()["news"], self.card()["blocked"]), ("Blake's W12 is done, so we ship", "Blake"))
 
     def test_none_goes_along_to_the_next_team(self):
-        self.waits_on_blake("w1")
-        self.waits_on_blake("w2", woken=False)
-        # From before this version: the wait is over, and the words are still there.
-        self.put("w3", no=3, title="Three", state="idle", news="Cara S. Reed's W7 is no longer shared", blocked="Waiting on Cara S. Reed's W7.2", archived=True, private=True)
-        self.put("w4", no=4, title="Four", state="idle", news="W3 is done")
+        for n, (name, label) in enumerate(WHOSE):
+            self.waits_on_blake("woken-" + str(n), seq=n + 1, name=name, label=label)
+            self.waits_on_blake("waits-" + str(n), woken=False, name=name, label=label)
+            # The wait is over, and 0.59.1 left the words.
+            self.waits_on_blake("left-" + str(n), seq=n + 50, name=name, label=label)
+            fields = {key: value for key, value in self.card("left-" + str(n)).items() if key != "blockedBy"}
+            self.store.write([{"op": "set", "collection": "streams", "doc_id": "left-" + str(n), "data": dict(fields, state="idle", archived=True, private=True)}])
+            self.assertIn("Blake", self.card("left-" + str(n))["news"] + self.card("left-" + str(n))["blocked"])
         self.link.leave()
-        self.assertNotRegex(json.dumps([doc["data"] for doc in self.store.docs["streams"].values()]), "Blake|Cara")
-        self.assertEqual((self.card("w4")["news"], self.card("w3")["private"]), ("W3 is done", True))
+        self.assertNotIn("Blake", json.dumps([doc["data"] for doc in self.store.docs["streams"].values()]))
+
+    def test_a_sentence_of_the_persons_own_stays(self):
+        """Also one in the very form of the board's."""
+        self.put("w3", no=3, title="Three")
+        own = {"news": "The customer's W3 is done", "blocked": "Waiting on the customer's W3"}
+        self.put("w4", no=4, title="Four", state="blocked", **own)
+        self.put("w5", no=5, title="Five", state="idle")
+        self.link.blockedby({"card": "w5", "on": "w3"})   # by a card of the person's own
+        self.put("w5", "update", state="running")
+        self.waits_on_blake("w6")
+        self.put("w6", "update", state="running", **own)
+        self.link.leave()
+        self.assertEqual([(self.card(card_id)["news"], self.card(card_id)["blocked"]) for card_id in ("w4", "w6")], [tuple(own.values())] * 2)
+        self.assertEqual(self.card("w5")["blocked"], "Waiting on W3")
 
 
 class GivenTest(LinkCase):
@@ -258,6 +307,32 @@ class GivenTest(LinkCase):
         self.assertEqual((self.status("held"), self.status("ticked"), self.card("ticked")["private"]), ("shared", "shared", False))
 
 
+class AnswerTest(LinkCase):
+    """What the person says on the page of a private team."""
+
+    def setUp(self):
+        super().setUp()
+        self.link.update_state(visibility="private")
+
+    def test_the_cards_they_choose_are_ticked_public_and_no_other_answer_ticks_one(self):
+        for card_id in ("a", "b"):
+            self.put(card_id, title=card_id)
+        for answer in ("all", "new-only"):
+            self.link.share({"answer": answer})
+            self.assertEqual([self.card(card_id).get("private") for card_id in ("a", "b")], [None, None] if answer == "all" else [True, True])
+        for card_id in ("a", "b"):
+            self.store.write([{"op": "update", "collection": "streams", "doc_id": card_id, "data": {"private": None}}], by_page=True)
+        self.link.share({"answer": "choose", "cards": ["a"]})
+        self.assertEqual([(self.card(card_id)["private"], self.form(card_id) is None) for card_id in ("a", "b")], [(False, False), (True, True)])
+
+    def test_a_card_from_the_backlog_with_private_cleared(self):
+        backlog, by = self.link.shared.backlog, {"id": "blake", "name": "Blake"}
+        card = {"id": "idea-1", "kind": "backlog", "title": "Faster search", "links": [], "summary": {"by": by, "at": "x", "blocks": [], "version": 1}}
+        for press, private in (("a" * 24, False), ("b" * 24, True)):
+            backlog.make({"card": dict(card, id="idea-" + press[0]), "lines": []}, press, "Search", "Start.", False, {"private": private})
+            self.assertEqual((self.card(press)["private"], self.form(press) is None), (private, private))
+
+
 class StoppedLeaveTest(LinkCase):
     """The server is stopped at each step of a leave: the next start brings it to its end."""
 
@@ -309,6 +384,81 @@ class StoppedLeaveTest(LinkCase):
     def link_part(self):
         return self.link
 
+    def everything(self):
+        """A board with all that follows a team."""
+        self.full()
+        note = lambda **more: dict({"ids": ["n1"], "to": [{"id": "blake", "name": "Blake"}], "status": {"blake": {"name": "Blake"}}, "sentAt": "x", "title": "Hi", "all": False, "expects": "answer"}, **more)
+        cards = {"track-card-blake-w9": {"title": "Blake's W9", "state": "blocked", "blocked": "Tracking Blake's W9 (done)", "team": {"track": {"member": "blake", "card": "w9"}}},
+                 "track-card-blake-w8": {"title": "Blake's W8", "state": "you", "team": {"track": {"member": "blake", "card": "w8"}}},
+                 "track-old": {"title": "To Blake", "state": "blocked", "blocked": "Blake: not read", "team": {"role": "sender", "noteId": "old", "to": [{"id": "blake", "name": "Blake"}], "status": {"blake": {}}}},
+                 "track-way": {"title": "To Blake", "state": "blocked", "blocked": "Sent", "team": {"role": "sender", "noteId": "way", "to": [], "status": {}}},
+                 "track-may": {"title": "To Blake", "state": "blocked", "blocked": "Sent", "team": {"role": "sender", "noteId": "may", "to": [{"id": "blake", "name": "Blake"}], "status": {"blake": {}}}},
+                 "track-put": {"title": "To Blake", "state": "blocked", "blocked": "Sent", "team": {"role": "sender", "noteId": "put", "to": [], "status": {}}},
+                 "note-in": {"title": "From Blake", "state": "incoming", "team": {"role": "recipient", "noteId": "in", "from": {"id": "blake", "name": "Blake"}, "to": []}},
+                 "ask-n2": {"title": "Ask Blake", "state": "idle", "private": True, "team": {"role": "asked", "noteId": "n2"}},
+                 "words": {"title": "Woken once", "state": "idle", "private": False, "shareAnyway": {"findings": ["x"]}}, "asks": {"title": "Asks", "state": "idle"}, "asks-2": {"title": "Asks too", "state": "idle"}}
+        items = {"track-card-blake-w8": {"stream": "track-card-blake-w8", "askedBy": "team", "status": "open", "title": "W8 is done"}, "reply-n1": {"stream": "asks", "askedBy": "team", "kind": "team", "status": "waiting", "note": note()},
+                 "draft": {"stream": "asks", "askedBy": "claude", "status": "open", "kind": "action", "title": "Tell Blake", "to": "blake", "toTeam": self.link.team_key(), "blocks": [{"t": "note", "v": "Hi"}]},
+                 "sent": {"stream": "asks-2", "askedBy": "claude", "status": "closed", "choice": "Send through the board", "title": "Tell Blake", "sentNotes": [{"noteId": "put", "to": "Blake"}, {"noteId": "ask", "to": "Blake"}]}}
+        self.store.write([{"op": "set", "collection": "streams", "doc_id": card_id, "data": data} for card_id, data in cards.items()] + [{"op": "set", "collection": "items", "doc_id": item_id, "data": data} for item_id, data in items.items()], restore=True)
+        self.link.update_state(sharing={"answer": "all", "at": "x"}, ask=None)
+        self.link.restore_unasked = False
+        entry = lambda client_id, path, body, **more: dict({"clientId": client_id, "path": path, "body": dict(body, clientId=client_id)}, **more)
+        say = {"to": ["blake"], "text": "Hi"}
+        self.waiting = [entry("way", "/api/send", say, card="asks"), entry("may", "/api/send", say, card="asks", tried=True), entry("put", "/api/send", say, card="asks-2"), entry("ask", "/api/send", say, card="asks-2"),
+                        entry("rep", "/api/reply", {"noteId": "in", "text": "Yes"}), entry("rep2", "/api/reply", {"noteId": "in", "text": "Or no"}, tried=True), entry("line1", "/api/shared/line", {"card": "t1", "text": "A line", "names": []}, title="T")]
+        (self.board_dir / "outbox.json").write_text(json.dumps(self.waiting))
+
+    def outcome(self):
+        """What the board has in the end, without times and ids made by chance. A line of the chat counts once: which there are, on which card."""
+        times = ("updatedAt", "updated", "at", "readAt", "repliedAt", "seenAt", "n", "blocksAt")
+        docs = {name: {doc_id: {key: value for key, value in doc["data"].items() if key not in times} for doc_id, doc in self.store.docs[name].items()} for name in ("streams", "items")}
+        lines = sorted((str(doc["data"]["stream"]), str(doc["data"].get("text"))) for doc in self.store.docs["talk"].values())
+        marks = self.link.shared.marks()
+        files = sorted(path.name for path in self.board_dir.rglob("*") if path.is_file() and path.name.startswith(("team", "outbox")))
+        return docs, lines, sorted(line["text"] for line in marks["left"] + marks["refused"]), files, self.link.team()
+
+    def leaves(self, stop=None):
+        """The whole leave with the hub away for what waits, stopped right after so many writes of the store or of the team's files. Gives how many there were."""
+        self.setUp()
+        self.everything()
+        writes, store_write, file_write = [], board_server.Store.write, board_team.private_write
+
+        def counted(real):
+            def write(*given, **more):
+                done = real(*given, **more)
+                writes.append(1)
+                if stop is not None and len(writes) >= stop:
+                    raise SystemExit
+                return done
+            return write
+        with mock.patch.object(self.link, "flush", side_effect=OSError("away")), mock.patch.object(board_server.Store, "write", counted(store_write)), mock.patch.object(board_team, "private_write", counted(file_write)):
+            try:
+                self.link.leave()
+            except SystemExit:
+                pass
+        return len(writes)
+
+    def test_after_every_single_write(self):
+        """Also behind the first one that marks the cards: in the end the board is as after a leave that nothing stopped."""
+        self.maxDiff = None
+        number, whole = self.leaves(), self.outcome()
+        cards = whole[0]["streams"]
+        self.assertEqual([cards[card_id]["state"] for card_id in ("track-card-blake-w9", "track-card-blake-w8", "track-old", "track-way", "track-may", "ask-n2", "note-in")], ["done", "you", "done", "done", "done", "done", "incoming"])
+        self.assertEqual((whole[3], whole[4]), (["team_marks.json"], None))
+        self.assertGreater(number, 20)
+        for stop in range(1, number + 1):
+            with self.subTest(stop=stop, of=number):
+                self.leaves(stop)
+                self.starts_again()
+                self.assertEqual(self.outcome(), whole)
+
+    def test_a_card_that_an_older_stop_left_marked_is_ended(self):
+        self.put("track-card-blake-w9", title="Blake's W9", state="blocked", blocked="Tracking Blake's W9 (done)", team={"track": {"member": "blake", "card": "w9"}, "teamLeft": True})
+        self.put("track-card-blake-w8", title="Blake's W8", state="idle", team={"track": {"member": "blake", "card": "w8"}, "teamLeft": True})   # opened again by the person
+        self.link.leave()
+        self.assertEqual([self.card("track-card-blake-" + card)["state"] for card in ("w9", "w8")], ["done", "idle"])
+
     def test_one_that_0_59_1_was_stopped_in(self):
         self.full()
         (self.board_dir / "team.json").unlink()
@@ -329,6 +479,7 @@ class OddCardsTest(LinkCase):
     def test_no_card_holds_up_the_leave_or_the_join(self):
         """A write of a whole card is refused when it is parked until a day that is past, or blocked and does not say by what."""
         for card_id, no, fields in (("late", 1, {"state": "parked", "waitingOn": "a run", "due": "2026-01-01T08:00:00Z", "atDue": "check"}), ("old", 2, {"state": "blocked", "blocked": "Waiting on Cara's W7"})):
+            self.store.write([{"op": "set", "collection": "talk", "doc_id": "by-" + card_id, "data": {"stream": card_id, "who": "you", "kind": "click", "text": "Blocked by Cara's W7."}}])
             self.store.write([{"op": "set", "collection": "streams", "doc_id": card_id, "data": dict(fields, no=no, title="Odd", trackedBy=["Blake"], private=False)}], restore=True)
             self.store.write([{"op": "update", "collection": "streams", "doc_id": card_id, "data": {"private": False, "blocks": [{"t": "p", "v": "x"}]}}], by_page=True)
         stamps = [self.card(card_id).get("blocksAt") for card_id in ("late", "old")]
