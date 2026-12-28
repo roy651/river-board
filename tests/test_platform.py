@@ -1,6 +1,6 @@
 """Tests for board_platform.py and the Windows paths of board.py, on any system. Standard library only.
 
-There is no Windows machine behind these tests. Each Windows test sets os.name to "nt" for the call under test only,
+These tests need no Windows machine (tests/windows does). Each Windows test sets os.name to "nt" for the call under test only,
 and puts small stand-ins where the module reaches Windows: a fake msvcrt in sys.modules, and fakes for its
 kernel32() and last_error() functions.
 

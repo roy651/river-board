@@ -1,5 +1,5 @@
 """River Board with IBM Bob on a real Windows machine: the one line in Git Bash, the hooks as Bob starts them, a turn, the command
-river-board, an update and the uninstall. GitHub's Windows machine runs it (.github/workflows/windows.yml). It is in a folder of its own,
+river-board, an update and the uninstall. GitHub's Windows machine runs it (.github/workflows/river-board-tests.yml). It is in a folder of its own,
 since the ordinary run takes a file in which every test is skipped for a fault.
 
 The home folder has a space and letters outside the old code page in its name. Python is there as `python` only, as python.org installs

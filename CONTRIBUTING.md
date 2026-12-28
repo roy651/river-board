@@ -19,6 +19,7 @@
 
 ## Tests
 - GitHub runs all tests for each `work/` branch and each pull request, on Python 3.9 and 3.14.
+- On a Windows machine it runs `tests/windows` only: the one line with a stand-in for IBM Bob. Most other tests need a POSIX shell.
 - Main takes only a change whose run is green.
 - A change over several files is reviewed once by somebody, or an agent, that did not write it.
 
