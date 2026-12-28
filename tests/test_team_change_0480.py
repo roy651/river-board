@@ -376,7 +376,7 @@ class LinkTest(unittest.TestCase):
         for name, answer in (("a choice", {"choice": "Ship", "repliedAt": at}), ("words", {"reply": "On Monday", "repliedAt": at})):
             with self.subTest(name):
                 self.setUp()
-                self.sent_from_an_ask(options=["Ship", "Wait"])
+                self.sent_from_an_ask(kind="decision", options=["Ship", "Wait"])
                 self.store.write([{"op": "update", "collection": "items", "doc_id": "ask", "data": dict(answer, status="answered")}])
                 board_close.close(self.store, {"card": "w12", "sure": board_close.close(self.store, {"card": "w12"}).get("sure")})
                 self.assertEqual(self.store.get("items", "ask")["data"]["status"], "closed")
@@ -386,7 +386,7 @@ class LinkTest(unittest.TestCase):
                 self.assertEqual((ask["status"], {key: ask.get(key) for key in answer}, ask["answer"], ask["seenAt"], ask["sentNotes"]), ("answered", answer, None, None, []))
 
     def test_a_card_comes_back_although_its_ask_was_answered(self):
-        self.sent_from_an_ask(options=["Ship", "Wait"])
+        self.sent_from_an_ask(kind="decision", options=["Ship", "Wait"])
         self.store.write([{"op": "update", "collection": "items", "doc_id": "ask", "data": {"status": "closed", "choice": "Ship"}},
                           {"op": "update", "collection": "streams", "doc_id": "w12", "data": {"state": "done"}}])
         self.hub(send=board_team.NotReached(61, "Connection refused"))
