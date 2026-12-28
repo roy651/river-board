@@ -11909,7 +11909,7 @@ function leaveDiscs(key) {
     delete drafts[id];
     if (words.length) sendingTo["left:" + key + ":" + id] = { text: words.join("\n\n"), to: [], waits: true, left: title ? (discSeen[(DISC_DRAFT.exec(id) || [])[2]] || d).kind === "backlog" ? "the backlog card “" + title + "”" : (discSeen[(DISC_DRAFT.exec(id) || [])[2]] || d).kind === "knowledge" ? "the item “" + title + "”" : "the discussion “" + title + "”" : "a discussion" };
   }
-  Object.assign(discs, { can: false, cards: [], refused: [], read: false }); discKnownNames = null;
+  Object.assign(discs, { can: false, cards: [], refused: [], moved: {}, read: false }); discKnownNames = null;
   for (const held of [entryShown, entryRead, entryPick, entryOlder, discWhole, discFrom, discNamed, discMarked, discAsk, discSeen]) for (const id of Object.keys(held)) delete held[id];
 }
 

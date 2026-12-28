@@ -402,7 +402,7 @@ await click("knowNew"); await toRest("How to pack.", { asked: "Claude", fields: 
 const result = {}; await click("knowdraft-%s"); result.old = news(); await cancel(); await click("knowdraft-%s"); refuseKnow = new Error("This proposal was saved or deleted in another window"); await saves(); result.wrong = wrong();
 await click("knowBackTo"); answerKnow = (body) => body.draft ? { gone: true } : { draft: begun(body, { own: true, fields: Object.assign({}, body.rest, { tags: body.rest.tags.split(", ") }) }) }; await click("knowNext"); result.rest = rest(); result.news = news(); result.sent = sentKnow.slice(-1)[0]; finish(result);
 """ % (old["id"], draft["id"]))
-        self.assertEqual((result["old"], result["wrong"]), ("You began this earlier. Change what you like.", "This proposal was saved or deleted in another window. To keep it as a new entry, press Back and Next."))
+        self.assertEqual((result["old"], result["wrong"]), ("You began this earlier. Change what you like.", "This proposal was saved or deleted in another window. To save it as a new item, press Back and Next."))
         self.assertEqual((result["rest"], result["news"]), (["Rule", "Everywhere, for me", "Why: Alice asked.", "release"], "The proposal is gone: this is a new entry"))
         self.assertEqual(result["sent"]["rest"], {"kind": "rule", "scope": "me", "text": "Why: Alice asked.", "tags": "release"})
 

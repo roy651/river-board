@@ -172,15 +172,15 @@ class DigestTest(OldCase):
         docs = {"meta": [], "streams": [], "items": [], "talk": []}
         texts = [board_digest.render_md(board_digest.build(docs, NOW, NOW, to_confirm=count)) for count in (0, 1, 3)]
         self.assertEqual(["still true?" in text for text in texts], [False, True, True])
-        self.assertIn("1 old entry of what you keep asks: still true?", texts[1])
-        self.assertIn("3 old entries of what you keep ask: still true?", texts[2])
+        self.assertIn("1 old knowledge item asks: still true?", texts[1])
+        self.assertIn("3 old knowledge items ask: still true?", texts[2])
         built = board_digest.build(docs, NOW, NOW, to_confirm=2)
         self.assertEqual(len([block for block in board_digest.render_blocks(built) if "still true?" in str(block["v"])]), 1)
         self.assertNotIn("still true?", str(board_digest.render_blocks(board_digest.own_part(built))))      # the phone page has no drawer
 
     def test_the_command_and_the_run_count_the_same(self):
         self.aged(95, "Early")
-        self.assertIn("1 old entry of what you keep asks", self.cli("digest").stdout)
+        self.assertIn("1 old knowledge item asks", self.cli("digest").stdout)
         store = board_server.Store(self.project / ".claude" / "board" / "data", self.project / ".claude" / "board.json")
         self.assertEqual(board_server.old_entries(store, self.project), 1)
         with mock.patch("board_digest.run_due") as run, mock.patch("board_digest.make_digest_card"), mock.patch("time.sleep", side_effect=SystemExit), self.assertRaises(SystemExit):

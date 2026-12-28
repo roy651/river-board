@@ -130,7 +130,7 @@ class FormTest(KnowledgeCase):
         draft = self.draft(entry=entry["name"], base=entry["hash"], title="Ask first", description="Ask twice.", text="Proposed", kind="rule", scope="me")
         result = self.look(self.ONE, """
 await openAll(); byId("knowFold").open = true; await wait(40); await click("knowdraft-""" + draft["id"] + """"); const held = whole["ask-first"]; Object.assign(held.entry, { tags: ["new"], hash: "new" });
-refuseKnow = new Error("This entry changed meanwhile, on another board or in its file. Your words are still here: look at the entry again"); await click("knowSave"); const result = { form: [val("knowSentence"), val("knowText")], now: inside().includes("The entry as it is now") };
+refuseKnow = new Error("This item changed meanwhile, on another board or in its file. Your words are still here: look at the item again"); await click("knowSave"); const result = { form: [val("knowSentence"), val("knowText")], now: inside().includes("The item as it is now") };
 answerKnow = () => held; await click("knowSave"); finish(Object.assign(result, { sent: sentKnow.map(b => [b.base, b.fields.description, b.fields.text]) }));
 """)
         self.assertEqual((result["form"], result["now"]), (["Ask twice.", "Proposed"], True))
@@ -150,10 +150,10 @@ free(); await wait(60); result.after = byId("knowTitle").textContent; await clic
 byId("knowFold").open = true; await wait(40); await click("know-""" + entry["name"] + """"); await click("knowEdit"); type(byId("knowSentence"), "Mine"); refuseKnow = new Error("Not kept: the sentence looks like it holds a GitHub token. Take it out first"); await click("knowSave");
 const result = { secret: [wrong(), val("knowSentence")], name = 0 } = {}; finish(result);
 """.replace("const result = { secret: [wrong(), val(\"knowSentence\")], name = 0 } = {};", """const result = { secret: [wrong(), val("knowSentence")] }, held = whole[""" + json.dumps(entry["name"]) + """];
-Object.assign(held.entry, { description: "Theirs", text: "Their reason", hash: "new" }); refuseKnow = new Error("This entry changed meanwhile, on another board or in its file. Your words are still here: look at the entry again"); await click("knowSave");
-result.changed = [wrong().slice(0, 28), inside().startsWith("The entry as it is nowTheirs"), val("knowSentence"), val("knowText")]; answerKnow = () => held; await click("knowSave"); result.sent = sentKnow.map(b => [b.action, b.name, b.base, b.fields.description, b.fields.text]);"""))
+Object.assign(held.entry, { description: "Theirs", text: "Their reason", hash: "new" }); refuseKnow = new Error("This item changed meanwhile, on another board or in its file. Your words are still here: look at the item again"); await click("knowSave");
+result.changed = [wrong().slice(0, 27), inside().startsWith("The item as it is nowTheirs"), val("knowSentence"), val("knowText")]; answerKnow = () => held; await click("knowSave"); result.sent = sentKnow.map(b => [b.action, b.name, b.base, b.fields.description, b.fields.text]);"""))
         self.assertEqual(result["secret"], ["Not kept: the sentence looks like it holds a GitHub token. Take it out first.", "Mine"])
-        self.assertEqual(result["changed"], ["This entry changed meanwhile", True, "Mine", "Their reason"])  # what the person did not write in takes the words of now
+        self.assertEqual(result["changed"], ["This item changed meanwhile", True, "Mine", "Their reason"])  # what the person did not write in takes the words of now
         self.assertEqual(result["sent"], [["save", entry["name"], entry["hash"], "Mine", RULE["text"]]] * 2 + [["save", entry["name"], "new", "Mine", "Their reason"]])
 
 
@@ -227,7 +227,7 @@ byId("knowFold").open = true; await wait(40); const result = { lost: byId("know-
 """)
         self.assertIn("asks for your yes again", result["lost"])
         self.assertIn("its file cannot be read", result["bad"])
-        for part in ("The file with your yes to each entry was damaged. It is kept as .approved.damaged-", "of the folder /old/shop, which is not there any more"):
+        for part in ("The file with your yes to each item was damaged. It is kept as .approved.damaged-", "of the folder /old/shop, which is not there any more"):
             self.assertIn(part, result["all"])
         self.assertEqual((result["yes"], "The board lost your yes to these words" in result["says"]), (False, True))
 

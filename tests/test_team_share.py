@@ -582,7 +582,7 @@ class PageShareTest(test_board.BoardTest):
                    {"op": "set", "collection": "streams", "doc_id": "w2", "data": {"no": 2, "title": "Two", "state": "running"}})
         page = test_board.PAGE.read_text()
         el_line = next(line for line in page.splitlines() if line.startswith("const el = "))
-        names = ["teamJoined", "sharingShown", "ownPrivate", "sharedBlock", "lockIcon", "titleLock", "shareMarkText", "shareButtons", "shareMarks",
+        names = ["teamJoined", "sharingShown", "ownPrivate", "sharedBlock", "privateBy", "lockIcon", "titleLock", "shareMarkText", "shareButtons", "shareMarks",
                  "newStreamPrivacy", "drawPrivateChoice", "hasNumber", "cardLabel"]
         script = test_board.PageCodeTest.NODE_PRELUDE + test_board.PageCodeTest.FAKE_DOM + el_line + "\n" + """
 globalThis.fetch = (path, options) => realFetch(base + path, options);
