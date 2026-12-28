@@ -166,6 +166,7 @@ class Asks:
             at = board_waits.now_text()
             taken_back = {"status": "closed", "seenAt": item["data"].get("seenAt") or at} if item["data"].get("status") == "answered" else {}
             self.store.write([{"op": "update", "collection": "items", "doc_id": asked, "data": dict(taken_back, away=at)}])
+            self.seen(disc_id)
 
     # What the person has not seen.
 
