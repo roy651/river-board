@@ -90,7 +90,7 @@ for (let n = 0; n < 120 && at.isConnected && at.disabled; n++) { (pane || window
                 b.until('document.querySelector("#entryown-disc-%s")' % card)
                 kept = self.own(self.blake)[entry["name"]]
                 self.assertEqual((kept["teamFrom"], kept["scope"], kept["confirmed"]), ("Alice", "me", True))
-                b.press("Open my entry")
+                b.press("Open my item")
                 b.until("knowDialog.open")
                 self.assertIn("These are words of Alice, a teammate.", self.text(b, "#knowBody"))
                 b.click("#knowClose")
