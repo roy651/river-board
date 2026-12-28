@@ -144,6 +144,17 @@ class CopiesTest(SkillsCase):
         board_skills.settle(NAME)
         self.assertEqual((self.claude.read_text(), board_skills.orphans(board_knowledge.listing())), (theirs, ["~/.claude/skills/" + NAME]))
         self.assertEqual(self.save()["name"], NAME + "-2")           # and nothing new takes its name
+        self.claude.unlink()
+        self.claude.parent.rmdir()
+        self.assertEqual(self.save()["name"], NAME)                    # until somebody took it away
+
+    def test_a_recipe_that_becomes_a_finding_still_names_the_copy_that_stayed(self):
+        entry = self.save()
+        self.by_hand(self.claude)
+        entry = self.save(name=NAME, base=entry["hash"], kind="finding")
+        self.assertEqual([(copy["state"], copy["stray"]) for copy in board_keep.short(entry, self.shop)["copies"]], [("changed", True)])
+        board_skills.put_back({"name": NAME, "path": str(self.claude), "seen": board_knowledge.hash_of(self.claude.read_text())})
+        self.assertEqual((self.both(), "copies" in board_keep.short(entry, self.shop)), ([False, False], False))
 
     def test_put_mine_back_names_the_words_that_go(self):
         self.save()

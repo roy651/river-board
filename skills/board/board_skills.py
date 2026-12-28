@@ -76,7 +76,7 @@ def places(scope, workspace):
 
 def names_taken(scope, workspace):
     """The names in these folders, whoever's they are: a new recipe takes none of them."""
-    found = set(record())   # a copy that stayed there without its entry
+    found = {name for name, written in record().items() if any(map(os.path.lexists, written))}   # also a copy that stayed without its entry
     for folder, _ in folders(workspace if scope == "workspace" else None):
         try:
             found |= {path.name for path in folder.iterdir()}
@@ -322,7 +322,7 @@ def command(remove):
         return
     out, left = remove_all()
     print("Taken out: " + (", ".join(out) or "nothing") + "." + (" Left, since somebody changed them or they could not be removed: " + ", ".join(left) + "." if left else "")
-          + (" The recipes themselves stay on the board. \"Put mine back\" on a recipe writes its skills again." if out else ""))
+          + (" The recipes themselves stay on the board. \"Write it again\" on a recipe brings its skills back." if out else ""))
 
 
 def stay_line():

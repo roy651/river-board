@@ -46,10 +46,11 @@ def short(entry, project, held=None):
 
 def as_skill(entry, project, held=None):
     """What the page shows of a recipe's copies (board_skills.py): `copies`, and the folders in which something else has its name, for each scope, whether the tick is on or not."""
+    copies = board_skills.copies_of(entry, held)
     if entry["kind"] != "recipe":
-        return {}
+        return {"copies": copies} if copies else {}   # it was a recipe, and somebody had changed its skill
     taken = lambda scope, workspace: [one["folder"] for one in board_skills.copies_of(dict(entry, scope=scope, workspace=workspace, skill="yes", onIce="", broken=False), held) if one["state"] == "taken"]
-    return {"copies": board_skills.copies_of(entry, held), "taken": {"me": taken("me", ""), "workspace": taken("workspace", board_knowledge.workspace_of(project))}}
+    return {"copies": copies, "taken": {"me": taken("me", ""), "workspace": taken("workspace", board_knowledge.workspace_of(project))}}
 
 
 def listing(project):
