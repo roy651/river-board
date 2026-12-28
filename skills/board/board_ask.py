@@ -89,7 +89,7 @@ def goes_along(held, chat=True, up_to=None):
     for line in reversed(wanted):
         if len(line["text"]) > room and taken:
             break
-        taken.append({"what": "chat", "by": line["by"]["name"], "at": line["at"], "text": cut(line["text"], room)})
+        taken.append({"what": "chat", "by": line["by"]["name"], "at": line["at"], "text": cut(line["text"], room), "line": line["id"]})
         room -= len(taken[-1]["text"])
     told = {"summary": bool(text), "summaryCut": len(text) > SUMMARY_MOST, "lines": len(taken), "left": len(wanted) - len(taken), "lineCut": bool(taken) and taken[0]["text"] != wanted[-1]["text"],
             "upTo": held["lines"][-1]["n"] if held["lines"] else 0, "version": summary["version"]}
@@ -168,6 +168,21 @@ class Asks:
             self.store.write([{"op": "update", "collection": "items", "doc_id": asked, "data": dict(taken_back, away=at)}])
             self.seen(disc_id)
 
+    def taken_back(self, disc_id, lines):
+        """Lines of the discussion were withdrawn, {id: by whom}: they leave each question that the agent has not read yet, whose page line says so. What it has read, it has read."""
+        if not lines or self.store is None:
+            return
+        with self.store.lock:
+            ours, writes = {card["id"] for card in self.cards(disc_id)}, []
+            for item in self.store.docs["items"].values() if ours else ():
+                data = item["data"]
+                gone = [one for one in data.get("passed") or [] if one.get("line") in lines] if data.get("stream") in ours and data.get("status") == "answered" and not data.get("seenAt") else []
+                if gone:
+                    writes.append({"op": "update", "collection": "items", "doc_id": item["id"], "data": {
+                        "passed": [one for one in data["passed"] if one not in gone], "takenBack": (data.get("takenBack") or []) + [lines[one["line"]] for one in gone]}})
+            if writes:
+                self.store.write(writes)
+
     # What the person has not seen.
 
     def written(self, card, since=""):
@@ -177,6 +192,10 @@ class Asks:
         found = [(str(data.get("at") or card["data"].get("updatedAt") or ""), item_id) for item_id, data in asks.items() if data.get("status") == "open"]
         found += [(str(doc["data"].get("at") or ""), doc["id"]) for doc in docs["talk"].values()
                   if doc["data"].get("stream") == card_id and doc["data"].get("who") == "claude" and doc["data"].get("item") not in asks]
+        # An answer that stands in the closed question alone. The page's rule too (board.html discAsks).
+        told = {doc["data"].get("item") for doc in docs["talk"].values() if doc["data"].get("stream") == card_id and doc["data"].get("who") == "claude"}
+        found += [(str(doc["data"].get("seenAt") or doc["data"].get("repliedAt") or ""), "a-" + doc["id"]) for doc in docs["items"].values()
+                  if doc["data"].get("stream") == card_id and doc["data"].get("passed") and doc["data"].get("status") == "closed" and doc["data"].get("answer") and not doc["data"].get("away") and doc["id"] not in told]
         return sorted(one for one in found if one[0] > since)
 
     def read_until(self, card):

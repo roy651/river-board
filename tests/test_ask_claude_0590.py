@@ -118,6 +118,17 @@ class HandOverTest(AskCase):
         self.until(lambda: self.texts(self.alice, card)[1][1] is None)
         self.assertEqual([one["text"] for one in self.item(self.asks(card)["asked"])["passed"]][1:], ["One."])
 
+    def test_a_line_taken_back_leaves_a_question_that_was_not_read_and_stays_in_one_that_was(self):
+        card = self.talk(lines=("One.", "Two, " + WORD))
+        read, unread = self.asks(card, chat=True)["asked"], self.asks(card, text="And this?")["asked"]
+        self.alice.cli("update", "items", read, "--data", json.dumps({"seenAt": self.item(read)["repliedAt"]}))
+        self.ask_board(self.blake, "withdraw", card=card, line=2, press=press())
+        self.until(lambda: self.item(unread).get("takenBack"))
+        self.assertEqual(([one["text"] for one in self.item(unread)["passed"]][1:], self.item(unread)["takenBack"]), (["One."], ["Blake"]))
+        self.assertIn(WORD, json.dumps(self.item(read)["passed"]))
+        self.assertNotIn("takenBack", self.item(read))
+        self.assertNotIn(WORD, self.alice.cli("wait", "--session", "home").stdout)
+
     def test_the_same_press_asks_once(self):
         card, once = self.talk(), press()
         self.assertEqual(self.asks(card, press=once)["asked"], once)
@@ -290,6 +301,15 @@ class PhoneTest(AskCase):
         self.assertIn("An agent answered the person on a discussion of the team.", self.alice.cli("wait", "--session", "home").stdout)
         self.assertEqual(self.alice.cli("push-text", "--named").stdout, "Claude answered you on a discussion\n")
         self.assertEqual(self.alice.cli("push-text", "--named").stdout, "")
+
+    def test_an_answer_in_the_closed_question_alone_counts_too(self):
+        card = self.talk()
+        asked = self.asks(card)["asked"]
+        self.alice.cli("update", "items", asked, "--data", json.dumps({"answer": "The calm one.", "status": "closed", "seenAt": self.item(asked)["repliedAt"]}))
+        self.until(lambda: self.named())
+        self.assertEqual(self.alice.cli("push-text", "--named").stdout, "Claude answered you on a discussion\n")
+        self.ask_board(self.alice, "mark", card=card, answers=True)
+        self.assertEqual(self.named(), [])
 
     def test_no_line_once_the_page_showed_it(self):
         card = self.talk()

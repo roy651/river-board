@@ -50,6 +50,7 @@ NAMED = "named"                # the document in meta with the lines that name t
 PUSH_WITHIN = timedelta(hours=12)  # an older one is no news for the phone: this board was off, or new to the team
 NAMED_MOST = 20
 TITLE_MAX, OUTCOME_MAX = 500, 500      # as the hub has them
+SUMMARY_BYTES = 64 * 1024 - 200        # of a title and its summary, with room for how the hub writes them
 OWNER_SILENT = timedelta(days=7)
 CARD_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")  # what the hub takes as an id. It is the name of a file here
 AWAY = "the team's server does not answer"
@@ -266,6 +267,7 @@ class SharedCards:
             self.write(self.file_of(card_id), self.cards[card_id])
             for line in found["lines"]:
                 self.landed.pop(line["id"], None)
+        self.asks.taken_back(card_id, {line["id"]: line["withdrawn"]["by"]["name"] for line in found["lines"] if "withdrawn" in line})
         ids = lambda card: {entry["id"] for entry in card.get("links") or []}
         off = ids(held["card"]) - ids(found["card"]) if held else set()
         if off:
@@ -341,6 +343,7 @@ class SharedCards:
         to be copied."""
         self.lose(self.asks.end(None, "", "You left the team."))
         self.work.gone(None)
+        self.work.leaving = False
         with self.lock:
             self.cards, self.changed, self.landed, self.can, self.declines, self.fetched_at, self.all_due, self.gone = {}, {}, {}, False, False, None, True, {}
             (self.data() / STATE_FILE).unlink(missing_ok=True)
@@ -592,9 +595,15 @@ class SharedCards:
         """The owner takes a suggestion over, {suggestion, version: the summary they see}. With `text` they put the two together: the suggestion becomes a version, so that its
         writer sees what became of it, and theirs the next."""
         mixed = self.summary_of(body) if "text" in body else None
+        if mixed and len(json.dumps(mixed, ensure_ascii=False).encode("utf-8")) > SUMMARY_BYTES:  # before the first of the two writes
+            raise Refused(413, "the title and the summary are too long together, at most 64 KB")
+        who = next((one["by"]["name"] for one in self.held(body)["card"].get("suggestions") or [] if one["id"] == body.get("suggestion")), "")
         self.change("accept", body, suggestion=body.get("suggestion"), version=body.get("version"))
         if mixed:
-            self.change("summary", dict(body, press=body["press"] + "-t"), version=body["version"] + 1, **mixed)
+            try:
+                self.change("summary", dict(body, press=body["press"] + "-t"), version=body["version"] + 1, **mixed)
+            except Refused as error:
+                raise Refused(error.status, (who or "The") + ("'s" if who else "") + " suggestion alone is the summary now, and your own words are not saved yet: " + str(error))
         return {}
 
     def decline(self, body):

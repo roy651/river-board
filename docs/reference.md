@@ -2076,6 +2076,8 @@ Since 0.59.0. The box has two buttons. "Post to the team" goes to the people. **
 - **What goes along** stands over the box before you press: "Claude gets your question, the title, the summary and the 12 newest lines of the chat." The tick "With the chat" takes the chat out. It is at most
   8,000 characters of the discussion, the summary at most 4,000 of them, the newest lines first, and the line says what was cut or left out. It is copied at the press. A line that comes later, or that the page did not show yet, does not
   reach the agent. When the summary changed since the page showed it, nothing goes out, and you look again.
+  A line that somebody takes back leaves a question the agent has not read yet, and your question says so. What it has read, it has read.
+  Every session of this board can read what was handed over, with `board.py get items`, as with a note you passed on.
 - **Which session**: with several on the board a small list picks one, the last one used first. The agent keeps what it read in its conversation.
 - **The answer is a draft that only you see.** It stands in the chat at its time, tinted, "Only you see this", as your question does. "Post to the team" posts it in your name, as it is or after "Change it first", and it is
   checked for secrets as any line. "Ask again" puts the question in the box, "Put away" takes both out of the chat. A question the agent has not dealt with is taken back by that.

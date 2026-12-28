@@ -141,6 +141,111 @@ class AskPageTest(PageCase):
         a.until('document.querySelector("#asksession-disc-%s") && document.querySelector("#asksession-disc-%s").value === "docs"' % (card, card))
         self.assertEqual(a.run('return document.querySelector("#asksession-disc-%s").options[0].value' % card), "docs")  # the last one used first
 
+    LOSES = """window.calls = []; const real = window.board.shared; window.board.shared = async (act, body) => { calls.push([act, body.text || ""]); const answer = await real(act, body); if (act === "ask" && !window.works) throw Object.assign(new Error("no answer"), { noAnswer: true }); return answer; };"""
+
+    def test_a_question_whose_answer_was_lost_does_not_come_back_into_the_teams_box(self):
+        """The board took it, and its answer was lost. Enter in the box after that posts nothing."""
+        for reload in (False, True):
+            with self.subTest(reload=reload):
+                card = self.talk("Reload: " + str(reload))
+                a = self.page(self.alice, "alice")
+                self.open(card, a)
+                a.run(self.LOSES if not reload else "const real = window.board.shared; window.board.shared = (act, body) => act === 'ask' ? new Promise(() => {}) : real(act, body);")
+                a.click("#ask-disc-" + card)
+                a.type("Is Blake wrong here?")
+                a.press("Ask Claude")
+                if reload:
+                    a.go()  # it comes back to the open card
+                a.until('document.querySelector("[id^=notsent-]")')
+                self.assertEqual(a.run('return [document.querySelector("#ask-disc-%s").value, document.querySelector("[id^=notsent-] .who").textContent]' % card), ["", "You, not sent to Claude"])
+                a.click("#ask-disc-" + card)
+                a.key("Enter")
+                a.run("await new Promise(done => setTimeout(done, 300))")
+                # "Change" puts it into the box, and there it is still a question: Enter asks.
+                a.press("Change")
+                a.type(" Tell me.")
+                a.key("Enter")
+                a.run("window.works = true")
+                self.until(lambda: any(item.get("reply") == "Is Blake wrong here? Tell me." for item in self.docs(self.alice, "items").values()))
+                self.assertEqual(len(self.texts(self.blake, card)), 1)
+                self.assertNotIn("wrong here", self.on_hub(card))
+                self.close(a)
+
+    def test_ask_again_and_enter_asks_and_an_emptied_box_is_the_teams_again(self):
+        card = self.talk()
+        self.answers(self.asks(card)["asked"], "The calm one.")
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.press("Ask again")
+        self.assertEqual(a.run('return [...document.querySelectorAll("#notebar-disc-%s .noterow > button")].map(b => [b.textContent, b.className])' % card), [["Post to the team", ""], ["Ask Claude", "primary"]])
+        a.key("Enter")
+        self.until(lambda: sum(item.get("reply") == QUESTION for item in self.docs(self.alice, "items").values()) == 2)
+        self.assertEqual(len(self.texts(self.alice, card)), 1)
+        a.click('([...document.querySelectorAll(".said.mine button")].filter(b => b.textContent === "Ask again").pop())')
+        a.run('const t = document.querySelector("#ask-disc-%s"); t.value = ""; t.dispatchEvent(new Event("input"))' % card)
+        a.click("#ask-disc-" + card)
+        a.type("For all of you.")
+        a.key("Enter")
+        self.reaches(self.blake, card, 2)
+        self.assertEqual(self.texts(self.blake, card)[1], ("Alice", "For all of you."))
+
+    def test_the_session_stays_with_the_words(self):
+        self.write(self.alice, "streams", "docs", no=20, title="Docs", state="idle", owner="docs")
+        card, other = self.talk(), self.talk("Prices")
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.click("#ask-disc-" + card)
+        a.type("Half a quest")
+        self.asks(other, session="docs")  # in another window, meanwhile
+        a.until("askSessions()[0] === 'docs'")
+        a.type("ion")
+        self.assertEqual(a.run('render(); return document.querySelector("#asksession-disc-%s").value' % card), "home")
+
+    def test_a_changed_answer_stays_until_it_is_posted_or_dropped(self):
+        card = self.talk()
+        asked = self.asks(card)["asked"]
+        self.answers(asked, "The calm one.")
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.press("Change it first")
+        a.type(" I think.")
+        a.press("Put away")
+        self.assertIn("You changed this answer and have not posted it: \u201cThe calm one. I think.\u201d", a.run('return document.querySelector(".said.mine").textContent'))
+        a.press("Keep them")
+        self.assertEqual(a.run('return document.querySelector("[id^=saytext-]").value'), "The calm one. I think.")
+        self.says(self.alice, card, "The calm one.", asked=asked)  # posted in another window
+        a.until("state.asked.items.some(item => item.away)")
+        self.assertEqual(a.run('render(); return document.querySelector("[id^=saytext-]").value'), "The calm one. I think.")
+        a.press("Put away")
+        a.press("Put them away too")
+        a.until("!document.querySelector('.said.mine') && !Object.keys(drafts).some(key => key.startsWith('say:'))")
+
+    def test_the_focus_goes_to_the_box_after_a_press_on_an_answer(self):
+        card = self.talk()
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        for button in ("Put away", "Post to the team"):
+            self.answers(self.asks(card)["asked"], "The calm one.")
+            a.until("[...document.querySelectorAll('.said.mine button')].some(b => b.textContent === 'Put away')")
+            a.click('([...document.querySelectorAll(".said.mine button")].find(b => b.textContent === "%s"))' % button)
+            a.until("!document.querySelector('.said.mine') && document.activeElement.id === 'ask-disc-%s'" % card)
+
+    def test_a_write_of_an_agent_while_the_button_is_down_does_not_take_the_press(self):
+        card = self.talk()
+        self.answers(self.asks(card)["asked"], "The calm one.")
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.until("document.querySelector('.said.mine')")
+        a.click('([...document.querySelectorAll(".said.mine button")].find(b => b.textContent === "Post to the team"))',
+                during=lambda: (self.write(self.alice, "streams", "w12", op="update", news="Something"), a.until("state.streams.find(s => s.id === 'w12').news === 'Something'"), a.run("await new Promise(done => setTimeout(done, 300))")))
+        self.reaches(self.blake, card, 2)
+        # Nothing is held for longer than the press: what waited is drawn at once when the button is up.
+        a.run("window.drawn = []; const real = checkPanel; checkPanel = () => { drawn.push(performance.now()); real(); }; for (const name of ['pointerdown', 'pointerup']) addEventListener(name, () => { window[name + 'At'] = performance.now(); }, true);")
+        a.click("#tab-updates-disc-" + card, during=lambda: (self.write(self.alice, "streams", "w12", op="update", news="More"), a.until("state.streams.find(s => s.id === 'w12').news === 'More'"), a.run("await new Promise(done => setTimeout(done, 300))")))
+        a.until("drawn.some(at => at > pointerupAt)")
+        self.assertEqual(a.run("return drawn.filter(at => at > pointerdownAt && at < pointerupAt).length"), 0)
+        self.assertLess(a.run("return Math.min(...drawn.filter(at => at > pointerupAt)) - pointerupAt"), 250)
+
     def test_a_question_that_did_not_go_out_never_turns_into_a_post(self):
         card = self.talk()
         a = self.page(self.alice, "alice")
@@ -227,6 +332,7 @@ class SuggestPageTest(PageCase):
                 a.press("Edit the summary")
                 a.type(" Until Friday.")
                 a.press("Save the summary")
+                a.until('!document.querySelector("[id^=sumtext-]") && document.querySelector("[id^=together-]")')
                 a.press("Put them together")
                 self.assertIn("Until Friday.", a.run('return document.querySelector("[id^=sumpresent-]").textContent'))
                 a.type(" Until Friday.")
@@ -313,6 +419,21 @@ return [r.top >= (pane ? pane.getBoundingClientRect().top : headerBottom()) - 1,
                     a.press("Cancel")  # the last button can be reached
                     a.until("!panel")
                     self.close(a)
+
+    def test_the_chosen_card_does_not_change_under_the_hand(self):
+        self.write(self.alice, "streams", "w40", no=40, title="Shop colours", state="idle")
+        card = self.talk()
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.press("Actions")
+        a.press("Link a card of mine...")
+        self.write(self.alice, "streams", "w41", no=41, title="Dismissal of the cook", state="idle")
+        a.until("state.streams.some(s => s.id === 'w41')")
+        self.assertEqual(a.run('render(); return document.querySelector("#linkcard-disc-%s").value' % card), "w40")
+        # Gone, it is replaced by none.
+        self.alice.call("POST", "/api/write", {"writes": [{"op": "delete", "collection": "streams", "doc_id": "w40"}], "page": True})
+        a.until("!state.streams.some(s => s.id === 'w40')")
+        self.assertEqual(a.run('render(); return [document.querySelector("#linkcard-disc-%s").value, document.querySelector("#linkgo-disc-%s").disabled]' % (card, card)), ["", True])
 
     def test_a_card_that_could_not_be_linked_is_made_and_it_says_so(self):
         card = self.talk()
