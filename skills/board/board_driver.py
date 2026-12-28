@@ -535,6 +535,8 @@ class Session:
         self.check_place(sid, folder)
         if board_unable.signed_out(self.adapter):
             raise Hold("signin")
+        if self.store.usage and self.adapter.NAME in self.store.usage.signed_out:
+            self.store.usage.ask_soon(self.adapter)  # signed in meanwhile, in a terminal of their own
         environment = {name: value for name, value in os.environ.items() if name not in (self.adapter.SESSION_VARIABLE, board_hooks.NO_TURNS_VARIABLE)
                        and not name.startswith(self.adapter.DRIVE_HIDES)}
         environment.update({agent.VARIABLE: self.adapter.NAME, "RIVER_BOARD_SESSION": self.name, board_hooks.DRIVEN_VARIABLE: str(self.driver.project)})

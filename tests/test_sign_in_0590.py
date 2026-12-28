@@ -145,6 +145,12 @@ class GuardOfAntigravityTest(AntigravityTest):
             usage.start_and_ask(agent_antigravity)
             self.assertTrue(limits.called)
 
+    def test_a_turn_that_starts_takes_signed_out_from_the_usage_panel(self):
+        self.store.usage = usage = board_usage.Usage(self.store, self.project / ".claude" / "board", self.project)
+        usage.signed_out.add("antigravity")
+        self.closed(self.write("Hello"))
+        self.assertEqual((usage.signed_out, usage.wanted.is_set()), (set(), True))
+
     def test_without_an_answer_the_usage_is_asked_as_before(self):
         usage = board_usage.Usage(self.store, self.project / ".claude" / "board", self.project)
         (self.fake / "no_answer").touch()
@@ -300,6 +306,11 @@ class WaitTest(unittest.TestCase):
         self.says = True
         time.sleep(0.2)
         self.assertEqual((self.done, self.sign_ins.waits()), ([], False))
+
+    def test_the_end_of_an_earlier_wait_does_not_end_a_later_one(self):
+        self.sign_ins.press("antigravity")
+        self.sign_ins.wait(agent_antigravity, ["waiting", time.monotonic() - 2 * board_login.WAIT_SECONDS])
+        self.assertEqual(self.sign_ins.view(), {"antigravity": "waiting"})
 
     def test_an_answer_that_does_not_come_is_no_yes(self):
         self.sign_ins.press("antigravity")
