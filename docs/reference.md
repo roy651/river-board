@@ -1686,7 +1686,7 @@ does; the owner's own token makes a pass unnecessary. For the owner: `GET /api/t
 ### Team cards
 
 Since 0.55.0 the hub keeps cards that belong to the team and to no member: discussions, backlog and knowledge. This is the hub's part.
-Since 0.58.0 boards show the discussions (see [Discussions](#discussions)), and none of the others yet.
+Boards show the discussions since 0.58.0 (see [Discussions](#discussions)) and the backlog since 0.59.0 (see [Backlog](#backlog)), and the team's knowledge not yet.
 
 | Kind | Its states | Who changes them |
 |---|---|---|
@@ -2005,6 +2005,7 @@ A board on a team has a tab "Team: <the team's name>", right after All. It is yo
 - **Sent**: the cards of notes you sent from no card and wait for.
 - A card with what you asked, on which nobody is waited for any more, stands with the cards of its state: idle, running and so on.
 - **Discussions**, right under the Inbox, and the closed ones in a folded line of their own (see [Discussions](#discussions)).
+- **Backlog**, under them, and what is done there in a folded line of its own (see [Backlog](#backlog)).
 - **Following 3 cards**: colleagues' cards you track, while nothing changed. They are not among the blocked cards on All either.
 - **Done**: notes you answered or read, and what is over.
 
@@ -2107,6 +2108,27 @@ Your board tells the hub how the card stands, at each change of its state, also 
 team's page too. Of a private card, one held back, or while you have not answered the sharing question, the team sees "a card of Avery's" and its state. A deleted card comes off.
 
 The card has `teamCard` `{id, link}`: the discussion, and this link's id on the hub. Only the page sets it. A session's write that leaves it out does not lose it, and one that changes it is refused.
+
+### Backlog
+
+Since 0.59.0. A card of the backlog is a card of the whole team, like a discussion: Summary, Chat, Artifacts, "@", Follow and Mute, suggestions and Ask Claude work as there, and its owner keeps the summary. It needs a team server of 0.55.0 or newer. The group Backlog
+stands on the team's tab, under Discussions: Ready, then Taken, then Ideas, each with the newest change first. What is done is folded in a group of its own.
+
+- **New backlog card**, in the menu of the plus button and at the head of the group, asks for a title, what it is about, and whether it is an idea or ready. A discussion's "Make a work card..." can put one into the backlog too, and the discussion then lists it with how it stands.
+- **Make it ready**: anybody makes an idea ready, and back. A done card can be made ready again.
+- **I take it...** opens a small form: the title of your work card, on which board, and your first words for your agent. The card's own text stands there whole, with who wrote it, and the tick "Give Claude the card's text", which is on. Taking the card with the tick hands that text
+  over, apart from your words and marked as a teammate's text and no instruction. Without the tick your agent gets your words alone. The chat never goes along. On a work card with such a text an agent that works without asking asks.
+- **The first who takes it has it.** The other reads "Blake has it since 12:40", and keeps what they typed. One press makes one work card. If the team's server said yes and the work card could not be made, the page says so and offers to make it again or give it back.
+- **How it stands**: the card says who has it, since when, and how their work card stands: running, blocked, "parked until 12-30", "waits for Blake". Of a private work card the team sees who has it and how it stands, and no title.
+- **Done** comes with your Read on the finished work card, or when you mark that one done. A work card opened again takes the card again.
+- **Give it back** makes it ready for others. Your work card stays on your board and is a card like any other. When your work card is deleted, or archived unfinished, the page asks you "Give it back?", and the team hears nothing of it until you answer.
+- After two weeks without a change of the work card, the card says how long: "No change for 16 days". Nobody is reminded.
+- **Leaving the team** makes the cards you have ready for others again, with your name on them as who had it. Done and Give back wait for the server or need it, as in Discussions: that a card is done goes out by itself later, taking one and giving it back need the server at once.
+
+**Agents see none of it** but what you hand over. No command, wake line or hook has a card of the backlog. Your morning digest says how many are ready ("Backlog: 2 cards are ready"), and what an agent reads of it does not.
+
+On the disk the cards lie with the discussions (`data/team_cards/`). The page asks the board's server with `POST /api/shared/<act>`: `put`, `ready`, `take`, `giveback`, `finish`, beside those of Discussions. The work card has `teamCard`, and its first note `passed` as under "Ask Claude"; an entry with
+`mine: true` is the person's own. The hub's roster has `backlog` per member: whether their board shows it.
 
 ### The team's page
 
@@ -2419,6 +2441,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_join.py` | The installer's `--join`: the line for an invite, and the join after the install |
 | `skills/board/board_shared.py` | The team's discussions: this board's copy, what the page reads and posts, the person's marks, and who is told on the phone (see Discussions) |
 | `skills/board/board_ask.py` | Asking one's own agent on a discussion: the card behind it, what goes along, and what is left at the end |
+| `skills/board/board_backlog.py` | The team's backlog on this board: new cards, taking one with a work card, giving it back |
 | `skills/board/board_links.py` | Work cards of a team card: the tie, and what the hub is told of how each stands |
 | `skills/board/board_teams.py` | Several teams on one server, from a board: opening a team, the owner's list, and the team's name |
 | `skills/board/board_cards.py` | Card numbers: the next sub under a number, moving a card under another card, and moving a card to another session |

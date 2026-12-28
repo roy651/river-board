@@ -16,7 +16,7 @@ PLACE = """const e = typeof SEL === "string" ? document.querySelector(SEL) : SEL
 if (e.closest(".face")) await Promise.allSettled(e.closest(".face").getAnimations().map(turn => turn.finished));  // a tab that turns
 if (!e.isConnected) return "drawn anew";
 let r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) { e.scrollIntoView({ block: "center" }); await new Promise(done => setTimeout(done, 60)); r = e.getBoundingClientRect(); }
-const at = () => { r = e.getBoundingClientRect(); return [r.left + Math.min(r.width / 2, 200), r.top + r.height / 2]; }, free = (on) => on && (e.contains(on) || on.contains(e));
+const at = () => { r = e.getBoundingClientRect(); return [r.left + Math.min(r.width / 2, 200), r.top + r.height / 2]; }, free = (on) => on && on !== document.body && on !== document.documentElement && (e.contains(on) || on.contains(e));
 let [x, y] = at(), on = document.elementFromPoint(x, y);
 if (!free(on)) { e.scrollIntoView({ block: "center" }); await new Promise(done => setTimeout(done, 60)); [x, y] = at(); on = document.elementFromPoint(x, y); }  // as a person scrolls to it
 return free(on) ? [x, y] : "under " + (on && (on.id || on.className || on.tagName)) + " at " + [x, y, innerHeight];"""

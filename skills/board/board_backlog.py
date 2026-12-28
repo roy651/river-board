@@ -153,7 +153,11 @@ class Backlog:
 
     def finish(self, body):
         """{card, press}: the person says that it is done, when their work card is gone or archived unfinished, or when its taker left the team."""
-        self.held(body)
+        card = self.held(body)["card"]
+        with self.store.lock:
+            live = [doc for doc in self.work_of(card["id"]) if not board_links.left_unfinished(doc["data"]) and doc["data"].get("state") != DONE]
+        if live:  # its state goes to the hub, and would open the card again
+            raise Refused(409, "your work card for it is not done: finish that one, and this follows")
         return self.shared.change("done", body)
 
     def ready(self):

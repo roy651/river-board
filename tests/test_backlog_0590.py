@@ -5,11 +5,20 @@ Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_backlog_0590.py
 """
 
+import io
 import json
+import shutil
+import subprocess
+import tarfile
+import tempfile
 import threading
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest import mock
+
+import test_hub
+import test_team
 
 from test_discussions_link_0580 import WORD, DiscussionCase, press
 from test_notes_clear_0550 import SECRET
@@ -19,6 +28,7 @@ import board_backlog
 import board_digest
 import board_shared
 
+BEFORE = "dcaf0fa"  # river-board 0.58.0: its hub keeps a backlog, its board shows none
 TITLE, ABOUT = "Photos for the web shop", "Twelve pictures, square, on white. " + WORD
 
 
@@ -249,6 +259,7 @@ class FollowTest(BacklogCase):
     def test_a_deleted_or_unfinished_archived_work_card_tells_the_team_nothing(self):
         self.sets(self.alice, self.work, state="running")
         self.stands(self.blake, self.card, "taken", "running")
+        self.act(self.alice, "finish", self.card, 409)  # the work card runs: that one says it
         self.sets(self.alice, self.work, archived=True)
         self.says(self.alice, self.card, "One.")
         self.reaches(self.blake, self.card, 1)
@@ -281,6 +292,18 @@ class FollowTest(BacklogCase):
         self.says(self.alice, self.card, "Yours now.")
         self.reaches(self.blake, self.card, 1)
         self.assertEqual(self.rows(self.blake)[self.card]["state"], "taken")
+
+    def test_a_done_card_that_somebody_makes_ready_again_is_not_hers_any_more(self):
+        self.sets(self.alice, self.work, state="done")
+        self.stands(self.blake, self.card, "done")
+        self.act(self.blake, "ready", self.card, state="ready")
+        self.until(lambda: self.alice.card(self.work).get("teamCard") is None)
+        self.assertEqual([line["text"] for line in self.docs(self.alice, "talk").values() if line["who"] == "board"], ["Its card in the backlog of the team is not yours any more."])
+        self.take(self.blake, self.card)
+        self.alice.call("POST", "/api/reopen", {"card": self.work, "text": ""})  # hers goes on, and takes nothing back
+        self.says(self.alice, self.card, "It is yours.")
+        self.reaches(self.blake, self.card, 1)
+        self.assertEqual((self.rows(self.blake)[self.card]["taker"]["name"], self.paths(self.alice)), ("Blake", []))
 
     def test_while_the_hub_is_away_done_waits_and_a_card_opened_again_takes_that_back(self):
         self.hub.stop()
@@ -355,6 +378,55 @@ class RosterTest(BacklogCase):
         found = {}
         self.until(lambda: found.update({one["name"]: one.get("backlog") for one in self.ask_board(self.alice, "people")["members"]}) or found.get("Blake"))
         self.assertEqual(found, {"Alice": True, "Blake": True})
+
+
+def before_the_backlog(test):
+    """The skill's folder as 0.58.0 had it, from this repository's history."""
+    old = subprocess.run(["git", "-C", str(test_hub.HUB.parents[2]), "archive", BEFORE, "skills/board", ".claude-plugin"], capture_output=True)
+    test.assertEqual(old.returncode, 0, old.stderr)
+    folder = Path(tempfile.mkdtemp(prefix="river-board-0580-"))
+    test.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+    with tarfile.open(fileobj=io.BytesIO(old.stdout)) as packed:
+        packed.extractall(folder)
+    return folder / "skills" / "board"
+
+
+class OlderHubTest(BacklogCase):
+    def setUp(self):
+        older = mock.patch.object(test_hub, "HUB", before_the_backlog(self) / "river_hub.py")
+        older.start()
+        self.addCleanup(older.stop)
+        super().setUp()
+
+    def test_a_hub_of_0580_does_all_of_it(self):
+        card = self.put(state="idea")
+        self.act(self.blake, "ready", card, state="ready")
+        self.stands(self.alice, card, "ready")
+        work = self.take(self.alice, card)["work"]
+        self.stands(self.blake, card, "taken", "idle")
+        self.assertEqual(self.take(self.blake, card, 409)["taker"]["name"], "Alice")
+        self.sets(self.alice, work, state="done")
+        self.stands(self.blake, card, "done", "done")
+        self.assertIsNone(next(one for one in self.ask_board(self.alice, "people")["members"] if one["name"] == "Blake").get("backlog"))  # it does not say: the page says nothing
+
+
+class OlderBoardTest(BacklogCase):
+    def test_a_board_of_0580_goes_on_with_its_discussions_and_the_page_says_that_it_hears_nothing(self):
+        old = before_the_backlog(self)
+        with mock.patch.object(test_team, "SERVER", old / "board_server.py"), mock.patch.object(test_team, "CLI", old / "board.py"):
+            dan = self.joined("Dan")
+        talk, card = self.opened(self.blake), self.put()
+        self.says(self.alice, card, "@Dan?", names=["dan"])
+        self.reaches(self.blake, card, 1)
+        self.take(self.alice, card)
+        self.says(self.blake, talk, "Another line.")
+        self.reaches(dan, talk, 2)
+        self.assertEqual(set(self.rows(dan)), {talk})
+        self.assertEqual(self.ask_board(dan, "list")["gone"], {})
+        self.assertEqual(dan.team_state(), "connected")
+        self.assertFalse(dan.call("GET", "/api/team")[1]["link"].get("skipped"))
+        roster = {one["name"]: (one["shared"], one["backlog"]) for one in self.ask_board(self.alice, "people")["members"]}
+        self.assertEqual((roster["Dan"], roster["Blake"]), ((True, False), (True, True)))
 
 
 if __name__ == "__main__":
