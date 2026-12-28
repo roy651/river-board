@@ -3874,6 +3874,7 @@ document.createTextNode = (text) => String(text);
 applyZone("UTC");
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
 const state = { streams: [], db: null, items: [], talk: [] };
+const attachButton = () => el("button", null, "Attach files");
 let fullOn = false;
 const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
@@ -4278,6 +4279,7 @@ FakeNode.prototype.addEventListener = function (name, fn) { (this.handlers = thi
 document.createTextNode = (text) => String(text);
 applyZone("UTC");
 globalThis.window = globalThis;
+const attachButton = () => el("button", null, "Attach files");
 // Each upload waits until the test releases it.
 const release = [];
 window.board = { attach: (f) => new Promise(done => release.push(() => done({ id: "abcdefghij0123456789.png", name: f.name, type: f.type, size: f.size }))),
