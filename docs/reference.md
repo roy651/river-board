@@ -232,6 +232,25 @@ command line over the server. After `/board`, Claude runs `board.py wait` in the
 the session, when a reply waits or a parked card comes due on one of that session's cards. Each session waits
 under its own name: the server refuses a second waiter under a name that already listens.
 
+### Who gets the page
+
+Everybody who is signed in to this computer can reach 127.0.0.1. So the board's address alone shows nothing of the board, only how to open
+it. Your browser has a key, and with it the page opens by itself:
+
+- `board.py start` opens the board with a key that works once and for two minutes. The browser gets it from a file that only you can read,
+  never from the command line. The key stands in no address and in no history.
+- The browser then keeps the page's key, for this address and port. A reload, a bookmark, a second tab and the installed app open by
+  themselves, also after the server started again or was updated.
+- A page that is open while the board goes from an older version to 0.60.0 gets its key by itself. A browser in which no page was open says
+  once what to do.
+- For another browser: `board.py start --link` prints an address that works once and for two minutes. A private window, and a browser whose
+  site data you clear, need it each time.
+- `board.py start --new-key` ends the keys of all browsers, and the board's token. Do this once after the update to 0.60.0 when others are
+  signed in on this computer: whoever opened the page before then may still have the old token.
+
+It keeps out who finds the address. It does not keep out a program that runs as you, or an administrator of the computer. And while the
+board's server is down, another user can take its port: a page that is open, or that you open then, shows them its key.
+
 ### Connecting a session
 
 In Claude Code the plugin has a hook that runs in the background, from the start of a session and again after each turn. In a folder
@@ -361,7 +380,7 @@ server that went away again. Leave them unset in normal use.
 Attached files go to `POST /api/attach` (the file's bytes as the body) and are kept as
 `.claude/board/attachments/<id>`; `GET /api/attachments/<id>` serves them back. Both need the board's token, like
 every other route. Only PNG, JPEG, GIF and WebP are served inline; every other file is served as a download, so
-nothing uploaded can run as a page on the board's address. A file's address holds the board's token, so it
+nothing uploaded can run as a page on the board's address. A file's address holds the page's key, so it
 shows in the browser's history and in a downloaded file's "where from" details. Snapshots do not include the files.
 
 Open asks with `POST /api/files/open`, from the board's own page only, and gets an address `/file/<ticket>`. The ticket stands for that one
@@ -1202,7 +1221,8 @@ in the browser, then:
 - Chrome, without the button: the install icon at the right of the address bar, or the menu, "Cast, save and share",
   "Install page as app".
 - Edge, without the button: the menu, "Apps", "Install this site as an app".
-- Safari on macOS: File, "Add to Dock".
+- Safari on macOS: File, "Add to Dock". Such an app shares nothing with Safari, so the address it starts at has the page's key. An app that was
+  made before 0.60.0 has none: remove it, open the board in Safari and add it again.
 
 The app is named after the board's title. Its Dock or taskbar icon shows the number of items that need you, the same
 number as the chip in the title row, while the app is open. Safari shows that number only once notifications are
@@ -2699,6 +2719,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `docs/agents/bob.md` | What river-board relies on about IBM Bob, with sources |
 | `antigravity/`, `docs/agents/antigravity.md` | The same two for Antigravity |
 | `CHANGELOG.md` | What changed in each version, shown under What's new |
+| `skills/board/board_door.py`, `door.html` | Who gets the board's page: the keys, and what the address shows without one |
 | `skills/board/sw.js`, `offline.html`, `icon*` | For the installed app: the service worker, the page shown when the server is not running, the icons |
 | `tests/test_board.py` | Tests for the server and `board.py`: `python3 -m unittest discover -s tests` |
 | `tests/test_mirror.py` | Tests for the phone page and `board.py mirror` |

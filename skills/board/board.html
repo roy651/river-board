@@ -11226,7 +11226,10 @@ function openTeamPage() { keepPlace(); showTeamPage(true); if (teamJoined()) foc
 function leaveTeamPage() { showTeamPage(false); scrollBackTo(chosenTab()); }
 document.getElementById("teamBack").addEventListener("click", leaveTeamPage);
 // A #team/<tab> or #W20.10-D23 address typed or pasted while the page is open opens that tab or that ask.
-window.addEventListener("hashchange", () => { const tab = hashTab(); if (tab && window.board && window.board.team) openTeamAddress(tab); else jumpToHash(); });
+window.addEventListener("hashchange", () => {
+  if (location.hash.startsWith("#key=")) { reloadPage(); return; }  // an address of `board.py start --link`, pasted here: door.html takes the key out of it
+  const tab = hashTab(); if (tab && window.board && window.board.team) openTeamAddress(tab); else jumpToHash();
+});
 // A board that shares reads the link every 15 seconds too, so its cards' sharing marks stay current.
 setInterval(() => { if (teamOn || !team || teamUnreadSince || sharingShown()) loadTeam(); }, 15000);
 setInterval(() => { if (!teamOn && !teamUnreadSince && !sharingShown()) loadTeam(); }, 60000);

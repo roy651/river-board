@@ -291,7 +291,8 @@ class Box:
         node = shutil.which("node")
         if not node:
             return None
-        result = subprocess.run([node, str(PAGE_CHECK), str(self.server(folder)["port"]), session, str(wait_seconds)],
+        address = subprocess.run([sys.executable, str(BOARD_PY), "--project", str(folder), "start", "--link"], capture_output=True, text=True, timeout=60).stdout.strip()
+        result = subprocess.run([node, str(PAGE_CHECK), address, session, str(wait_seconds)],
                                 capture_output=True, text=True, timeout=wait_seconds + 90, env=os.environ.copy())
         if result.returncode == 3:
             return None   # Playwright not found

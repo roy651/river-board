@@ -343,7 +343,7 @@ class UpdateCheckTest(BoardTest):
             {"title": "0.98.1 to 0.98.3", "version": "0.98.3", "date": "2026-12-29", "lines": ["A fix in three steps, told on two lines.", "Another line."]}])
         self.assertEqual(self.call("GET", "/api/changelog", token="")[0], 403)
         # The page knows the version of the server that served it.
-        page = self.call("GET", "/", token="")[1].decode()
+        page = self.board_page()
         self.assertIn("version: " + json.dumps(PLUGIN_VERSION) + ",", page)
 
     def test_without_a_published_version_the_changelog_is_the_servers_own(self):

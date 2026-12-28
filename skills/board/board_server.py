@@ -23,7 +23,6 @@ import atexit
 import contextlib
 import functools
 import hashlib
-import hmac
 import json
 import os
 import queue
@@ -44,6 +43,7 @@ import board_areas
 import board_close
 import board_connect
 import board_doctor
+import board_door
 import board_driver
 import board_explain
 import board_files
@@ -115,8 +115,8 @@ MAX_ATTACHMENT = 25 * 1024 * 1024
 ATTACHMENT_NAME = re.compile(r"[a-z0-9]{20}(\.[a-z0-9]{1,8})?")
 PLAIN_EXTENSION = re.compile(r"\.([a-z0-9]{1,8})$")
 # The files that let the browser install the page as an app, served without the token, since the browser fetches them
-# itself and cannot send it. Each is a file of this skill's folder and holds nothing of the board. The manifest is
-# served without the token too: it is built per request and carries the board's title, nothing else of the board.
+# itself and cannot send it. Each is a file of this skill's folder and holds nothing of the board. The manifest carries the
+# board's title, so the page names it with a mark in its address (board_door.manifest_mark).
 APP_FILES = {"/sw.js": "text/javascript", "/offline.html": "text/html; charset=utf-8", "/icon.svg": "image/svg+xml",
              "/icon-180.png": "image/png", "/icon-192.png": "image/png", "/icon-512.png": "image/png"}
 MANIFEST_PATH = "/manifest.webmanifest"
@@ -1521,17 +1521,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def check_caller(self):
         """Only this server's own page and board.py get in. Another web page on this machine cannot send this
-        server's Host and Origin, and cannot read the token, which only the page itself and server.json hold."""
+        server's Host and Origin, and knows neither the token, which only server.json holds, nor the page's key (board_door.py)."""
         own = "127.0.0.1:" + str(self.server.server_port)
         if self.headers.get("Host") != own:
             raise Refused(403, "wrong Host")
+        if (self.command, urlparse(self.path).path) == ("POST", "/open"):
+            return  # it comes from a file, so its Origin says nothing: the key does (open_with_key)
         origin = self.headers.get("Origin")
         if origin is not None and origin != "http://" + own:
             raise Refused(403, "wrong Origin")
         url = urlparse(self.path)
-        if url.path in ("/", board_watch.PAGE_PATH):
-            return
-        if url.path == MANIFEST_PATH or url.path in APP_FILES:
+        if url.path in ("/", board_watch.PAGE_PATH) or (self.command, url.path) == ("POST", "/api/page"):
+            return  # these give nothing of the board without a key
+        if url.path in APP_FILES or url.path == MANIFEST_PATH and board_door.same(parse_qs(url.query).get("for", [""])[0], board_door.manifest_mark(self.server.token)):
             # These go out without the token, so another site could load one as an image to learn that a board
             # runs on this port. A browser says where a request comes from; only the board's own page gets them.
             if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
@@ -1542,24 +1544,21 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
                 raise Refused(403, "wrong site")
             return
-        given = self.headers.get("X-Board-Token") or parse_qs(url.query).get("token", [""])[0]
-        if not hmac.compare_digest(given.encode("utf-8"), self.server.token.encode("utf-8")):
+        if not self.server.door.opens(self.given_token(), url.path):
             raise Refused(403, "wrong token")
 
     def route_get(self, url):
         store = self.server.store
         parts = url.path.strip("/").split("/")
-        if url.path == "/":
-            self.send_page()
-        elif url.path == board_watch.PAGE_PATH:
-            self.send_html(board_watch.page(self.server.token))
+        if url.path in ("/", board_watch.PAGE_PATH):
+            self.send_html(PAGE.with_name("door.html").read_text(encoding="utf-8"))
         elif url.path == board_watch.NEWS_PATH:
             query = parse_qs(url.query)
             self.send_json(200, board_watch.news(store.driver, *(query.get(key, [""])[0] for key in ("session", "started", "after"))))
         elif url.path.startswith(board_files.PREFIX):
             self.send_file_page(url)
         elif url.path == MANIFEST_PATH:
-            self.send_manifest()
+            self.send_manifest(parse_qs(url.query).get("token", [""])[0])
         elif url.path in APP_FILES:
             self.send_app_file(url.path)
         elif url.path == "/events":
@@ -1578,7 +1577,8 @@ class Handler(BaseHTTPRequestHandler):
             # `busy`: the sessions with a running card or a reply not closed, for doctor's "not listening" rule; `driven`:
             # those whose turns the board runs, which have no waiter to restart (board_hooks.lost_waiter); `working`: whether one of
             # them is in a turn now, for the installer; `explain`: which agents can explain, and the one that does (board_explain.for_page); `signIn`: {from, until} when the agent's sign-in
-            # ends soon (board_sign_in); `phone`: how the phone page's helper does, for doctor.
+            # ends soon (board_sign_in); `phone`: how the phone page's helper does, for doctor; `shut`: whether a browser got no page
+            # lately, for `board.py start`. A page from before 0.60.0 gets a cookie along (board_door.py).
             self.send_json(200, {"pages": store.count("page"), "waiters": store.count("waiter"), "sessions": store.waiting_sessions(),
                                  "active": store.page_in_use(), "heard": store.heard(), "busy": store.busy_sessions(),
                                  "driven": store.driver.driven_names() if store.driver else [], "working": bool(store.driver and store.driver.working()),
@@ -1586,7 +1586,8 @@ class Handler(BaseHTTPRequestHandler):
                                  "installed": install[1]["version"] if install else None,
                                  "published": published["version"] if published else None, "clone": clone, "team": self.server.team.info_for_ping(),
                                  "explain": board_explain.for_page(store), "signIn": board_sign_in.reminder() if store.count("page") else None,
-                                 "phone": store.phone_view()})
+                                 "phone": store.phone_view(), "shut": self.server.door.was_shut()},
+                           self.cookie_for_older_page())
         elif url.path == "/api/changelog":
             self.send_json(200, {"entries": changelog(self.server.project, published_and_clone(self.server.project)[0])})
         elif url.path == "/api/update":
@@ -1643,6 +1644,12 @@ class Handler(BaseHTTPRequestHandler):
             raise Refused(404, "no such address")
 
     def route_post(self, url):
+        if url.path == "/open":
+            self.open_with_key()
+            return
+        if url.path == "/api/page":
+            self.send_opened(self.read_json())
+            return
         if url.path == "/api/attach":
             self.send_json(200, self.save_attachment())
             return
@@ -1822,6 +1829,13 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body.get("session"), str):
                 raise Refused(400, "session must be a string")
             self.send_json(200, {"ended": self.server.store.end_waiter(body["session"])})
+        elif url.path == "/api/key":
+            # `board.py start` and the start page: a key that opens the board in a browser, once. {file: whether to write the file that leads there}.
+            self.server.door.shut_at = None
+            self.send_json(200, self.server.door.new_key(body.get("file") is True))
+        elif url.path == "/api/new-key":
+            self.server.new_token()
+            self.send_json(200, {})
         elif url.path == "/api/stop":
             # The request names the pid it means to stop. A command that read an older server.json may reach the
             # server that already replaced that one on the same port, which must keep running.
@@ -1831,6 +1845,14 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=stop_between_writes, args=(self.server.store,), daemon=True).start()
         else:
             raise Refused(404, "no such address")
+
+    def given_token(self):
+        return self.headers.get("X-Board-Token") or parse_qs(urlparse(self.path).query).get("token", [""])[0]
+
+    def cookie_for_older_page(self):
+        """The header that lets a page from before 0.60.0 in again: such a page alone comes from a browser with the board's token (board_door.py)."""
+        older = board_door.is_older_page(self.headers) and board_door.same(self.given_token(), self.server.token)
+        return {"Set-Cookie": self.server.door.cookie()} if older else {}
 
     def update_offer(self):
         project, driver = self.server.project, self.server.store.driver
@@ -1965,26 +1987,49 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def send_json(self, status, payload):
+    def send_json(self, status, payload, headers={}):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        for name, value in headers.items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
-    def send_page(self):
-        # Served as a full document, as claude.ai served it, so the browser does not fall back to quirks mode.
-        head = '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        # What the browser needs to install the page as an app.
-        head += ('<link rel="manifest" href="' + MANIFEST_PATH + '">\n<link rel="icon" href="/icon.svg" type="image/svg+xml">\n'
-                 '<link rel="apple-touch-icon" href="/icon-180.png">\n<meta name="theme-color" content="' + PAGE_BACKGROUND + '">\n')
-        stand_in = "<script>" + STAND_IN.replace("__TOKEN__", json.dumps(self.server.token)).replace("__VERSION__", json.dumps(self.server.version)) + "</script>\n"
-        self.send_html(head + stand_in + PAGE.read_text(encoding="utf-8"))
+    def open_with_key(self):
+        """The form of the file that `board.py start` opens in the browser (board_door.write_opener)."""
+        form = parse_qs(self.rfile.read(min(self.content_length(), 1000)).decode("ascii", "replace"))
+        if self.server.door.takes(form.get("key", [""])[0]):
+            self.send_html(board_door.welcome(board_door.page_key(self.server.token)))
+            return
+        self.send_response(303)  # an old key: the board opens all the same in a browser that has been here
+        self.send_header("Location", "/")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
-    def send_html(self, text):
+    def send_opened(self, body):
+        """The page at `path`, for a browser that shows a key: {path, keys}. The page's key goes along, which door.html keeps."""
+        if not isinstance(body.get("keys"), list) or not self.server.door.lets_in(body["keys"] + [self.server.door.cookie_key(self.headers)]):
+            raise Refused(403, "no key")
+        key = board_door.page_key(self.server.token)
+        self.send_html(board_watch.page(key) if body.get("path") == board_watch.PAGE_PATH else self.page(key), {"X-Page-Key": key})
+
+    def page(self, key):
+        # A full document, as claude.ai served it, so the browser does not fall back to quirks mode.
+        head = '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        # What the browser needs to install the page as an app. Safari gets the manifest whose app starts with the key (send_manifest).
+        manifest = MANIFEST_PATH + ("?token=" + key if board_door.is_safari(self.headers) else "?for=" + board_door.manifest_mark(self.server.token))
+        head += ('<link rel="manifest" href="' + manifest + '">\n<link rel="icon" href="/icon.svg" type="image/svg+xml">\n'
+                 '<link rel="apple-touch-icon" href="/icon-180.png">\n<meta name="theme-color" content="' + PAGE_BACKGROUND + '">\n')
+        stand_in = "<script>" + STAND_IN.replace("__TOKEN__", json.dumps(key)).replace("__VERSION__", json.dumps(self.server.version)) + "</script>\n"
+        return head + stand_in + PAGE.read_text(encoding="utf-8")
+
+    def send_html(self, text, headers={}):
         body = text.encode("utf-8")
         self.send_response(200)
+        for name, value in headers.items():
+            self.send_header(name, value)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -1992,15 +2037,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def send_manifest(self):
+    def send_manifest(self, key):
         """The web app manifest. The app's name is the board's title as the page shows it: meta/board's title, else
-        "River Board"."""
+        "River Board". `key`: the page's key, when the app starts with it (page)."""
         board_doc = self.server.store.get("meta", "board") or {}
         title = str(board_doc.get("data", {}).get("title") or "River Board")
         icons = [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
                  {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
                  {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]
-        manifest = {"id": "/", "name": title, "short_name": title[:12], "start_url": "/", "scope": "/", "display": "standalone",
+        manifest = {"id": "/", "name": title, "short_name": title[:12], "start_url": "/" + ("#key=" + key if key else ""), "scope": "/", "display": "standalone",
                     "background_color": PAGE_BACKGROUND, "theme_color": PAGE_BACKGROUND, "icons": icons}
         self.send_open_file(json.dumps(manifest, ensure_ascii=False).encode("utf-8"), "application/manifest+json")
 
@@ -2034,6 +2079,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-store")
+            for name, value in self.cookie_for_older_page().items():  # it connects again within a second of the update
+                self.send_header(name, value)
             self.end_headers()
             if role == "page":
                 # How soon the browser asks again after the connection broke, as when a newer server takes this one's place. Its own
@@ -2216,9 +2263,24 @@ class BoardHTTPServer(ThreadingHTTPServer):
     """On Windows SO_REUSEADDR lets a second socket bind a port that another server listens on, so the fallback to
     any free port below would never happen and two servers could share a port. It is not set there."""
 
+    def __init__(self, *arguments):
+        super().__init__(*arguments)
+        self.door = board_door.Door(self)
+
     def server_bind(self):
         self.allow_reuse_address = not board_platform.windows()
         super().server_bind()
+
+    def new_token(self):
+        """Ends what every browser was given: `board.py start --new-key`. The open pages lose their streams, and their key opens nothing more."""
+        self.token = secrets.token_urlsafe(32)
+        write_server_file(self.store.data_dir.parent / "server.json", self.server_port, self.token)
+        self.team.own_tokens = [self.token, board_door.page_key(self.token)]
+        self.door.forget_keys()
+        with self.store.lock:
+            for role, _, stream in self.store.streams:
+                if role == "page":
+                    stream.put(None)
 
 
 def main():
@@ -2246,6 +2308,9 @@ def main():
         server = BoardHTTPServer(("127.0.0.1", 0), Handler)  # the old port is taken: any free one
     server.store = Store(board_dir / "data", board_dir.parent / "board.json")
     server.token = token or secrets.token_urlsafe(32)
+    # A project can be in a folder that a browser on macOS asks about before it reads there. On Linux a browser may read no folder of the home whose name begins with a dot.
+    server.door.folder = registry_dir().parent if sys.platform == "darwin" else board_dir
+    server.door.clear_files()
     server.version = plugin_version()
     server.project = project
     server.explaining = threading.Lock()  # one Explain call at a time on this board
@@ -2263,7 +2328,7 @@ def main():
     write_server_file(server_file, server.server_port, server.token)
     register(project, board_dir.parent / "board.json")
     server.team = board_team.TeamLink(server.store, board_dir, lambda: server.store.count("page"))
-    server.team.own_tokens = [server.token]
+    server.team.own_tokens = [server.token, board_door.page_key(server.token)]
     threading.Thread(target=stop_when_idle, args=(server.store, args.idle_seconds), daemon=True).start()
     threading.Thread(target=run_server_cards, args=(server.store, server.team, project), daemon=True).start()
     threading.Thread(target=sync_work, args=(server.store,), daemon=True).start()
