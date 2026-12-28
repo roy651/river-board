@@ -55,7 +55,9 @@ ASKED_WHERE_PRESENT = {"context", "stop_failure", "error_words", "update_command
                        # of the others, which know their sessions by the command line only (board_found.py)
                        "is_session",
                        # of an agent that says how much of its limits is used, and of one whose files count its tokens (board_usage.py)
-                       "LIMITS", "OPENS_LOGIN_PAGE", "usage_files", "usage_of"}
+                       "LIMITS", "OPENS_LOGIN_PAGE", "usage_files", "usage_of",
+                       # of one that keeps its conversations in files the board reads for the Chat's position Session (board_session.py)
+                       "conversation_path", "conversation_parts"}
 
 
 def fixture(name, project):

@@ -5325,7 +5325,7 @@ function turnsChanged(streams) {
   if (chatView !== "short") render();
 }
 function turnOf(t, turns) { return turns.find(x => Array.isArray(x.lines) && x.lines.includes(t.id)) || null; }
-// The chat's entries, newest first, as lines: with Full text on, Claude's lines of a turn give way to the turn's last
+// The chat's entries, newest first, as lines: in Full, Claude's lines of a turn give way to the turn's last
 // line, which stands for the whole turn. The chat's window ("the last five", "Show N earlier"), its links and its
 // search count these entries.
 function chatEntries(lines, turns) {
