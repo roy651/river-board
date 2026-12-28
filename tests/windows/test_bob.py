@@ -1,12 +1,13 @@
 """River Board with IBM Bob on a real Windows machine: the one line in Git Bash, the hooks as Bob starts them, a turn, the command
-river-board, an update and the uninstall. Skipped on every other system. GitHub's Windows machine runs it (.github/workflows/windows.yml).
+river-board, an update and the uninstall. GitHub's Windows machine runs it (.github/workflows/windows.yml). It is in a folder of its own,
+since the ordinary run takes a file in which every test is skipped for a fault.
 
 The home folder has a space and letters outside the old code page in its name. Python is there as `python` only, as python.org installs
 it: `python3` is at most the stand-in that opens the Microsoft Store. Bob is fake_bob.py behind a bob.cmd like the one npm makes. Standard
 library only.
 
 Run from the plugin folder:
-  python -m unittest discover -s tests -p test_windows_bob.py
+  python -m unittest discover -s tests/windows
 """
 
 import http.client
@@ -21,7 +22,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-PLUGIN = Path(__file__).resolve().parent.parent
+PLUGIN = Path(__file__).resolve().parents[2]
 SCRIPT = PLUGIN / "install.sh"
 WINDOWS = os.name == "nt"
 GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]

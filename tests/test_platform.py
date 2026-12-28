@@ -343,8 +343,9 @@ class CommandsTest(unittest.TestCase):
         self.assertEqual(board_init.COPY_NAMED.search(command).group(1), "C:/Users/Avery Smith/app")
 
     def test_another_python_that_is_there_will_do(self):
+        there = Path(__file__).as_posix()
         with on_windows():
-            other = agent_bob.hook_command(self.HOOKS, "stop").replace("C:/Program Files/Python/python.exe", Path(__file__).as_posix())
+            other = agent_bob.hook_command(self.HOOKS, "stop").replace("C:/Program Files/Python/python.exe", there)
             self.assertTrue(agent_bob.runs_copy(other, self.HOOKS, "stop"))
             self.assertFalse(agent_bob.runs_copy(other.replace("test_platform", "gone"), self.HOOKS, "stop"))
             self.assertFalse(agent_bob.runs_copy(other, self.HOOKS, "start"))

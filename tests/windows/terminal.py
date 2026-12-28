@@ -8,8 +8,8 @@ import threading
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from test_windows_bob import SCRIPT, Machine, git_bash  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_bob import SCRIPT, Machine, git_bash  # noqa: E402
 
 LINE = 'cat "' + SCRIPT.as_posix() + '" | sh -s -- --no-open'
 
@@ -78,7 +78,9 @@ def mintty(answer):
     inner.write_text("cd \"$1\"; tty; uname -s; (: </dev/tty) && echo it opens; type -a git python sh\n" + LINE + "\necho \"exit $?\"\nsleep 3\n", newline="\n")
     program = git_bash().parent.parent / "usr" / "bin" / "mintty.exe"
     env = machine.environment()
-    env["PATH"] = str(program.parent) + os.pathsep + env["PATH"]
+    root = program.parents[2]
+    env["MSYSTEM"] = "UCRT64" if (root / "ucrt64").is_dir() else "MINGW64"
+    env["PATH"] = os.pathsep.join([str(program.parent), str(root / "cmd"), env["PATH"]])
     process = subprocess.Popen([str(program), "-o", "ConPTY=off", "--log", log.as_posix(), "-e", "/usr/bin/bash", "--login", inner.as_posix(), machine.project.as_posix()], cwd=machine.project, env=env)
     user32 = ctypes.WinDLL("user32")
     user32.FindWindowW.restype = ctypes.c_void_p

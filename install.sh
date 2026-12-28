@@ -18,7 +18,8 @@
 #   --app <path>      where River Board's files go, in place of ~/.river-board/app
 #   --uninstall       take River Board out again. Your boards stay.
 #
-# On Windows it runs in Git Bash, which comes with Git for Windows (https://git-scm.com/download/win), not in PowerShell or cmd.
+# On Windows it is for IBM Bob (sh -s -- --agent bob), in Git Bash, which comes with Git for Windows (https://git-scm.com/download/win), not
+# in PowerShell or cmd.
 #
 # This script finds python3 and fetches River Board into a temporary folder. The rest is in
 # skills/board/board_install.py: it says what it will write, and asks before it writes anything.

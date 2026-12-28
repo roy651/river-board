@@ -32,7 +32,7 @@ jobs:
           python-version: ${{ matrix.python }}
 
       - name: Tests
-        run: python -m unittest discover -v -s tests -p test_windows_bob.py
+        run: python -m unittest discover -v -s tests/windows
 
   terminal:
     runs-on: windows-latest

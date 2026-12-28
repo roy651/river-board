@@ -31,8 +31,8 @@ of this folder opens in your browser. The same line again updates River Board. I
 no sudo and leaves your shell's files alone. To look first, end the line with `sh -s -- --dry-run`. To take it out, with
 `sh -s -- --uninstall`: your boards stay. With a team's invite, `sh -s -- --join <link>` also joins the team. A new board shows the first steps for your agent. A board stays out of your git repository. More in [Install](docs/reference.md#install), also the steps by hand.
 
-On Windows paste the line in **Git Bash**, which comes with [Git for Windows](https://git-scm.com/download/win), not in PowerShell or cmd. It was tried there
-for IBM Bob, with a stand-in for Bob. See [On Windows](docs/reference.md#on-windows).
+**On Windows** it is for IBM Bob. Paste it in Git Bash, which comes with [Git for Windows](https://git-scm.com/download/win), not in PowerShell or cmd, and end it with
+`sh -s -- --agent bob`. It was tried on Windows with a stand-in for Bob. See [On Windows](docs/reference.md#on-windows).
 
 **All your boards on one page**: type `river-board`, or open River Board's icon, which the installer offers to make. The page shows each
 board with what needs you, the agents on this machine, and a button for a new board. More in

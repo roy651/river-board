@@ -425,7 +425,8 @@ Tried on a Windows machine with a stand-in for IBM Bob, not with Bob itself. The
 
 - Install first: [Git for Windows](https://git-scm.com/download/win), Python 3.9 or later from [python.org](https://www.python.org/downloads) with "Add python.exe to PATH" ticked,
   and Bob's shell, whose `bob` command has to answer in a new terminal. For recurring cards and the time of the morning digest also `py -m pip install tzdata`.
-- Paste the one line in Git Bash, in your project's folder (`cd /c/Users/...`). PowerShell and cmd have no `sh`. After the install you can use any of them.
+- Paste the one line in Git Bash, in your project's folder (`cd /c/Users/...`), and end it with `sh -s -- --agent bob`: Codex's part needs a link, which
+  Windows lets few people make. PowerShell and cmd have no `sh`. After the install you can use any of them.
 - Bob's hooks start with the Python that ran the installer, since `python3` is often missing there. After you changed Python, run the line again.
 - The command is `~/.river-board/bin/river-board.cmd`, in Git Bash or PowerShell. There is no icon and no link in `~/.local/bin`.
 - The invite link of `--join` goes from `install.sh` to the installer in the environment, not over the standard input, which is the terminal there.
