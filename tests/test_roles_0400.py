@@ -269,7 +269,7 @@ class LinkRolesTest(LinkW2Case):
         self.hub.route = real
         self.link.refresh_cache(poll=True, insights=True)
         kept = lambda: self.link.cache_path().read_text()
-        self.assertIn("777", kept())
+        self.assertIn('"commits": 777', kept())  # the number alone may stand in a time
         self.assertIn("Bob secret row", kept())
         self.hub.members[0].update(manager=False)
         down = []
@@ -282,7 +282,7 @@ class LinkRolesTest(LinkW2Case):
         self.hub.route = failing
         for _ in range(3):
             self.link.refresh_cache(poll=True, insights=True)
-            self.assertNotIn("777", kept())
+            self.assertNotIn('"commits": 777', kept())
             self.assertNotIn("Bob secret row", kept())
         self.assertTrue(down)
         self.assertIsNone(self.link.cached("insights", {})["insights"])
