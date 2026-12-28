@@ -93,8 +93,8 @@ class Machine:
         folders = [self.bin] + ([self.python.parent] if python else []) + [Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "WindowsApps"]
         folders += [git_bash().parent.parent / "cmd"] + [Path(shutil.which(name)).parent for name in ("node", "cmd", "powershell")]   # Git for Windows puts only its folder cmd on PATH
         kept = {name: value for name, value in os.environ.items() if not name.upper().startswith(("RIVER_BOARD", "PYTHON", "BOB_")) and name.upper() not in ("PATH", "HOME")}
-        return dict(kept, PATH=os.pathsep.join(map(str, folders)), HOME=str(self.home), USERPROFILE=str(self.home), TEMP=str(self.home / "Temp"), TMP=str(self.home / "Temp"),
-                    FAKE_BOB=str(self.bob), RIVER_BOARD_SOURCE=self.github.as_posix(), RIVER_BOARD_NO_BROWSER="1", RIVER_BOARD_DIGEST_CARD="off", **more)
+        return dict(dict(kept, PATH=os.pathsep.join(map(str, folders)), HOME=str(self.home), USERPROFILE=str(self.home), TEMP=str(self.home / "Temp"), TMP=str(self.home / "Temp"),
+                    FAKE_BOB=str(self.bob), RIVER_BOARD_SOURCE=self.github.as_posix(), RIVER_BOARD_NO_BROWSER="1", RIVER_BOARD_DIGEST_CARD="off"), **more)
 
     def start(self, command, given="", **more):
         done = subprocess.run(command, input=given, cwd=self.project, env=self.environment(**more), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -314,11 +314,11 @@ class LineTest(unittest.TestCase):
 
     def test_a_scanner_holds_a_file_for_a_moment(self):
         with Scanner(self.machine) as scanner:
-            for options in (["--yes", "--no-open"], ["--yes", "--no-open"], ["--uninstall", "--yes"]):
+            for version, options in (("9.0.0", ["--yes", "--no-open"]), ("9.0.1", ["--yes", "--no-open"]), ("9.0.2", ["--uninstall", "--yes"])):
                 with self.subTest(" ".join(options)):
                     code, said = self.machine.line(*options)
                     self.assertEqual(code, 0, said)
-                    self.machine.publish("9.0.0")
+                    self.machine.publish(version)
         self.assertGreater(scanner.read, 2)
         self.assertEqual(self.left(), [])
 

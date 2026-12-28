@@ -347,7 +347,7 @@ class HeldTest(unittest.TestCase):
             self.assertEqual(self.tries, 1)
             with mock.patch.object(board_platform, "HELD_SECONDS", 0), self.assertRaises(PermissionError):
                 board_platform.patiently(self.refused(1000000))
-        with self.assertRaises(PermissionError):
+        with mock.patch.object(os, "name", "posix"), self.assertRaises(PermissionError):
             board_platform.patiently(self.refused(1))
         self.assertEqual(self.tries, 1)
 
@@ -393,7 +393,8 @@ class CommandsTest(unittest.TestCase):
         with on_windows():
             self.assertEqual({word: board_platform.typed(word) for word in words}, words)
             self.assertEqual(board_platform.typed(PureWindowsPath("C:\\Users\\Avery O'Brien\\board.py")), '"C:/Users/Avery O\'Brien/board.py"')
-        self.assertEqual(board_platform.typed("Avery O'Brien"), "'Avery O'\"'\"'Brien'")
+        with mock.patch.object(os, "name", "posix"):
+            self.assertEqual(board_platform.typed("Avery O'Brien"), "'Avery O'\"'\"'Brien'")
 
     def test_a_hook_that_an_earlier_version_wrote_names_its_copy(self):
         found = board_init.COPY_NAMED.search('python3 "' + self.HOOKS.replace("\\", "\\\\") + '" stop --agent bob')

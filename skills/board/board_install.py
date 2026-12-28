@@ -731,7 +731,7 @@ def main():
             if problem:
                 raise Stop(problem)
         if args.uninstall and args.agent:
-            raise Stop("Nothing was changed: --uninstall takes River Board out whole, for every agent. For one agent alone, run its undo: " + 
+            raise Stop("Nothing was changed: --uninstall takes River Board out whole, for every agent. For one agent alone, run its undo: "
                        + board_platform.command_line(app_folder(args) / SKILL / "board.py", "init", "--undo", "--agent", args.agent[0], "--yes"))
         return uninstall(args) if args.uninstall else install(args)
     except Stop as stop:

@@ -137,7 +137,9 @@ main() {
   # A Python for Windows cannot open /dev/tty. There the terminal is its standard input, and the link comes in its environment, which
   # only the person's own programs can read. The installer takes it out before it starts anything.
   if [ -n "$windows" ] && (: </dev/tty) 2>/dev/null; then
-    while read -r -t 0.1 _; do :; done </dev/tty  # what was typed while it fetched is no answer to the question
+    # What was typed while it fetched is no answer to the question. The sh of Git Bash is bash, which knows -t.
+    # shellcheck disable=SC3045
+    while read -r -t 0.1 _; do :; done </dev/tty
     RIVER_BOARD_LINK=$link "$python" -B "$temporary/copy/$installer" --archive "$temporary/copy.tar.gz" --terminal "$@" </dev/tty
     return
   fi

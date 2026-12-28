@@ -325,7 +325,7 @@ def note_given(given, name, what):
             given.mkdir(exist_ok=True)
             board_doctor.ignore_in_git(given.parent, GIVEN_FOLDER + "/")
         for old in given.iterdir():
-            with contextlib.suppress(FileNotFoundError):
+            with contextlib.suppress(OSError):   # the other hook removes it at this moment
                 if old.stat().st_mtime < time.time() - GIVEN_DAYS * 86400:
                     old.unlink()
         temporary = given / (name + "." + str(os.getpid()) + ".tmp")
