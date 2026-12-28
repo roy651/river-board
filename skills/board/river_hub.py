@@ -603,7 +603,7 @@ def write_lines(path, events):
     os.replace(temporary, path)
 
 
-FEATURES = ("cards", "shared", "thread", "ended")  # what a board may say it knows, in the header X-River-Features
+FEATURES = ("cards", "shared", "thread", "ended", "backlog")  # what a board may say it knows, in the header X-River-Features
 # The kinds of event a board gets only when it said so. A board of 0.32.x or older would quarantine the first six, a board of
 # 0.33 to 0.54 would count the last two as skipped.
 KIND_FEATURE = dict({kind: "cards" for kind in ("team", "card", "cards", "resync", "tracked", "trackers")}, shared="shared", ended="ended")
@@ -1053,7 +1053,7 @@ class Hub:
             state, last_seen = self.presence(m["id"])
             cards, open_asks = counts.get(m["id"], (0, 0))
             entries.append(dict({key: m.get(key) for key in ("id", "name", "timeZone", "role", "admin", "manager", "joinedAt")}, presence=state, lastSeen=last_seen,
-                                cards=cards, asks=open_asks, changedAt=changed_at.get(m["id"]), reconciled=m["id"] in self.reconciled, shared=self.shows_shared(m["id"])))
+                                cards=cards, asks=open_asks, changedAt=changed_at.get(m["id"]), reconciled=m["id"] in self.reconciled, shared=self.shows(m["id"], "shared"), backlog=self.shows(m["id"], "backlog")))
         return entries
 
     def note_features(self, member_id, features):
@@ -1066,11 +1066,11 @@ class Hub:
             if known and known != noted_features(self.data, member_id):
                 write_json(self.data / "features" / (member_id + ".json"), known)
 
-    def shows_shared(self, member_id):
-        """Whether the member's board shows team cards: None when no board of theirs has connected since the hub started, unless it said so
+    def shows(self, member_id, what):
+        """Whether the member's board shows discussions ("shared"), or the backlog: None when no board of theirs has connected since the hub started, unless it said so
         before. A hub before 0.58.0 wrote down the first of the features alone."""
         known = self.knows.get(member_id)
-        return "shared" in known if known is not None else "shared" in noted_features(self.data, member_id) or None
+        return what in known if known is not None else what in noted_features(self.data, member_id) or None
 
     # Shared cards.
 

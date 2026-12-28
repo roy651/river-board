@@ -141,7 +141,7 @@ STAND_IN = """
     const response = await ask(path, { method, headers: HEADERS, body: body ? JSON.stringify(body) : undefined });
     const answer = await response.json().catch(() => ({}));
     // `held`: what looks like a secret in a note, which Send anyway names (board_team.refuse_secret).
-    if (!response.ok) throw Object.assign(new Error(answer.error || "the board's server answered " + response.status), answer.held ? { held: answer.held } : {}, answer.present ? { present: answer.present } : {});
+    if (!response.ok) throw Object.assign(new Error(answer.error || "the board's server answered " + response.status), answer.held ? { held: answer.held } : {}, answer.present ? { present: answer.present } : {}, answer.taker ? { taker: answer.taker } : {});
     return answer;
   }
   // `page`: the person wrote it (board_waits.note_writer).
@@ -337,7 +337,7 @@ STAND_IN = """
     // ice is `reopen` without a text.
     ice: (body) => call("POST", "/api/ice", body),
     // The team's discussions (board_shared.py), one address per act: list, read, mark, create, line, withdraw, summary, close, open, delete, drop, people, ask, putaway
-    // (board_ask.py), suggest, accept, decline, takeback, link, unlink (board_links.py).
+    // (board_ask.py), suggest, accept, decline, takeback, link, unlink (board_links.py), put, ready, take, giveback, finish (board_backlog.py).
     shared: (act, body) => call("POST", "/api/shared/" + act, Object.assign({ page: true }, body)),
     onShared(callback) { sharedListeners.push(callback); },
     // What the person keeps (board_keep.py): the drawer, or one entry whole by its name, and {action: keep, draft, save, drop, ice, unice}.
@@ -1464,6 +1464,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(refusal.status, {"error": str(refusal), "given": True})
         except board_shared.Changed as refusal:
             self.send_json(refusal.status, {"error": str(refusal), "present": refusal.present})
+        except board_shared.Taken as refusal:
+            self.send_json(refusal.status, {"error": str(refusal), "taker": refusal.taker})
         except board_team.Held as refusal:
             self.send_json(refusal.status, {"error": str(refusal), "held": refusal.held})
         except Refused as refusal:
@@ -2071,6 +2073,7 @@ def team_cache(link):
     with link.cache_lock:
         cache = json.loads(json.dumps(link.cache))
     cache["memberId"] = cache.get("memberId") or team.get("memberId")
+    cache["backlogReady"] = link.shared.backlog.ready()
     return cache
 
 

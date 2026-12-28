@@ -1,4 +1,4 @@
-"""Discussions: cards that belong to the team and not to one member (river_hub.py, "Team cards"). `SharedCards` keeps this board's copy
+"""Discussions, and the cards of the backlog (board_backlog.py): cards that belong to the team and not to one member (river_hub.py, "Team cards"). What is said here of a discussion holds for both. `SharedCards` keeps this board's copy
 of them, answers the page, and says which lines are new to the person. `link` is the board's board_team.TeamLink.
 
 A discussion is never a card of the board: it is in no collection of the store, so no command, wake line, hook or prompt has it. What the person
@@ -35,6 +35,7 @@ import traceback
 from datetime import datetime, timedelta, timezone
 
 import board_ask
+import board_backlog
 import board_links
 import board_notes
 import board_team
@@ -42,7 +43,7 @@ from board_cards import Refused
 
 DECLINE = "decline"            # in the hub's `can` since 0.59.0
 FEATURE = "shared"             # in the hub's `can`, in the header X-River-Features, and the kind of the event
-KIND = "discussion"            # the one kind of team card shown so far
+KINDS = {"discussion": "discussion", "backlog": "backlog card"}  # the kinds of team card this board shows, and their words
 LINE = "/api/shared/line"      # the only path of these in the outbox
 FOLDER, STATE_FILE, MARKS_FILE = "team_cards", "team_cards.json", "team_marks.json"
 NAMED = "named"                # the document in meta with the lines that name the person
@@ -53,7 +54,7 @@ OWNER_SILENT = timedelta(days=7)
 CARD_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")  # what the hub takes as an id. It is the name of a file here
 AWAY = "the team's server does not answer"
 OLDER_HUB = "the team's server is older than 0.55.0 and keeps no discussions"
-GONE = "this discussion is not there any more"
+GONE = "this card of the team is not there any more"
 RETRY_FIRST, RETRY_MOST = 2, 60  # seconds until a pass that failed is tried again
 
 
@@ -82,6 +83,14 @@ def one_line(text):
     return " ".join(text.split()) if isinstance(text, str) else ""
 
 
+class Taken(Refused):
+    """Somebody else has the backlog card. `taker`: {id, name, at}."""
+
+    def __init__(self, taker):
+        super().__init__(409, str(taker.get("name")) + " has it already")
+        self.taker = taker
+
+
 class SharedCards:
     def __init__(self, link):
         self.link = link
@@ -93,7 +102,7 @@ class SharedCards:
         self.landed = {}                    # press -> the line the hub took, until the copy has it
         self.cards = {}                     # card id -> {card, lines}
         self.can, self.declines, self.fetched_at, self.gone = False, False, None, {}
-        self.asks, self.work = board_ask.Asks(self), board_links.WorkCards(self)
+        self.asks, self.work, self.backlog = board_ask.Asks(self), board_links.WorkCards(self), board_backlog.Backlog(self)
         self.own_due = True                 # a card of the board that has to do with a discussion changed, or may have before this start
         self.load()
 
@@ -205,11 +214,11 @@ class SharedCards:
         hello = self.link.ask_hub("GET", "/api/hello")
         can = hub_can(hello)
         listed = self.link.ask_hub("GET", "/api/shared")["cards"] if can else []
-        there = {card["id"]: card for card in listed if card.get("kind") == KIND and "deleted" not in card}
+        there = {card["id"]: card for card in listed if card.get("kind") in KINDS and "deleted" not in card}
         with self.lock:
             self.on_the_same_team(membership)
             self.can, self.declines = can, hub_can(hello, DECLINE)
-            self.gone = {card["id"]: card["deleted"]["by"]["name"] for card in listed if card.get("kind") == KIND and "deleted" in card}
+            self.gone = {card["id"]: card["deleted"]["by"]["name"] for card in listed if card.get("kind") in KINDS and "deleted" in card}
             gone = [card_id for card_id in self.cards if card_id not in there] if can else []  # a hub that went back a version keeps them, and so does the copy
             due = [card_id for card_id, card in there.items() if (self.cards.get(card_id) or {"card": {}})["card"].get("stamp") != card.get("stamp")]
         for card_id in gone:
@@ -261,6 +270,8 @@ class SharedCards:
         off = ids(held["card"]) - ids(found["card"]) if held else set()
         if off:
             self.work.gone(card_id, off)
+        if found["card"]["kind"] == board_backlog.KIND and person_id(found["card"].get("taker")) != self.me() and self.link.store is not None and self.work.mine(card_id):
+            self.work.lost(card_id)
 
     def mark_the_same(self, card_id, lines):
         """The read mark goes back to the last line that is the same as before, when other lines stand under its number now, or none: the
@@ -286,7 +297,7 @@ class SharedCards:
                 if refusal.status == 404:
                     return None
                 raise
-            if "deleted" in answer["card"] or answer["card"].get("kind") != KIND:
+            if "deleted" in answer["card"] or answer["card"].get("kind") not in KINDS:
                 if "deleted" in answer["card"]:
                     with self.lock:
                         self.gone[card_id] = answer["card"]["deleted"]["by"]["name"]
@@ -299,8 +310,8 @@ class SharedCards:
                 return {"card": first["card"], "lines": lines, "withdrawn": first["withdrawn"]}
 
     def drop(self, card_id):
-        by = self.gone.get(card_id)
-        self.lose(self.asks.end(card_id, self.title_of(card_id), (by + " deleted the discussion." if by else "The discussion is not there any more.")))
+        by, what = self.gone.get(card_id), KINDS[self.kind_of(card_id)]
+        self.lose(self.asks.end(card_id, self.title_of(card_id), (by + " deleted the " + what + "." if by else "The " + what + " is not there any more.")))
         self.work.gone(card_id)
         with self.lock:
             self.cards.pop(card_id, None)
@@ -311,6 +322,9 @@ class SharedCards:
 
     def title_of(self, card_id):
         return str((self.cards.get(card_id) or {"card": {}})["card"].get("title") or "")
+
+    def kind_of(self, card_id):
+        return (self.cards.get(card_id) or {"card": {}})["card"].get("kind") or "discussion"
 
     def lose(self, lines):
         """What the person had with their agent on a discussion that is gone stands with the lines that were not posted, to be copied."""
@@ -360,7 +374,7 @@ class SharedCards:
         """(follows, the lines new to the person, those of others that name them and that were not on their screen)."""
         card, lines, read = held["card"], held["lines"], mark.get("read") or 0
         mine = [line["n"] for line in lines if person_id(line["by"]) == me or me in line["names"]]
-        since = 0 if me in (person_id(card["createdBy"]), person_id(card["owner"])) or mark.get("follow") else min(mine, default=None)
+        since = 0 if me in (person_id(card["createdBy"]), person_id(card["owner"]), person_id(card.get("taker"))) or mark.get("follow") else min(mine, default=None)
         others, seen = [line for line in lines if person_id(line["by"]) != me and "withdrawn" not in line], set(mark.get("names") or [])
         new = [] if since is None or mark.get("mute") else [line for line in others if line["n"] > read and line["n"] >= since]
         return since is not None, new, [line for line in others if me in line["names"] and line["id"] not in seen]
@@ -371,7 +385,7 @@ class SharedCards:
         store, me = self.link.store, self.me()
         with self.lock:
             marks = self.marks()["cards"]
-            found = [{"id": line["id"], "by": str(line["by"]["name"]), "at": line["at"], "told": False, "pushed": False}
+            found = [dict({"id": line["id"], "by": str(line["by"]["name"]), "at": line["at"], "told": False, "pushed": False}, **({"kind": board_backlog.KIND} if self.kind_of(card_id) == board_backlog.KIND else {}))
                      for card_id, held in self.cards.items() for line in self.news(held, marks.get(card_id) or {}, me)[2]] if me else []
         found = sorted(found + self.asks.news(), key=lambda line: line["at"])[-NAMED_MOST:]
         with store.lock:
@@ -403,10 +417,17 @@ class SharedCards:
         card, lines, leads = held["card"], held["lines"], self.leads(held["card"], me)
         follows, new, named = self.news(held, mark, me)
         return dict({key: card.get(key) for key in ("id", "title", "state", "owner", "createdBy", "createdAt", "updatedAt", "outcome")},
+                    kind=card.get("kind") or "discussion", taker=card.get("taker"), work=self.stands(card),
                     key=" ".join([str(card.get("stamp"))] + [line["id"] for line in pending]), summary=bool(card["summary"]["blocks"]),
                     lines=len(lines), writers=sorted({line["by"]["name"] for line in lines}, key=str.casefold), pending=len(pending), follows=follows, muted=mark.get("mute") is True,
                     new=len(new), named=[line["n"] for line in named], read=mark.get("read") or 0, leads=leads,
                     suggested=sum("declined" not in one and person_id(one["by"]) != me for one in card.get("suggestions") or []) if leads else 0, mayDelete=bool(admin) or person_id(card["owner"]) == me)
+
+    @staticmethod
+    def stands(card):
+        """How the work card of the one who has a backlog card stands: {state, at}, or None."""
+        links = [link for link in card.get("links") or [] if card.get("kind") == board_backlog.KIND and person_id(link.get("member")) == person_id(card.get("taker"))]
+        return {"state": links[-1]["state"], "at": links[-1]["at"]} if links else None
 
     @staticmethod
     def leads(card, me):
@@ -448,7 +469,7 @@ class SharedCards:
         acts = {"list": self.list, "read": self.one, "mark": self.mark, "create": self.create, "line": self.line, "withdraw": self.withdraw, "summary": self.summary,
                 "close": self.close, "open": self.open_again, "delete": self.delete, "drop": self.drop_refused, "people": self.people,
                 "ask": self.asks.ask, "putaway": self.asks.put_away, "suggest": self.suggest, "accept": self.accept, "decline": self.decline, "takeback": self.take_back,
-                "link": self.work.link, "unlink": self.work.take_off}
+                "put": self.backlog.put, "ready": self.backlog.set_state, "take": self.backlog.take, "giveback": self.backlog.give_back, "finish": self.backlog.finish, "link": self.work.link, "unlink": self.work.take_off}
         if act not in acts:
             raise Refused(404, "no such address")
         return acts[act](body)
@@ -533,7 +554,7 @@ class SharedCards:
             raise Refused(400, "a discussion needs a title of 1 to " + str(TITLE_MAX) + " characters")
         text = self.text_of(body)
         self.refuse_secret([title, text], body)
-        card_id = self.to_hub("create", press, kind=KIND, title=title, blocks=[])
+        card_id = self.to_hub("create", press, kind="discussion", title=title, blocks=[])
         # The hub knows the press from before, when its answer was lost and the person corrected the words since: no second card.
         summary = (self.cards.get(card_id) or {"card": {"summary": None}})["card"]["summary"]
         if summary and summary["title"] != title and summary["version"] == 1:
@@ -615,6 +636,9 @@ class SharedCards:
             self.link.mark_removed(401)
         if status == 409 and isinstance(answer.get("present"), dict):
             raise Changed(str(answer.get("error")), answer["present"])
+        if status == 409 and isinstance(answer.get("taker"), dict):
+            self.look_again(fields["card"])  # the page shows who has it
+            raise Taken(answer["taker"])
         if status == 404 and act == "create":
             raise Refused(409, OLDER_HUB)
         if status != 200:
@@ -702,6 +726,7 @@ def push_line(meta):
     names, agents = [list(dict.fromkeys(str(line.get("by")) for line in lines if (line.get("agent") is True) is by_agent)) for by_agent in (False, True)]
     if not names:
         return board_notes.and_words(agents) + " answered you on a discussion" if agents else ""
+    on = "on a card of the backlog" if all(line.get("kind") == board_backlog.KIND for line in lines if not line.get("agent")) else "in a discussion"
     if (docs.get("settings") or {}).get("pushNumbersOnly") is True or len(names) > 3:
-        return "You were named in a discussion"
-    return board_notes.and_words(names) + " named you in a discussion"
+        return "You were named " + on
+    return board_notes.and_words(names) + " named you " + on

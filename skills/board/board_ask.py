@@ -80,7 +80,7 @@ def goes_along(held, chat=True, up_to=None):
     fit ends it, but the newest is cut rather than left out. `up_to`: the last line the page showed at the press."""
     card, summary = held["card"], held["card"]["summary"]
     title, text = cut(str(card.get("title") or ""), 500), text_of(summary["blocks"])
-    said = [{"what": "title", "by": card["createdBy"]["name"], "at": card["createdAt"], "text": title}]
+    said = [{"what": "title", "by": summary["by"]["name"], "at": summary["at"], "text": title}]  # a title is written with the summary
     if text:
         said.append({"what": "summary", "by": summary["by"]["name"], "at": summary["at"], "text": cut(text, SUMMARY_MOST)})
     room = ROOM - sum(len(one["text"]) for one in said)

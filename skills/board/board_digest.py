@@ -339,7 +339,7 @@ def without_titles(team):
     if team is None:
         return None
     bare = lambda cached: dict(cached, card={key: value for key, value in (cached.get("card") or {}).items() if key in ("id", "label", "state")})
-    return dict(team, cards={member: {card_id: bare(cached) for card_id, cached in held.items()} for member, held in (team.get("cards") or {}).items()})
+    return dict(team, backlogReady=0, cards={member: {card_id: bare(cached) for card_id, cached in held.items()} for member, held in (team.get("cards") or {}).items()})
 
 
 def team_entries(live, team, now, since, zone):
@@ -373,7 +373,9 @@ def team_entries(live, team, now, since, zone):
             line = " ".join(part for part in (str(card.get("label") or ""), short(card.get("title"))) if part) + now_text
             moved.append((at, {"id": card.get("id"), "member": member_id, "card": "", "title": name, "reason": line}))
     moved.sort(key=lambda pair: pair[0], reverse=True)
-    return found + [line for _, line in moved]
+    ready = team.get("backlogReady") or 0  # their number alone. An agent does not read even that (without_titles)
+    waits = [{"id": None, "member": "", "card": "", "title": "Backlog", "reason": "1 card is ready" if ready == 1 else str(ready) + " cards are ready"}] if ready else []
+    return found + waits + [line for _, line in moved]
 
 
 def meters_line(meters, zone, running_out=()):

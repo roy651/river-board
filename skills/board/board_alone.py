@@ -38,6 +38,10 @@ def teammates_texts(streams, items, talk):
     for item in items:
         if item.get("askedBy") == "team" and item.get("by") and any(reached(reply) for reply in item.get("replies") or [item]):
             writers[item.get("stream")] = name_of(item["by"])
+        # What the person handed over with words of their own, such as the text of a backlog card (board_backlog.py).
+        handed = [one for one in item.get("passed") or [] if isinstance(one, dict) and not one.get("mine")]
+        if handed:
+            writers.setdefault(item.get("stream"), str(handed[0].get("by") or "a teammate"))
     for line in talk:
         if line.get("who") == "team" and reached(line):
             writers[line.get("stream")] = name_of(line.get("by"))

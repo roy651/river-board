@@ -5,15 +5,22 @@ Only this board tells the hub how its cards stand. `follow` compares each with w
 the outbox, so it also goes out after the hub was away. Of each card one change waits there at most, the last. A card that the team does not see
 (private, held back, or while nothing is shared) tells its state and nothing else.
 
+A backlog card (board_backlog.py) hears more: that its work card is done, and that it was opened again. A work card of one that is deleted, or archived unfinished, says nothing:
+the page asks the person first whether they give it back.
+
 Linking and taking off need the hub's answer at once, and are the page's own acts. `check_writes` keeps `teamCard` as it is in every other write."""
 
 import hashlib
+import re
 
 import board_items
 import board_team
 from board_cards import Refused, is_on_ice, label_of, recurring
 
 LINK, UNLINK = "/api/shared/link", "/api/shared/unlink"  # their paths in the outbox
+TAKE, FINISH = "/api/shared/take", "/api/shared/done"  # of a backlog card, when its work card is opened again, or done
+PATHS = (LINK, UNLINK, TAKE, FINISH)
+BACKLOG = "backlog"
 DONE, ON_ICE = "done", "on ice"
 LABEL_MOST, TITLE_MOST = 20, 500  # as the hub has them
 
@@ -47,13 +54,22 @@ def state_of(card_id, card, items):
         return ON_ICE
     if card.get("archived") or card.get("state") == DONE:
         return DONE
-    return "you" if board_items.moves_up(mine, items) else "parked" if board_items.parks_itself(mine, items) else str(card.get("state") or "idle")[:20]
+    if board_items.moves_up(mine, items):
+        return "you"
+    due = str(card.get("due") or "") if card.get("state") == "parked" else ""
+    return "parked until " + due[5:10] if re.match(r"\d{4}-\d\d-\d\dT", due) else "parked" if board_items.parks_itself(mine, items) else str(card.get("state") or "idle")[:20]
+
+
+def left_unfinished(card):
+    """Archived, and neither done nor on ice."""
+    return bool(card.get("archived")) and card.get("state") != DONE and not is_on_ice(card)
 
 
 class WorkCards:
     def __init__(self, shared):
         self.shared, self.link_to_hub = shared, shared.link
-        self.refused = {}  # link id -> what the hub did not take of it: not sent again
+        self.refused = {}  # link id -> what the hub did not take of it: not sent again. Of a backlog card, its id -> (the state, the card's stamp)
+        self.giving = set()  # the backlog cards the person gives back just now
 
     @property
     def store(self):
@@ -125,16 +141,36 @@ class WorkCards:
             there = next((entry for entry in held["card"].get("links") or [] if entry["id"] == ref["link"]), None) if held else None
             if there is None or doc["id"] not in view["cards"]:
                 continue  # not read from the hub yet, or taken off: `gone` hears of that
+            if held["card"].get("kind") == BACKLOG:
+                if left_unfinished(doc["data"]):
+                    continue
+                self.follow_state(doc, held["card"])
             told, last = self.told(doc["id"], view), waiting.get(ref["link"])
             as_sent = {key: value for key, value in last.items() if key not in ("card", "link", "clientId")} if last else self.as_held(there)
             if told != as_sent and told != self.refused.get(ref["link"]):
                 self.queue(LINK, ref, **told)
 
+    def follow_state(self, doc, card):
+        """A backlog card is done once its work card is, and taken again when that one was opened again."""
+        if (card.get("taker") or {}).get("id") != self.shared.me() or card["state"] not in ("taken", DONE):
+            return
+        wanted = DONE if doc["data"].get("state") == DONE else "taken"
+        waiting = [DONE if entry["path"] == FINISH else "taken" for entry in self.link_to_hub.read_outbox() if entry["path"] in (TAKE, FINISH) and entry["body"]["card"] == card["id"]]
+        if (waiting[-1] if waiting else card["state"]) == wanted or self.refused.get(card["id"]) == (wanted, card["stamp"]):
+            return
+        others = lambda outbox: [entry for entry in outbox if entry["path"] not in (TAKE, FINISH) or entry["body"]["card"] != card["id"]]
+        self.link_to_hub.change_outbox(others)
+        if card["state"] != wanted:
+            self.to_outbox(FINISH if wanted == DONE else TAKE, {"card": card["id"]})
+
     def queue(self, path, ref, **told):
         """One change of a link waits at most: this one takes the place of an earlier one."""
         self.link_to_hub.change_outbox(lambda outbox: [entry for entry in outbox if entry["path"] not in (LINK, UNLINK) or entry["body"]["link"] != ref["link"]])
+        self.to_outbox(path, dict(told, card=ref["id"], link=ref["link"]))
+
+    def to_outbox(self, path, body):
         try:
-            self.link_to_hub.queue(path, dict(told, card=ref["id"], link=ref["link"]))
+            self.link_to_hub.queue(path, body)
         except Refused:
             pass  # not on a team any more
 
@@ -142,16 +178,27 @@ class WorkCards:
         """The hub answered a change from the outbox. One it does not take for good is not tried again: the card or the link is gone there, or this member may not."""
         if status != 200 and entry["path"] == LINK:
             self.refused[entry["body"]["link"]] = {key: value for key, value in entry["body"].items() if key not in ("card", "link", "clientId")}
+        elif status != 200 and entry["path"] in (TAKE, FINISH):
+            held = self.shared.cards.get(entry["body"]["card"])
+            self.refused[entry["body"]["card"]] = (DONE if entry["path"] == FINISH else "taken", held["card"]["stamp"] if held else None)
         self.shared.look_again(entry["body"]["card"])
 
     def deleted(self, doc):
         """The store's hook: a card is deleted. Called with the store's lock held."""
         ref = link_of(doc["data"])
-        if ref:
+        held = self.shared.cards.get(ref["id"]) if ref else None
+        if ref and not (held and held["card"].get("kind") == BACKLOG):  # of a backlog card the person is asked first
             try:
                 self.queue(UNLINK, ref)
             except board_team.LocalFile:
                 print("A deleted card stays on a team card of the team: the outbox is in use", flush=True)
+
+    def lost(self, team_card):
+        """The person has this backlog card no more: their work card is like any other again, and its chat says why."""
+        said = "Given back to the backlog of the team." if team_card in self.giving else "Its card in the backlog of the team is not yours any more."
+        with self.store.lock:
+            for doc in self.mine(team_card):
+                self.store.write([{"op": "update", "collection": "streams", "doc_id": doc["id"], "data": {"teamCard": None}}, board_team.talk(doc["id"], "board", "update", said, board_team.now_text())])
 
     def gone(self, team_card, links=None):
         """These links of a team card, or all when it is gone or the board left the team, are no more: the cards are like any other again."""
