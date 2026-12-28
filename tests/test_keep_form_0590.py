@@ -221,7 +221,7 @@ class FillTest(PageCase):
         self.save(title="Tagged", tags="shop, night, index", kind="finding")
         result = self.one("""
 const places = () => JSON.stringify([dialog, ...dialog.querySelectorAll("button, input, textarea, h3, label, .sub, .knowfield")].filter(e => !e.closest("#knowNews") && !e.classList.contains("knowby")).map(e => { const r = e.getBoundingClientRect(); return [e.id, r.left, r.top, r.height]; }));
-await click("knowNew"); await toRest("The index is built at night.", { asked: "Claude" }); const result = { waits: [news(), rest()] }; val2 = "The index is built at night."; type(byId("knowTags"), "mine"); byId("knowText").focus(); const before = places();
+await click("knowNew"); await toRest("The index is built at night.", { asked: "Claude" }); const result = { waits: [news(), rest()] }; val2 = "The index is built at night."; type(byId("knowTags"), "mine"); byId("knowText").focus(); await wait(750); const before = places();
 await fills({ filled: ["kind", "scope", "tags", "text"], fields: { kind: "recipe", scope: "me", text: "Look at the log.", tags: ["night"] } });
 result.filled = [news(), rest(), by()]; const after = JSON.parse(places()); result.moved = JSON.parse(before).filter(one => one[0] && JSON.stringify(one) !== JSON.stringify(after.find(other => other[0] === one[0]))).map(one => one[0]); result.focus = document.activeElement.id; result.tick = !!byId("knowSkillTick");
 await click("knowSave"); result.early = sentKnow.length; await saves(); result.sent = sentKnow.pop().fields; finish(result);
