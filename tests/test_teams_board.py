@@ -300,7 +300,7 @@ class LeaveTest(BoardsTest):
         self.assertTrue(wait_until(lambda: told in self.alice.docs("streams"), 10))
         other_dan, change = self.next_team()
         change()
-        self.ok(self.alice, "POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": told, "data": {"team": {"teamLeft": None}}}], "page": True})
+        self.ok(self.alice, "POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": told, "data": {"team": {"teamLeft": None, "inTeam": None}}}], "page": True})
         self.ok(self.alice, "POST", "/api/team/reply", {"card": told, "text": "For the first Dan"})
         self.assertTrue(wait_until(lambda: any("this answers a note this team does not have" in line for line in self.lines(self.alice, told)), 10), self.lines(self.alice, told))
         self.assertEqual(self.got(other_dan), [])

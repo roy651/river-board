@@ -185,7 +185,8 @@ def default_since(board_docs, now):
 def build(board_docs, now, since, meters=None, team=None, to_confirm=0):
     """The digest of a board. `board_docs` maps each collection to its documents, each its fields with the id added,
     as board.py's read_board gives them. `meters` is what GET /api/meters answers, or None. `team` is the board's
-    team cache (board_team.py, data/team_cache.json), or None when the board is on no team. `to_confirm`: how many old entries of what the person keeps ask whether they are
+    team cache (board_team.py, data/team_cache.json), None when the board is on no team, or a list of them when it is on several: each gets a part of its own,
+    named after it, and the person's deadlines stand in the first. `to_confirm`: how many old entries of what the person keeps ask whether they are
     still true (board_uses.to_confirm)."""
     meta = board.meta_board(board_docs)
     cards = board_docs.get("streams", [])
@@ -197,13 +198,16 @@ def build(board_docs, now, since, meters=None, team=None, to_confirm=0):
     live = [card for card in board_order(cards, board_docs.get("meta", []))
             if not card.get("archived") and card["id"] not in left_out and card.get("parent") not in left_out and not board_share.is_run_result(card)]
     reads = {doc["id"]: doc.get("at") for doc in board_docs.get("reads", [])}
+    teams = team if isinstance(team, list) else [] if team is None else [team]
     sections = [
         ("unread", "Since you last read", unread_entries(live, reads, board_docs.get("talk", []), board_docs.get("items", []))),
         ("waiting", "Waiting on you", waiting_entries(live, board_docs.get("items", []), board_docs.get("talk", []), now)),
         ("today", "Today", today_entries(live, cards, now, since, zone)),
         ("stalled", "Stalled", stalled_entries(live, now)),
-        ("team", "Team", team_entries(live, team, now, since, zone) if team is not None else []),
     ]
+    for n, one in enumerate(teams):
+        title = "Team" if len(teams) == 1 else "Team " + str(one.get("teamName") or n + 1)
+        sections.append(("team", title, team_entries(live if n == 0 else [], one, now, since, zone)))
     return {"board": str(meta.get("title") or ""), "at": board.iso(now), "since": board.iso(since), "zone": zone_name,
             "sections": [{"key": key, "title": title, "entries": entries} for key, title, entries in sections if entries],
             "ice": ice_line(cards, board_docs.get("items", []), ours, now, zone), "kept": kept_line(to_confirm), "meters": meters_line(meters, zone, board_usage.running_out(board_docs.get("meta", []), now))}
@@ -344,6 +348,8 @@ def without_titles(team):
     (board_passed.py). The digest on the board's own card names them."""
     if team is None:
         return None
+    if isinstance(team, list):
+        return [without_titles(one) for one in team]
     bare = lambda cached: dict(cached, card={key: value for key, value in (cached.get("card") or {}).items() if key in ("id", "label", "state")})
     return dict(team, backlogReady=0, cards={member: {card_id: bare(cached) for card_id, cached in held.items()} for member, held in (team.get("cards") or {}).items()})
 

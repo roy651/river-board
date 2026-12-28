@@ -1,7 +1,7 @@
 """Ask Claude (or Bob, Codex, Antigravity) on a discussion of the team: `Asks`, one part of board_shared.SharedCards.
 
 The person's question goes to one session of their own board, on a small card that this file makes: one per discussion and session, id
-`discask-...`, `team` {role "shared", card: the discussion}. By that role it is no card a session works on (board_waits.is_ordinary), is never
+`discask-...`, `team` {role "shared", card: the discussion, inTeam: its team}. By that role it is no card a session works on (board_waits.is_ordinary), is never
 shared, not on the phone page and not on ice. The page keeps it out of the board and shows what is on it in the discussion's chat, for the person alone.
 `without` leaves these cards out of the digest, the overview and the snapshot.
 
@@ -105,9 +105,10 @@ class Asks:
         return self.link.store
 
     def cards(self, disc_id=None):
-        """These cards, of one discussion or of all."""
+        """These cards, of one discussion of this team or of all."""
         with self.store.lock:
-            return [doc for doc in self.store.docs["streams"].values() if is_ask_card(doc["data"]) and disc_id in (None, doc["data"]["team"].get("card"))]
+            ours = self.link.whose()
+            return [doc for doc in self.store.docs["streams"].values() if is_ask_card(doc["data"]) and disc_id in (None, doc["data"]["team"].get("card")) and ours(doc["data"]["team"])]
 
     def session_named(self, name):
         """A session of this board: the home session, or one with a tab, an area or a card."""
@@ -134,11 +135,14 @@ class Asks:
             owner = self.session_named(body.get("session"))
             card_id = ID + hashlib.sha256((disc_id + "\n" + (owner or "")).encode("utf-8")).hexdigest()[:24]
             at, card = board_waits.now_text(), store.get("streams", card_id)
+            if card is not None and not self.link.is_ours(card["data"].get("team")):  # a discussion of another team has this id too
+                card_id = ID + hashlib.sha256((self.link.key_now() + "\n" + disc_id + "\n" + (owner or "")).encode("utf-8")).hexdigest()[:24]
+                card = store.get("streams", card_id)
             if store.get("items", press):
                 return {"asked": press, "again": True}
             if card is None:
                 fields = dict({"title": "Asked on a discussion, " + card_id[len(ID):len(ID) + 4], "state": "idle", "createdBy": "you", "order": 0, "readAt": at,
-                               "team": {"role": ROLE, "card": disc_id}, "summary": "What the person asks about a discussion of their team."}, **({"owner": owner} if owner else {}), **board_waits.touched(at))
+                               "team": {"role": ROLE, "card": disc_id, "inTeam": self.link.key_now()}, "summary": "What the person asks about a discussion of their team."}, **({"owner": owner} if owner else {}), **board_waits.touched(at))
                 writes = [{"op": "set", "collection": "streams", "doc_id": card_id, "data": fields}]
             else:
                 over = card["data"].get("archived") or card["data"].get("state") == "done"
@@ -161,7 +165,7 @@ class Asks:
         with self.store.lock:
             item = self.store.get("items", asked) if isinstance(asked, str) else None
             card = self.store.get("streams", item["data"].get("stream")) if item else None
-            if card is None or not is_ask_card(card["data"]) or card["data"]["team"].get("card") != disc_id or item["data"].get("askedBy") != "you":
+            if card is None or not is_ask_card(card["data"]) or card["data"]["team"].get("card") != disc_id or not self.link.is_ours(card["data"]["team"]) or item["data"].get("askedBy") != "you":
                 return
             at = board_waits.now_text()
             taken_back = {"status": "closed", "seenAt": item["data"].get("seenAt") or at} if item["data"].get("status") == "answered" else {}
@@ -207,7 +211,7 @@ class Asks:
         with self.store.lock:
             new = [(card, one) for card in self.cards() for one in self.written(card, self.read_until(card))]
             names = self.agent_names() if new else {}
-        return [{"id": doc_id, "by": names.get(card["data"].get("owner") or self.store.home_session()) or agent.current().SHORT_NAME, "at": at, "agent": True, "told": False, "pushed": False}
+        return [{"id": doc_id, "by": names.get(card["data"].get("owner") or self.store.home_session()) or agent.current().SHORT_NAME, "at": at, "agent": True, "told": False, "pushed": False, "inTeam": self.link.key_now()}
                 for card, (at, doc_id) in new]
 
     def agent_names(self):

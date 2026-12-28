@@ -131,7 +131,7 @@ def act(server, body, person):
 
 
 def done(server, body, person):
-    action, store, project, tokens = body.get("action"), server.store, server.project, server.team.own_tokens
+    action, store, project, tokens = body.get("action"), server.store, server.project, server.teams.own_tokens
     if action == "draft":
         answer = draft(store, project, body, person, tokens)
     elif not person:

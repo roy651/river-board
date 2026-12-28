@@ -132,7 +132,7 @@ class Backlog:
             there = self.work_of(card["id"])
             if there:
                 return there[0]["id"], False
-            tie = {"id": card["id"], "link": "work-" + hashlib.sha256((press + "\n" + press).encode("utf-8")).hexdigest()[:24]}
+            tie = {"id": card["id"], "link": "work-" + hashlib.sha256((press + "\n" + press).encode("utf-8")).hexdigest()[:24], "inTeam": self.link.key_now()}
             no, counter = next_number(store.docs["streams"], store.get("meta", "board"))
             waits = "" if fields.get("owner", store.home_session()) in (store.driver.driven_names() if store.driver else []) else " Waiting for your agent to pick it up."
             made = dict({"no": no, "title": title, "state": "idle", "createdBy": "you", "order": 0.1, "summary": "Taken from the backlog of your team." + waits, "readAt": at, "teamCard": tie}, **fields, **board_waits.touched(at))

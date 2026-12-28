@@ -328,15 +328,17 @@ def without_secret(doc, own_tokens):
 
 
 def own_tokens(data_dir):
-    """This board's own tokens, which no page may show: its server's, the page's key (board_door.py), and the one it is on its
-    team with, also without the team's id at the end (`<secret>.<team id>`)."""
+    """This board's own tokens, which no page may show: its server's, the page's key (board_door.py), and those it is on its
+    teams with, also without the team's id at the end (`<secret>.<team id>`)."""
+    import board_memberships  # here, not at the top: board_team.py, which it imports, is much more than this file needs
     found = []
-    for name in ("server.json", "team.json"):
-        try:
-            token = json.loads((data_dir.parent / name).read_text(encoding="utf-8"))["token"]
-            found += [token] + ([token.rpartition(".")[0]] if "." in token else []) + ([board_door.page_key(token)] if name == "server.json" else [])
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
+    try:
+        token = json.loads((data_dir.parent / "server.json").read_text(encoding="utf-8"))["token"]
+        found += [token, board_door.page_key(token)]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    for token in board_memberships.tokens(data_dir.parent):
+        found += [token] + ([token.rpartition(".")[0]] if "." in token else [])
     return found
 
 

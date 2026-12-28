@@ -571,7 +571,7 @@ class PhoneTest(DiscussionCase):
         self.says(blake, card, "@Alice " + WORD, names=["alice"])
         self.until(lambda: self.named(self.alice))
         [line] = self.named(self.alice)
-        self.assertEqual((line["by"], line["told"], set(line)), ("Blake", False, {"id", "by", "at", "told", "pushed"}))
+        self.assertEqual((line["by"], line["told"], set(line)), ("Blake", False, {"id", "by", "at", "told", "pushed", "inTeam"}))
         self.assertEqual(self.alice.cli("push-text", "--named").stdout, "Blake named you in a discussion\n")
         # Once: a later line of somebody else names that one alone.
         self.assertEqual(self.alice.cli("push-text", "--named").stdout, "")

@@ -6,7 +6,7 @@ asks their agent about one goes another way (board_ask.py), and so do their work
 alone reads and posts here (board_server.py asks for the page's own address in Origin). As with teammates' notes this is a rule of the
 board's commands, not a wall: the files on the disk hold the words.
 
-Files, all readable by the owner only:
+Files, all readable by the owner only, in .claude/board/ or in the team's own folder (board_memberships.py):
   data/team_cards/<card id>.json   the copy of one discussion, {card, lines}, beside the team's cache. Of a rule whose next version waits for its yes also
                                    `inUse`, the version before
   data/team_cards.json             {can, declines, fetchedAt, gone}: whether the hub keeps discussions, whether it knows "No, thanks" to a suggestion,
@@ -39,7 +39,9 @@ from datetime import datetime, timedelta, timezone
 import board_ask
 import board_backlog
 import board_links
+import board_memberships
 import board_notes
+import board_seen_by
 import board_team
 import board_team_knowledge
 from board_cards import Refused
@@ -97,10 +99,11 @@ class Taken(Refused):
 
 
 class SharedCards:
-    def __init__(self, link):
+    def __init__(self, link, folder=None):
         self.link = link
+        self.folder = folder or link.board_dir   # where the files of the team lie (board_team.TeamLink.turn_to)
         self.lock = threading.RLock()       # the copy and the marks. Never held across a call to the hub, nor when the link's lock is asked for
-        self.reading = threading.Lock()     # one reader of the hub at a time: the loop, or a press that wants to see what it did
+        self.reading = board_memberships.Held(link)     # one reader of the hub at a time: the loop, or a press that wants to see what it did
         self.wake = threading.Event()
         self.all_due = True                 # the list is compared at the next pass
         self.changed = {}                   # card id -> its stamp, as an event or an answer named it since
@@ -115,7 +118,7 @@ class SharedCards:
     # The copy.
 
     def data(self):
-        return self.link.board_dir / "data"
+        return self.folder / "data"
 
     def file_of(self, card_id):
         return self.data() / FOLDER / (card_id + ".json")
@@ -179,7 +182,7 @@ class SharedCards:
     def loop(self):
         """The thread that keeps the copy."""
         pause = RETRY_FIRST
-        while True:
+        while not self.link.ended:
             self.wake.wait(timeout=pause if self.all_due else None)
             self.wake.clear()
             try:
@@ -382,7 +385,7 @@ class SharedCards:
             if marks["refused"] or marks["left"]:
                 self.keep_marks({"cards": {}, "refused": [], "left": marks["left"] + marks["refused"]})
             else:
-                (self.link.board_dir / MARKS_FILE).unlink(missing_ok=True)
+                (self.folder / MARKS_FILE).unlink(missing_ok=True)
             shutil.rmtree(self.data() / FOLDER, ignore_errors=True)
         self.said_changed()
 
@@ -395,7 +398,7 @@ class SharedCards:
     # The person's marks.
 
     def marks(self):
-        kept = self.read(self.link.board_dir / MARKS_FILE)
+        kept = self.read(self.folder / MARKS_FILE)
         return {"cards": kept["cards"] if isinstance(kept.get("cards"), dict) else {}, **{name: kept[name] if isinstance(kept.get(name), list) else [] for name in ("refused", "left")}}
 
     def note(self, card_id, **fields):
@@ -407,7 +410,7 @@ class SharedCards:
             self.keep_marks(marks)
 
     def keep_marks(self, marks):
-        self.write(self.link.board_dir / MARKS_FILE, marks)
+        self.write(self.folder / MARKS_FILE, marks)
 
     def me(self):
         return (self.link.team() or {}).get("memberId")
@@ -427,16 +430,18 @@ class SharedCards:
         store, me = self.link.store, self.me()
         with self.lock:
             marks = self.marks()["cards"]
-            found = [dict({"id": line["id"], "by": str(line["by"]["name"]), "at": line["at"], "told": False, "pushed": False}, **({"kind": NAMED_ON[self.kind_of(card_id)]} if self.kind_of(card_id) in NAMED_ON else {}))
+            found = [dict({"id": line["id"], "by": str(line["by"]["name"]), "at": line["at"], "told": False, "pushed": False, "inTeam": self.link.key_now()}, **({"kind": NAMED_ON[self.kind_of(card_id)]} if self.kind_of(card_id) in NAMED_ON else {}))
                      for card_id, held in self.cards.items() for line in self.news(held, marks.get(card_id) or {}, me)[2]] if me else []
         found = sorted(found + self.asks.news(), key=lambda line: line["at"])[-NAMED_MOST:]
         with store.lock:
             doc = store.get("meta", NAMED)
-            before = doc["data"].get("lines") or [] if doc else []
+            there = doc["data"].get("lines") or [] if doc else []
+            others = [line for line in there if self.link.teams.of(board_seen_by.in_team(line)) not in (None, self.link)]  # which their link writes
+            before = [line for line in there if line not in others]
             known = {line["id"]: line for line in before}
             lines = [known.get(line["id"], line) for line in found]
             if lines != before:
-                store.write([{"op": "set", "collection": "meta", "doc_id": NAMED, "data": {"lines": lines}}])
+                store.write([{"op": "set", "collection": "meta", "doc_id": NAMED, "data": {"lines": others + lines}}])
 
     # What the page reads.
 
@@ -449,7 +454,7 @@ class SharedCards:
             marks, me, admin = self.marks(), self.me(), on and self.link.permissions()["admin"]
             cards = [self.readable_row(held, marks["cards"].get(card_id) or {}, pending.get(card_id, []), me, admin, entries) for card_id, held in self.cards.items()] if on and self.can else []
             return {"can": on and self.can, "declines": self.declines, "cards": sorted(cards, key=lambda card: card["updatedAt"], reverse=True), "hubOk": self.link.state == "connected",
-                    "removed": self.link.removed(), "fetchedAt": self.fetched_at, "refused": marks["refused"] if on else [], "left": marks["left"] + ([] if on else marks["refused"]), "gone": self.gone if on else {},
+                    "removed": self.link.removed(), "fetchedAt": self.fetched_at, "refused": marks["refused"] if on else [], "left": marks["left"] + ([] if on else marks["refused"]) + self.link.teams.left_behind(self.link), "gone": self.gone if on else {},
                     "kept": self.knowledge.kept(entries, marks["cards"])}
 
     def on_team(self):
@@ -769,6 +774,7 @@ class SharedCards:
         with self.lock:
             marks = self.marks()
             self.keep_marks(dict(marks, **{name: [one for one in marks[name] if one["press"] != body.get("press")] for name in ("refused", "left")}))
+            self.link.teams.drop_left(self.link, body.get("press"))
         self.said_changed()
         return {}
 

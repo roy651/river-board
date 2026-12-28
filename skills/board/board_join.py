@@ -11,6 +11,7 @@ import shlex
 import sys
 from urllib.parse import urlparse
 
+import board_memberships
 import board_team
 import board_updates
 
@@ -39,7 +40,8 @@ class Join:
         self.elsewhere = self.project != project.resolve()
         url = urlparse(link)
         self.server = url.scheme + "://" + url.netloc
-        team = board_updates.read_json(board.board_dir(self.project) / board_team.TEAM_FILE)
+        there = board_memberships.folders(board.board_dir(self.project))
+        team = board_updates.read_json(there[0] / board_team.TEAM_FILE) if there else None
         if isinstance(team, dict):
             self.why_not = "The board is on the team \"" + plain(team.get("team")) + "\" already, so your invite link is not used. To change teams, leave that one first: the i on the team's tab, then Settings."
 

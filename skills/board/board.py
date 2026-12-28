@@ -181,6 +181,7 @@ import board_hooks
 import board_items
 import board_keep
 import board_knowledge
+import board_memberships
 import board_skills
 import board_notes
 import board_offers
@@ -1645,28 +1646,10 @@ def check(board, session, home, on_team=False):
 
 
 def team_cache_file(project):
-    """The board's team cache (data/team_cache.json, see board_team.py), for the digest's Team section, or None when
-    there is none: the board is on no team (leaving deletes it) or its link has not read the hub yet. A cache from
-    before 0.37.0 has no memberId until the first roster poll: team.json's stands in."""
-    def read(path):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        return data if isinstance(data, dict) else None
-
-    cache = read(board_dir(project) / "data" / "team_cache.json")
-    if cache is not None and not cache.get("memberId"):
-        cache["memberId"] = (read(board_dir(project) / "team.json") or {}).get("memberId")
-    return cache
-
-
-def removed_from_team(project):
-    """True when the hub refused this board's token: its copy of the team stays on disk until the person leaves."""
-    try:
-        return json.loads((board_dir(project) / "team_state.json").read_text(encoding="utf-8")).get("removed") is True
-    except (OSError, ValueError, AttributeError):
-        return False
+    """The copies of the teams the board is on (board_memberships.caches), for the digest's Team section: one alone for one team, a list for several, or None: the board is
+    on no team (leaving deletes it), its link has not read the hub yet, or the hub refused this board's token, where a copy stays on disk until the person leaves."""
+    found = board_memberships.caches(board_dir(project))
+    return found if len(found) > 1 else found[0] if found else None
 
 
 def card_findings(card, board, now):
@@ -2066,7 +2049,7 @@ def overview_input(docs, project, window, now, home, work):
     """What the overview is written from, with the team's cards from the cache beside the board's data: only while the person's request for it is open, since
     that press, or their tick for the morning digest, is what hands those cards to the agent (see board_passed.py)."""
     asked = board_overview.unanswered(board_overview.overview_doc(docs["meta"]), now)
-    team = team_cache_file(project) if asked and not removed_from_team(project) else None
+    team = team_cache_file(project) if asked else None
     return board_overview.build_input(docs, window, now, home, team, work)
 
 
@@ -3470,7 +3453,7 @@ def main():
         since = parse_time(args.since) if args.since else board_digest.default_since(board_docs, now)
         if since is None:
             sys.exit("--since is an ISO time, such as 2026-12-17T07:00:00Z.")
-        digest = board_digest.build(board_docs, now, since, checked(*request(server, "GET", "/api/meters")), board_digest.without_titles(None if removed_from_team(project) else team_cache_file(project)), checked(*request(server, "GET", "/api/knowledge")).get("toConfirm", 0))
+        digest = board_digest.build(board_docs, now, since, checked(*request(server, "GET", "/api/meters")), board_digest.without_titles(team_cache_file(project)), checked(*request(server, "GET", "/api/knowledge")).get("toConfirm", 0))
         print(json.dumps(digest, ensure_ascii=False) if args.format == "json" else board_digest.render_md(digest))
     elif args.command == "work":
         work_command(server, args)

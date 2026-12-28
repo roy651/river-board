@@ -17,13 +17,14 @@ import hashlib
 import json
 import os
 import sys
-import threading
 
 import board_keep
 import board_knowledge
 import board_list
+import board_memberships
 import board_shared
 import board_skills
+import board_team
 import board_uses
 from board_cards import Refused
 
@@ -92,8 +93,8 @@ def called(fields):
 class TeamKnowledge:
     def __init__(self, shared):
         self.shared, self.link = shared, shared.link
-        self.writing = threading.Lock()   # two presses at once make one entry
-        self.sharing = threading.Lock()   # of a share under way `find_shared` writes no older tie over the one it ends with
+        self.writing = board_memberships.Held(self.link)   # two presses at once make one entry
+        self.sharing = board_memberships.Held(self.link)   # of a share under way `find_shared` writes no older tie over the one it ends with
 
     @property
     def project(self):
@@ -127,6 +128,10 @@ class TeamKnowledge:
     def entries(self):
         """All the person's entries that have to do with a card of some team, those of other workspaces too."""
         return [entry for entry in board_knowledge.listing() if entry["teamCard"] or entry["teamKept"]]
+
+    def of_another(self, entry):
+        """The link of the other team that has this entry, or None: it is of this team, or of one the board is on no more."""
+        return self.link.teams.of(entry["teamKey"]) if entry["teamCard"] and entry["teamKey"] != self.link.team_key() else None
 
     def looked_at(self):
         """The same for the page's list, with those tied again whose tie an older board dropped."""
@@ -169,6 +174,8 @@ class TeamKnowledge:
         """Why a colleague's words that the person uses are the team's no more: {why, by}, or None while they are, or while nobody can tell. The person is asked then whether to keep them."""
         if not entry["teamFrom"]:
             return None
+        if self.of_another(entry):
+            return None   # that team's link looks after it
         if entry["teamKey"] != self.link.team_key() or not self.shared.on_team():
             return {"why": "left", "by": ""} if entry["fromWorkspace"] == board_knowledge.workspace_of(self.project) else None   # another board of the person's may be on that team still
         card_id = entry["teamCard"]
@@ -215,7 +222,7 @@ class TeamKnowledge:
         open ones on which an agent read words of a colleague's that are others now. None of this goes to an agent."""
         found, key, on = {}, self.link.team_key(), self.shared.on_team()
         for entry in entries:
-            if not entry["teamCard"] or not board_knowledge.holds_in(entry, self.project):
+            if not entry["teamCard"] or not board_knowledge.holds_in(entry, self.project) or self.of_another(entry):
                 continue
             held = self.shared.cards.get(entry["teamCard"]) if on and entry["teamKey"] == key else None
             try:
@@ -271,6 +278,8 @@ class TeamKnowledge:
             raise Refused(409, "Your team has this entry already")
         if entry["teamFrom"]:
             raise Refused(409, "These are words of " + entry["teamFrom"] + "'s. Keep the entry as your own first")
+        if self.of_another(entry):
+            raise Refused(409, "You share this entry with " + str(self.of_another(entry).team_name()) + ", and an entry is with one team")
         self.refuse_secret(entry, body)
         text, title = shared_text(entry), called(entry)
         card_id = self.create(entry, title, text)
@@ -479,6 +488,8 @@ class TeamKnowledge:
     def keep_as_own(self, body):
         """{name, base}: the entry belongs to no card of a team any more. Its words stay, and who wrote them, and the card says that the person kept them."""
         name = body.get("name")
+        if self.of_another(board_knowledge.read(name)):
+            raise Refused(409, board_team.OF_ANOTHER_TEAM)
         card_id = board_knowledge.read(name)["teamCard"]
         try:
             entry = board_knowledge.tie(name, dict(NO_TIE, teamKept=card_id), base=body.get("base") or "-")

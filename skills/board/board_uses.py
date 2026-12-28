@@ -188,7 +188,7 @@ def used(server, body):
         raise Refused(400, "say --helped or --wrong")
     if len(why) > WHY_MAX:
         raise Refused(400, "the reason has at most " + str(WHY_MAX) + " characters")
-    board_knowledge.refuse_secret({"text": why}, server.team.own_tokens)
+    board_knowledge.refuse_secret({"text": why}, server.teams.own_tokens)
     entry = entry_for(body)
     with store.lock:
         found, now, words = held(store, entry), board_knowledge.now_text(), entry["words"]

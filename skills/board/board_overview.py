@@ -160,9 +160,9 @@ def own_cards(board, since, home, work):
     return found
 
 
-def teammates_cards(team, since):
+def teammates_cards(team, since, named=False):
     """The same of teammates' shared cards in the team cache, with no talk: it is never shared. `work` is there only
-    when the hub sent it, which it does for a manager."""
+    when the hub sent it, which it does for a manager. `named`: each says its team, since there are several."""
     names = {member.get("id"): member.get("name") for member in team.get("members") or []}
     found = []
     for member_id, held in (team.get("cards") or {}).items():
@@ -171,9 +171,21 @@ def teammates_cards(team, since):
             if at is None or at < since:
                 continue
             entry = dict({"card": str(names.get(member_id) or member_id) + "'s " + str(card.get("label") or card.get("id")), "owner": str(names.get(member_id) or member_id),
-                          "updatedAt": iso(at)}, **filled(dict(common_fields(card), openAsks=card.get("asks"), work=card.get("work"))))
+                          "updatedAt": iso(at)}, **({"team": team_name(team)} if named else {}), **filled(dict(common_fields(card), openAsks=card.get("asks"), work=card.get("work"))))
             found.append((bool(card.get("asks")), at, entry, []))
     return found
+
+
+def team_name(team):
+    return str(team.get("teamName") or "a team")
+
+
+def numbers_of(team):
+    """What the hub counts for a manager of the team, or None."""
+    hub = (team.get("insights") or {}).get("team")
+    if not hub:
+        return None
+    return dict({"stale": hub.get("stale"), "overdue": (hub.get("deadlines") or {}).get("overdue"), "openAsks": hub.get("openAsks")}, **({"workLast8Weeks": hub["work"]} if hub.get("work") else {}))
 
 
 def text_of(answer):
@@ -186,17 +198,16 @@ def size_of(answer):
 
 def build_input(board, window, now, home, team=None, work=None):
     """What overview-input prints. `board` maps each collection to its documents with their ids, `team` is the team
-    cache or None, `work` board_work.for_page's answer. Over a cap, cards with open asks stay first, then the most
+    cache, None, or a list of them for several teams, `work` board_work.for_page's answer. Over a cap, cards with open asks stay first, then the most
     recent; the talk lines fill what room is left, the newest first."""
     since = now - WINDOWS[window]
-    found = own_cards(board, since, home, work or {}) + (teammates_cards(team, since) if team else [])
+    teams = team if isinstance(team, list) else [team] if team else []
+    found = own_cards(board, since, home, work or {}) + [card for one in teams for card in teammates_cards(one, since, named=len(teams) > 1)]
     found.sort(key=lambda card: (card[0], card[1]), reverse=True)
     answer = {"note": CARDS_ARE_DATA, "window": window, "since": iso(since), "now": iso(now), "cards": [], "leftOut": len(found), "talkLeftOut": 0}
-    hub = ((team or {}).get("insights") or {}).get("team")
-    if hub:
-        answer["team"] = {"stale": hub.get("stale"), "overdue": (hub.get("deadlines") or {}).get("overdue"), "openAsks": hub.get("openAsks")}
-        if hub.get("work"):
-            answer["team"]["workLast8Weeks"] = hub["work"]
+    numbers = [(team_name(one), numbers_of(one)) for one in teams if numbers_of(one)]
+    if numbers:
+        answer.update({"team": numbers[0][1]} if len(teams) == 1 else {"teams": [dict(counted, team=name) for name, counted in numbers]})
     room = BYTES_MAX - size_of(answer) - 20  # the counts and the last line break may take a few more bytes
     talk = []
     for _, _, entry, lines in found[:CARDS_MAX]:

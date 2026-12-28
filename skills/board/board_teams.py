@@ -1,7 +1,7 @@
 """Several teams on one server, from a board: opening a team with a one-time link of the server's owner, the owner's
 list of teams, and the team's name (river_hub.py, "Several teams on one server"). And what an admin does to their own team:
 taking a member out, and closing it. `link` is the board's
-board_team.TeamLink, which asks the hub."""
+board_team.TeamLink, which asks the hub, and `teams` its board_memberships.Teams."""
 
 from board_cards import Refused
 
@@ -9,14 +9,14 @@ TOO_OLD = "the hub is older than 0.48.0"
 CANNOT_CLOSE = "the team's server is older than 0.59.1: update it first"
 
 
-def open_team(link, body):
+def open_team(teams, body):
     """POST /api/team/open {link, team, name, timeZone}: opens a team; this board is its first member, and its admin."""
     opening = {}
     for key, whose in (("team", "the team"), ("name", "you")):
         opening[key] = " ".join(body[key].split()) if isinstance(body.get(key), str) else ""
         if not opening[key]:
             raise Refused(400, "a new team needs a name for " + whose)
-    return link.join(body.get("link"), body.get("timeZone"), opening)
+    return teams.join(body.get("link"), body.get("timeZone"), opening)
 
 
 def rename(link, body):
@@ -68,5 +68,5 @@ def close_own(link, body):
     return answer
 
 
-ACTIONS = {"open": open_team, "rename": rename, "pass": make_pass}
+ACTIONS = {"rename": rename, "pass": make_pass}
 BY_THE_PERSON = {"remove": remove_member, "closeown": close_own, "close": close_team}

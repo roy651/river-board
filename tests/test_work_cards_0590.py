@@ -133,7 +133,7 @@ class WorkCardTest(TwoBoards):
         link = self.linked()
         self.assertEqual((link["member"]["name"], link["label"], link["title"], link["state"], link["private"], link["card"]), ("Alice", "W12", "Web shop", "idle", False, "w12"))
         tie = self.alice.card("w12")["teamCard"]
-        self.assertEqual(tie, {"id": self.card, "link": link["id"]})
+        self.assertEqual(tie, {"id": self.card, "link": link["id"], "inTeam": self.alice.call("GET", "/api/ping")[1]["team"]["key"]})
         self.assertEqual(self.alice.cli("update", "streams", "w12", "--data", '{"state": "running"}').returncode, 0)
         self.stands("running")
         # An open ask makes it the person's move, on the team card as on the board.

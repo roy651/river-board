@@ -4,6 +4,7 @@ Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_seen_by_0600.py
 """
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -63,6 +64,14 @@ class ToldTest(unittest.TestCase):
         told, items = board_seen_by.for_team(card, [{"askedBy": "team", "inTeam": PLATFORM}, {"askedBy": "claude"}], SHOP, {})
         self.assertEqual((told["blocked"], told["news"], "blockedBy" in told, "parent" in told, items), (board_seen_by.OUTSIDE, None, False, False, [{"askedBy": "claude"}]))
         self.assertEqual(board_seen_by.for_team(dict(card, parent="there"), [], PLATFORM, {"there": {}})[0], dict(card, parent="there"))
+
+
+class OnePlaceTest(unittest.TestCase):
+    def test_no_server_team_and_a_link_takes_its_files_from_its_folder(self):
+        for path in SKILL.glob("*.py"):
+            self.assertIsNone(re.search(r"\bserver\.team\b", path.read_text(encoding="utf-8")), path.name)
+        for name in ("board_team.py", "board_shared.py"):
+            self.assertIsNone(re.search(r"self\.(?:link\.)?board_dir / ", (SKILL / name).read_text(encoding="utf-8")), name)
 
 
 if __name__ == "__main__":

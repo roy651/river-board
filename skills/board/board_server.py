@@ -65,6 +65,7 @@ import board_stops
 import board_tabs
 import board_ask
 import board_links
+import board_memberships
 import board_session
 import board_share
 import board_shared
@@ -666,14 +667,17 @@ class Store:
         # Session name -> the conversation id of its waiter connected now, for a waiter that sent a plain id.
         self.waiter_ids = {}
         self.quiet_since = time.monotonic()
-        # Called with each card a write moves into done (not a restore): the team link tells the hub (board_team.py).
+        # What the teams of the board (board_memberships.Teams) hear and are asked.
+        # Called with each card a write moves into done (not a restore): the cards blocked by it wake.
         self.on_card_done = None
-        self.team_visibility = lambda: "public"  # the team's default (board_team.careful_visibility): what a card with no tick is
-        self.team_key = lambda: ""  # the team the board is on (board_team.team_key), for a draft to a teammate
+        self.team_visibility = lambda cards, entries: lambda card_id: "public"  # of the team that sees a card, its default: what a card with no tick is
+        self.team_key = lambda card_id=None, cards=None: ""  # the team that sees a card, for a draft to a teammate
+        self.with_sight_kept = lambda planned, seen_by="", restore=False: planned  # the batch, in which no card comes into another team's sight by nobody's word
+        self.on_home = lambda: None  # the home session may have another name
         # Called with each card a write deletes, a restore's too: the team link drops a hub track into it.
         self.on_card_deleted = None
         # Called after each batch, a restore's too, with the ids of the cards it touched (a card, its work record, or an
-        # item through its card) and whether it was a restore: the team link marks them for sharing (board_team.py).
+        # item through its card) and whether it was a restore: the team links mark them for sharing (board_team.py).
         self.on_write = None
         # What runs the turns of an agent that cannot wake by itself (board_driver.py). It looks after each batch.
         self.driver = None
@@ -718,8 +722,9 @@ class Store:
         data = view.see(collection, doc["id"], doc["data"])
         return doc if data is doc["data"] else dict(doc, data=data)
 
-    def write(self, writes, restore=False, by_session=False):
-        """`by_session`: a session's write, so an item made for a card it gives to another session says so."""
+    def write(self, writes, restore=False, by_session=False, seen_by=""):
+        """`by_session`: a session's write, so an item made for a card it gives to another session says so. `seen_by`: the key of the team that a press of the person's named,
+        so cards may come into its sight (board_memberships.Teams.with_sight_kept)."""
         with self.lock:
             # Each write is checked against the cards as the writes before it in the batch leave them, so a batch can
             # renumber a card and its children together (see move_under_writes).
@@ -740,6 +745,7 @@ class Store:
             if not restore:
                 planned = self.with_numbers(self.with_areas(board_agent_asks.with_push(self, board_waits.carried_on(self, self.with_read_digests(board_results.with_push(self, planned, now_iso()))), now_iso()), by_session))
                 planned = self.with_private_kept(planned)
+            planned = self.with_sight_kept(planned, seen_by, restore)
             self.commit(planned, restore)
             if restore:
                 self.number_old_items()
@@ -757,7 +763,9 @@ class Store:
             return planned
         before = {doc_id: doc["data"] for doc_id, doc in held.items()}
         docs = {doc_id: doc for doc_id, doc in dict(held, **written).items() if doc is not None}
-        for card_id, hidden_by in board_share.left_open(before, {doc_id: doc["data"] for doc_id, doc in docs.items()}, self.team_visibility()).items():
+        after, areas = {doc_id: doc["data"] for doc_id, doc in docs.items()}, [doc for collection, doc_id, doc in planned if (collection, doc_id) == ("meta", board_areas.DOCUMENT)]
+        entries = board_areas.entries_of(areas[0]) if areas else self.areas()
+        for card_id, hidden_by in board_share.left_open(before, after, self.team_visibility(after, entries), self.team_visibility(before, self.areas())).items():
             doc = docs[card_id]
             kept = dict(doc, data=dict(doc["data"], private=True), version=doc["version"] + (0 if card_id in written else 1))
             if card_id in written:
@@ -885,6 +893,7 @@ class Store:
         """The areas of the home session follow it to a new name (board.json's `session`). meta/homeSession keeps the name
         they were last written for; a board without areas has none. No session wakes: the cards are whose they were."""
         with self.lock:
+            self.on_home()
             home, record, before = self.home_session(), self.docs["meta"].get(board_areas.HOME), self.areas()
             known = record["data"].get("name") if record else None
             if not before or not home or known == home:
@@ -1056,17 +1065,20 @@ class Store:
             if not is_on_ice(data) or not (was or "onIce" in write["data"]):
                 data = {key: value for key, value in data.items() if key != "onIce"}
         if collection == "items" and not restore:
-            data = self.with_team(data, write["data"])
+            data = self.with_team(data, write["data"], cards)
+        # What the board wrote of a colleague's card into this one is known by `toldOf`, which a writer that sets the card whole does not know of.
+        if collection == "streams" and op == "set" and not restore and current and "toldOf" in current["data"] and "toldOf" not in data:
+            data = dict(data, toldOf=current["data"]["toldOf"])
         version = (current["version"] if current else 0) + 1
         return collection, doc_id, {"id": doc_id, "data": data, "version": version}
 
-    def with_team(self, data, written):
+    def with_team(self, data, written, cards=None):
         """An ask's draft for teammates is kept with the team it was written in, `toTeam`, since the ids in `to` are a team's own.
         A write that leaves a receiver named before as it is, on the ask or on a note, leaves the team as it is too."""
         if not board_notes.names_receivers(data):
             return dict(data, toTeam=None) if "to" in written else data
         named_now = ("to" in written or not board_notes.names_someone(data.get("to"))) and ("blocks" in written or not board_notes.names_receivers(dict(data, to=None)))
-        return dict(data, toTeam=self.team_key()) if named_now else data
+        return dict(data, toTeam=self.team_key(data.get("stream"), cards)) if named_now else data
 
     def new_id(self, collection):
         while True:
@@ -1584,7 +1596,7 @@ class Handler(BaseHTTPRequestHandler):
                                  "driven": store.driver.driven_names() if store.driver else [], "working": bool(store.driver and store.driver.working()),
                                  "version": self.server.version, "board": str(PAGE.resolve().with_name("board.py")),
                                  "installed": install[1]["version"] if install else None,
-                                 "published": published["version"] if published else None, "clone": clone, "team": self.server.team.info_for_ping(),
+                                 "published": published["version"] if published else None, "clone": clone, "team": self.server.teams.first().info_for_ping(), "teams": self.server.teams.listed(),
                                  "explain": board_explain.for_page(store), "signIn": board_sign_in.reminder() if store.count("page") else None,
                                  "phone": store.phone_view(), "shut": self.server.door.was_shut()},
                            self.cookie_for_older_page())
@@ -1596,20 +1608,24 @@ class Handler(BaseHTTPRequestHandler):
             # The link's state, and from the team cache (never waiting on the hub) the roster, today's overview,
             # fetchedAt (the last good hub read), hubOk and the team's areas. rosterError is why the last hub read failed
             # (board_team.roster_error).
-            link = board_team.files_tried(self.server.team.info)
+            # On a board with several teams `inTeam` names one, else it is the first one's. `teams` lists them all.
+            teams, asked = self.server.teams, self.query(url)
+            team = teams.named(asked) if asked.get("inTeam") else teams.first()
+            link = board_team.files_tried(team.info)
             answer = {"link": link, "members": None, "rosterError": "", "overview": None, "fetchedAt": None, "hubOk": False, "areas": []}
             if link["state"] != "not joined":
-                answer.update(self.server.team.cached_team())
-            self.send_json(200, answer)
+                answer.update(team.cached_team())
+            self.send_json(200, dict(answer, teams=teams.listed()))
         elif url.path == "/api/team/invites":
-            self.send_json(200, self.server.team.ask_hub("GET", "/api/invites"))
+            self.send_json(200, self.server.teams.named(self.query(url)).ask_hub("GET", "/api/invites"))
         elif url.path == "/api/team/server":
-            self.send_json(200, board_teams.server(self.server.team))  # the server's teams, for its owner
+            self.send_json(200, board_teams.server(self.server.teams.named(self.query(url))))  # the server's teams, for its owner
         elif url.path in ("/api/team/overview", "/api/team/cards", "/api/team/card", "/api/team/insights"):
             # Teammates' shared cards from the team cache: the overview, a member's cards (every member's without
             # member), one card; and the hub's insights as last read.
-            query = {key: values[0] for key, values in parse_qs(url.query).items() if key in ("since", "member", "id")}
-            self.send_json(200, self.server.team.cached(url.path[len("/api/team/"):], query))
+            asked = self.query(url)
+            query = {key: value for key, value in asked.items() if key in ("since", "member", "id")}
+            self.send_json(200, self.server.teams.named(asked).cached(url.path[len("/api/team/"):], query))
         elif url.path == "/api/work":
             self.send_json(200, {"work": board_work.for_page(store)})
         elif url.path == "/api/knowledge":
@@ -1642,6 +1658,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, doc if wants_all(url) else store.seen_by_agents(board_passed.View(store.docs), parts[2], doc))
         else:
             raise Refused(404, "no such address")
+
+    @staticmethod
+    def query(url):
+        return {key: values[0] for key, values in parse_qs(url.query).items()}
 
     def route_post(self, url):
         if url.path == "/open":
@@ -1794,7 +1814,7 @@ class Handler(BaseHTTPRequestHandler):
             # The team's discussions, for the page alone, reading too: a browser names its page in Origin, which `check_caller` compared.
             if body.get("page") is not True or self.headers.get("Origin") is None:
                 raise Refused(403, "a discussion is the team's: the person reads and writes there, on the board's page")
-            self.send_json(200, self.server.team.shared.act(url.path[len("/api/shared/"):], body))
+            self.send_json(200, self.server.teams.named(body).shared.act(url.path[len("/api/shared/"):], body))
         elif url.path.startswith("/api/team/"):
             self.send_json(200, self.team_action(url.path[len("/api/team/"):], body))
         elif url.path == "/api/update":
@@ -1813,7 +1833,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(400, "presence is {page: an id of 8 to 64 letters, digits, _ or -, active: true or false, tab: board or team}")
             self.server.store.set_presence(body["page"], body["active"], body.get("tab"))
             if body.get("tab") == "team":
-                self.server.team.wake_poll()  # the cache reads the hub at once when its last read is older than 15 s
+                for link in self.server.teams.links():
+                    link.wake_poll()  # the cache reads the hub at once when its last read is older than 15 s
             self.send_json(200, {"active": self.server.store.page_in_use()})
         elif url.path == "/api/connect":
             # Connect or "Not this one" on the page: {page, sid, answer, name}.
@@ -1873,9 +1894,12 @@ class Handler(BaseHTTPRequestHandler):
         raise Refused(404, "no such address")
 
     def team_action(self, action, body):
-        team = self.server.team
+        teams = self.server.teams
         if action == "join":
-            return team.join(body.get("link"), body.get("timeZone"))
+            return teams.join(body.get("link"), body.get("timeZone"))
+        if action == "open":
+            return board_teams.open_team(teams, body)
+        team = teams.named(body, action)
         if action == "leave":
             return team.leave()
         if action == "invite":
@@ -2217,6 +2241,12 @@ def team_cache(link):
     return cache
 
 
+def team_caches(teams):
+    """team_cache of each team the board is on: None for none, one alone for one, else a list."""
+    found = [cache for cache in (team_cache(link) for link in teams.links()) if cache is not None]
+    return found if len(found) > 1 else found[0] if found else None
+
+
 def old_entries(store, project):
     """How many entries of what the person keeps ask whether they are still true. The digest comes also when that cannot be read."""
     try:
@@ -2226,10 +2256,10 @@ def old_entries(store, project):
         return 0
 
 
-def run_server_cards(store, link, project):
+def run_server_cards(store, teams, project):
     """Makes the board's morning digest card once, then runs the cards the server runs itself (repeat.by "server")
     at the start and once a minute. See board_digest.py. A run that fails is tried again at the next minute. The
-    digest's Team section reads the link's cache."""
+    digest's Team section reads the caches of the links."""
     import board_digest  # here, not at the top: board_digest imports board.py, which imports this file
     meters = lambda: read_meters(store.data_dir.parent, None)  # the newest meters file
     try:
@@ -2238,11 +2268,11 @@ def run_server_cards(store, link, project):
         print("The morning digest card was not made: " + repr(error), file=sys.stderr, flush=True)
     while True:
         try:
-            board_digest.run_due(store, meters=meters, team=lambda: team_cache(link), to_confirm=lambda: old_entries(store, project))
+            board_digest.run_due(store, meters=meters, team=lambda: team_caches(teams), to_confirm=lambda: old_entries(store, project))
         except Exception as error:
             print("The morning digest did not run: " + repr(error), file=sys.stderr, flush=True)
         try:
-            link.ask_quiet_waits()
+            teams.ask_quiet_waits()
         except Exception as error:
             print("The waits for an answer were not looked at: " + repr(error), file=sys.stderr, flush=True)
         time.sleep(60)
@@ -2275,7 +2305,7 @@ class BoardHTTPServer(ThreadingHTTPServer):
         """Ends what every browser was given: `board.py start --new-key`. The open pages lose their streams, and their key opens nothing more."""
         self.token = secrets.token_urlsafe(32)
         write_server_file(self.store.data_dir.parent / "server.json", self.server_port, self.token)
-        self.team.own_tokens = [self.token, board_door.page_key(self.token)]
+        self.teams.own_tokens = [self.token, board_door.page_key(self.token)]
         self.door.forget_keys()
         with self.store.lock:
             for role, _, stream in self.store.streams:
@@ -2327,13 +2357,13 @@ def main():
     atexit.register(board_explain.end_child)
     write_server_file(server_file, server.server_port, server.token)
     register(project, board_dir.parent / "board.json")
-    server.team = board_team.TeamLink(server.store, board_dir, lambda: server.store.count("page"))
-    server.team.own_tokens = [server.token, board_door.page_key(server.token)]
+    server.teams = board_memberships.Teams(server.store, board_dir, lambda: server.store.count("page"))
+    server.teams.own_tokens = [server.token, board_door.page_key(server.token)]
     threading.Thread(target=stop_when_idle, args=(server.store, args.idle_seconds), daemon=True).start()
-    threading.Thread(target=run_server_cards, args=(server.store, server.team, project), daemon=True).start()
+    threading.Thread(target=run_server_cards, args=(server.store, server.teams, project), daemon=True).start()
     threading.Thread(target=sync_work, args=(server.store,), daemon=True).start()
     threading.Thread(target=watch_presence, args=(server.store,), daemon=True).start()
-    server.team.start()
+    server.teams.start()
     server.store.usage = board_usage.Usage(server.store, board_dir, project)
     server.store.usage.start()
     server.store.driver.start()

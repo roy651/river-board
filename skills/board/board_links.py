@@ -1,5 +1,5 @@
 """Work cards of a team card: `WorkCards`, one part of board_shared.SharedCards. An ordinary card of the person's board carries `teamCard`
-{id: the team card, link: this link's own id on the hub}, and the team card lists it with whose it is, its label, title and state.
+{id: the team card, link: this link's own id on the hub, inTeam: the team's key}, and the team card lists it with whose it is, its label, title and state.
 
 Only this board tells the hub how its cards stand. `follow` compares each with what the hub holds (the board's copy of the team card) and sends what differs through
 the outbox, so it also goes out after the hub was away. Of each card one change waits there at most, the last. A card that the team does not see
@@ -78,9 +78,10 @@ class WorkCards:
         return self.link_to_hub.store
 
     def mine(self, team_card=None):
-        """The cards of this board on a team card, or on any."""
+        """The cards of this board on a team card of this team, or on any."""
         with self.store.lock:
-            return [doc for doc in self.store.docs["streams"].values() if link_of(doc["data"]) and team_card in (None, link_of(doc["data"])["id"])]
+            ours = self.link_to_hub.whose()
+            return [doc for doc in self.store.docs["streams"].values() if link_of(doc["data"]) and team_card in (None, link_of(doc["data"])["id"]) and ours(link_of(doc["data"]))]
 
     def told(self, card_id, view, backlog=False):
         """What the hub is told of this card. It has a label and a title only when the team sees the card on the team's page as well; an archived one is
@@ -112,11 +113,12 @@ class WorkCards:
             why = ("no such card on this board" if doc is None else "a team card is no work card" if doc["data"].get("team") is not None else "a recurring card is never done" if recurring(doc)
                    else "it is archived" if doc["data"].get("archived") else "")
             before = link_of(doc["data"]) if doc else None
-        if before and before["id"] == team_card:
+        if before and before["id"] == team_card and self.link_to_hub.is_ours(before):
             return {"work": doc["id"], "again": True}
         if why or before:
             raise Refused(409, why or "it is a work card of another team card already")
-        ref = {"id": team_card, "link": "work-" + hashlib.sha256((press + "\n" + doc["id"]).encode("utf-8")).hexdigest()[:24]}  # the same for the same press
+        ref = {"id": team_card, "link": "work-" + hashlib.sha256((press + "\n" + doc["id"]).encode("utf-8")).hexdigest()[:24],  # the same for the same press
+               "inTeam": self.link_to_hub.key_now()}
         self.unqueue(ref)
         try:  # an id of its own for each try, since one that was undone in between is no repeated press for the hub
             self.shared.to_hub("link", press + "-" + secrets.token_hex(4), card=team_card, link=ref["link"], **self.told(doc["id"], self.link_to_hub.view(), self.is_backlog(team_card)))
@@ -219,7 +221,7 @@ class WorkCards:
     def deleted(self, doc):
         """The store's hook: a card is deleted. Called with the store's lock held."""
         ref = link_of(doc["data"])
-        if ref and not self.is_backlog(ref["id"]):  # of a backlog card the person is asked first, and how it stood stays
+        if ref and self.link_to_hub.is_ours(ref) and not self.is_backlog(ref["id"]):  # of a backlog card the person is asked first, and how it stood stays
             try:
                 self.queue(UNLINK, ref)
             except board_team.LocalFile:

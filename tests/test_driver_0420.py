@@ -77,6 +77,7 @@ class DriverTest(BoardTest):
         self.server.store = self.store = board_server.Store(folder / "data", self.project / ".claude" / "board.json")
         self.server.token, self.server.version, self.server.project = "token", board_server.plugin_version(), self.project
         self.server.team = board_team.TeamLink(self.store, folder, lambda: 0)
+        self.server.teams = self.server.team.teams
         self.store.driver = board_driver.Driver(self.store, folder, self.project)
         board_server.write_server_file(folder / "server.json", self.server.server_port, "token")
         self.info = {"port": self.server.server_port, "token": "token"}
