@@ -148,8 +148,9 @@ class KnowledgeCase(DiscussionCase):
         texts = [self.hook(member, adapter, event, sid=("%08d" % number) + "-9dad-11d1-80b4-00c04fd430c8") for number, adapter in enumerate(("claude", "codex", "bob", "antigravity")) for event in ("start", "list", "prompt")] + [self.wakes(member)]
         names = list(self.own(member))
         for command in [["knowledge", "list"], ["knowledge", "find", WORD], ["knowledge", "find", SECOND], ["knowledge", "find", "prices"], ["knowledge", "compare"], ["knowledge", "skills"], ["status"], ["check"], ["list", "streams"], ["list", "items"],
-                        ["snapshot"], ["push-text", "--named"], ["team", "status"], ["doctor"], ["overview-input"], ["digest"], ["sessions"]] + [["knowledge", "get", name] for name in names]:
+                        ["snapshot"], ["push-text", "--named"], ["doctor"], ["overview-input", "--since", "7d"], ["get", "streams", "w12"] if "w12" in member.docs("streams") else ["get", "meta", "board"], ["digest"], ["sessions"]] + [["knowledge", "get", name] for name in names]:
             result = member.cli(*command)
+            self.assertNotIn("usage: ", result.stderr, command)   # else it said nothing at all, and nothing would be proved
             texts.append(result.stdout + result.stderr)
         for collection in ("streams", "items", "talk", "meta", "log", "pins", "reads"):
             texts.append(json.dumps(member.call("GET", "/api/docs/" + collection + "?whole=1")[1], ensure_ascii=False))
