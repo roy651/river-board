@@ -63,6 +63,8 @@ import board_sign_in
 import board_steps
 import board_stops
 import board_tabs
+import board_ask
+import board_links
 import board_shared
 import board_team
 import board_trust
@@ -127,7 +129,7 @@ STAND_IN = """
 
   // What a person's press waits for ends after WAIT_MS without an answer, so that their button comes back. A press has an id,
   // so the same one again writes nothing twice. Explain, and what asks the hub first, may take longer.
-  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "close", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/done", "team/writeback", "team/passon", "shared/list", "shared/read", "shared/mark", "shared/line"].map(name => "/api/" + name);
+  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "close", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/done", "team/writeback", "team/passon", "shared/list", "shared/read", "shared/mark", "shared/line", "shared/ask", "shared/putaway"].map(name => "/api/" + name);
   async function ask(path, options) {
     if (!SENDS.includes(path) && !path.startsWith("/api/docs/")) return fetch(path, options);
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), WAIT_MS);
@@ -139,7 +141,7 @@ STAND_IN = """
     const response = await ask(path, { method, headers: HEADERS, body: body ? JSON.stringify(body) : undefined });
     const answer = await response.json().catch(() => ({}));
     // `held`: what looks like a secret in a note, which Send anyway names (board_team.refuse_secret).
-    if (!response.ok) throw Object.assign(new Error(answer.error || "the board's server answered " + response.status), answer.held ? { held: answer.held } : {}, answer.present ? { present: answer.present } : {});
+    if (!response.ok) throw Object.assign(new Error(answer.error || "the board's server answered " + response.status), answer.held ? { held: answer.held } : {}, answer.present ? { present: answer.present } : {}, answer.taker ? { taker: answer.taker } : {});
     return answer;
   }
   // `page`: the person wrote it (board_waits.note_writer).
@@ -336,7 +338,8 @@ STAND_IN = """
     // The ice box (board_ice.py): {action: "put", card}, or {action: "add", text, owner, area, press} for an idea. Take off
     // ice is `reopen` without a text.
     ice: (body) => call("POST", "/api/ice", body),
-    // The team's discussions (board_shared.py), one address per act: list, read, mark, create, line, withdraw, summary, close, open, delete, drop, people.
+    // The team's discussions (board_shared.py), one address per act: list, read, mark, create, line, withdraw, summary, close, open, delete, drop, people, ask, putaway
+    // (board_ask.py), suggest, accept, decline, takeback, link, unlink (board_links.py), put, ready, take, giveback, finish (board_backlog.py).
     shared: (act, body) => call("POST", "/api/shared/" + act, Object.assign({ page: true }, body)),
     onShared(callback) { sharedListeners.push(callback); },
     // What the person keeps (board_keep.py): the drawer, or one entry whole by its name, and {action: keep, draft, save, drop, ice, unice}.
@@ -909,6 +912,8 @@ class Store:
                         touched.add(doc_id)
                     elif collection == "items":
                         touched |= {version["data"]["stream"] for version in (before, doc) if version and isinstance(version["data"].get("stream"), str)}
+                    elif collection == "talk" and doc and str(doc["data"].get("stream")).startswith(board_ask.ID):
+                        touched.add(doc["data"]["stream"])  # an answer on a discussion, which the pages and the phone hear of
                 if touched:
                     try:
                         self.on_write(touched, restore)
@@ -1462,6 +1467,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(refusal.status, {"error": str(refusal), "given": True})
         except board_shared.Changed as refusal:
             self.send_json(refusal.status, {"error": str(refusal), "present": refusal.present})
+        except board_shared.Taken as refusal:
+            self.send_json(refusal.status, {"error": str(refusal), "taker": refusal.taker})
         except board_team.Held as refusal:
             self.send_json(refusal.status, {"error": str(refusal), "held": refusal.held})
         except Refused as refusal:
@@ -1612,6 +1619,9 @@ class Handler(BaseHTTPRequestHandler):
                     board_waits.note_writer(store, writes, person)
                 if not person and not restore:
                     board_passed.check_writes(store, writes, merge)
+                if not restore:  # not the page's either: it has its own address for both (/api/shared/ask and link)
+                    board_ask.check_writes(store, writes)
+                    board_links.check_writes(store, writes, merge)
                 notes = [] if person or restore else board_close.check_writes(store, writes)
                 results = store.write(writes, restore=restore, by_session=not person and not restore)
                 if store.driver:
@@ -2073,6 +2083,7 @@ def team_cache(link):
     with link.cache_lock:
         cache = json.loads(json.dumps(link.cache))
     cache["memberId"] = cache.get("memberId") or team.get("memberId")
+    cache["backlogReady"] = link.shared.backlog.ready()
     return cache
 
 

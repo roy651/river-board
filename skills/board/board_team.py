@@ -83,6 +83,7 @@ import board_items
 import board_notes
 import board_platform
 import board_share
+import board_links
 import board_shared
 import board_waits
 import board_work
@@ -96,7 +97,7 @@ SENT_KEPT = 500            # FYI notes remembered, the newest
 RESTORED_FILE = "team_restored"  # there while a restore's sharing question is not in team_state.json yet
 CACHE_FILE = "team_cache.json"  # in data/; its name in .gitignore matches it there
 TEAM_FILES = (TEAM_FILE, STATE_FILE, OUTBOX_FILE, QUARANTINE_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, RESTORED_FILE, CACHE_FILE, "team_cards/", "team_cards.json", "team_marks.json")  # the last three: board_shared.py
-FEATURES = "cards,shared"  # announced on the event stream, so the hub sends this board the team event, and those of discussions
+FEATURES = "cards,shared,backlog"  # announced on the event stream, so the hub sends this board the team event, and those of discussions
 QUIET_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_QUIET_SECONDS", 5))  # cards go out after this long without a change ...
 MOST_SECONDS = 30          # ... or this long after the first change, whichever comes first
 POST_CARDS_MAX = 512 * 1024
@@ -747,8 +748,10 @@ class TeamLink:
         team = self.team()
         if team is not None and not self.removed() and not self.leaving():
             try:
+                self.shared.work.before_leaving()
                 self.flush(team)
             except LocalFile:
+                self.shared.work.leaving = False
                 raise  # nothing was left yet: the person hears it and can press again
             except (OSError, http.client.HTTPException):
                 pass  # the hub is away
@@ -1143,7 +1146,7 @@ class TeamLink:
                 outbox = self.read_outbox()
                 if not outbox:
                     return
-                entry = outbox[0]
+                entry = self.shared.work.as_now(outbox[0])
                 try:
                     status, answer = hub_request(team["hub"], team["token"], "POST", entry["path"], entry["body"])
                 except (OSError, http.client.HTTPException) as error:
@@ -1164,7 +1167,9 @@ class TeamLink:
                     continue
                 if entry["path"] == board_shared.LINE and self.shared.goes_without(entry, status, answer):
                     continue
-                if status != 200:
+                if entry["path"] in board_links.PATHS:
+                    self.shared.work.answered(entry, status)
+                elif status != 200:
                     self.error = "the hub refused a change for good (" + str(status) + "): " + str(answer.get("error"))
                     self.refused(entry, self.error)
                 elif entry["path"] == "/api/send":
@@ -1327,6 +1332,7 @@ class TeamLink:
                 if self.team() is None:
                     self.restore_unasked = False
                     return
+                self.shared.cards_written(self.with_descendants(card_ids))  # a card is private through its parent too
                 self.ask_after_restore()
                 with self.share_lock:
                     marked, now = self.with_descendants(card_ids), time.monotonic()
@@ -1531,6 +1537,7 @@ class TeamLink:
         if self.store is not None:
             self.reconcile_due = True  # first, since a second try finds the visibility changed and ends above
             self.wake.set()
+            self.shared.cards_written(list(self.store.docs["streams"]))
             self.judge_removals(list(self.store.docs["streams"]))
 
     def sync_cards(self, team):
@@ -1729,6 +1736,7 @@ class TeamLink:
         self.restore_was_asked()
         self.reconcile_due = True
         self.wake.set()
+        self.shared.cards_written(list(self.store.docs["streams"]))  # what the team sees of a card, it sees of a work card
         return {"sharing": "on", "ticked": len(writes)}
 
     def set_visibility(self, body):
@@ -2741,6 +2749,7 @@ class TeamLink:
         """Called by the store when a card is deleted: a hub track that followed into it (a tracking card, or a card
         blocked by a teammate's card) is dropped."""
         track, blocked_by = tracked_of(doc), doc["data"].get("blockedBy")
+        self.shared.work.deleted(doc)
         if track is not None:
             self.queue_untrack(track["member"], track["card"], doc["id"])
         elif isinstance(blocked_by, dict) and blocked_by.get("member"):
