@@ -6189,7 +6189,7 @@ let soonTimer = 0;
 function renderSoon() { if (!soonTimer) soonTimer = setTimeout(render, EVENTS_TOGETHER_MS); }
 // While the mouse button is down nothing is drawn, whoever asks: a button drawn anew under it would lose the press. It is drawn once the button is up.
 function pressEnds() { state.pressing = false; if (state.drawLater) { state.drawLater = false; renderSoon(); } }
-document.addEventListener("pointerdown", () => { state.pressing = true; }, true);
+document.addEventListener("pointerdown", (ev) => { if (ev.isTrusted) state.pressing = true; }, true);  // one that a script makes holds no button
 for (const name of ["pointerup", "pointercancel", "dragend", "blur"]) window.addEventListener(name, (ev) => { if (name !== "blur" || ev.target === window) pressEnds(); }, true);
 document.addEventListener("pointermove", (ev) => { if (state.pressing && !ev.buttons) pressEnds(); }, { capture: true, passive: true });  // let go where the page hears nothing of it, as over a scroll bar
 function render() {
