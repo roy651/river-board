@@ -827,7 +827,12 @@ button.logtxt:hover { color: var(--accent); }
 .noterow.choice { align-items: center; }
 /* The paper clip that attaches files (see attachButton) stands beside its box, at the box's foot, and what sends it after them. All of it goes by the
    row's own width: under 480px the box and the clip fill a line, and where the box would have less than 160px the clip goes down to the buttons. */
-.attachbtn { box-sizing: border-box; min-width: var(--clip); min-height: var(--clip); justify-content: center; align-self: flex-end; }
+.attachbtn { position: relative; border: 1px solid var(--button-line); border-radius: 4px; background: var(--button); box-sizing: border-box; min-width: var(--clip); min-height: var(--clip); justify-content: center; align-self: flex-end; }
+.attachbtn:hover { border-color: var(--fg); background: var(--button-strong); }
+.attachbtn:active { background: var(--button-held); }
+.attachbtn:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.attachbtn input { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); box-sizing: border-box; margin: 0; padding: 0; opacity: 0; font-size: 0; cursor: pointer; }
+.attachbtn input::file-selector-button { cursor: pointer; }
 .noterow, .boxrow { --clip: 32px; }
 @media (pointer: coarse), (max-width: 520px) { .noterow, .boxrow { --clip: 40px; } }
 .boxrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -1008,11 +1013,12 @@ mark.hit { background: var(--warn-soft); color: inherit; }
 a { color: var(--accent); overflow-wrap: anywhere; }
 .pathchip { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; padding: 0 2px 0 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
 .pathchip code { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
-.pathchip button { font-size: 11px; padding: 0 6px; border: 0; background: none; color: var(--muted); }
-.pathchip button:hover { color: var(--fg); }
+.pathchip :is(button, .openfile) { font-size: 11px; padding: 0 6px; border: 0; background: none; color: var(--muted); }
+.pathchip :is(button, .openfile):hover { color: var(--fg); }
 .pathchip:has(.pathpair) { flex-wrap: wrap; }
 .pathpair { display: inline-flex; gap: 4px; white-space: nowrap; }
-.pathchip button[id] { color: var(--accent); }
+.pathchip .openfile[id] { color: var(--accent); text-decoration: none; }
+.pathchip a.openfile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .folderask { display: flex; flex-direction: column; gap: 8px; width: fit-content; max-width: 100%; margin: 4px 0; padding: 10px 12px; border: 1px solid var(--warn); border-radius: 4px; background: var(--warn-soft); font-size: 13px; }
 .folderask code { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
 .openrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
@@ -1361,7 +1367,6 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
 <div class="movednote" id="movedNote" role="status" hidden><span id="movedText"></span><button type="button" class="small" id="movedUndo">Undo</button></div>
 <button class="primary pinsel" id="pinSel" hidden>Pin selection</button>
 <button type="button" class="askbtn asksel" id="askSel" hidden aria-label="Explain the selection" title="Explain the selection">?</button>
-<input type="file" id="fileChooser" multiple hidden>
 <template id="clipIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></template>
 <template id="pinIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></template>
 <template id="keepIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></template>
@@ -2270,7 +2275,7 @@ function timed(tag, cls, text) { const e = el(tag, cls); e.append(zoneTimes(text
 
 // Open and Show in Finder on the paths of a card (board_files.py on the server). The page asks once per card shown which of its paths
 // name a file that may be opened, all in one request, and again when the card changed. Nothing is read before a press.
-const filesOf = {};  // card id -> { key: what was asked last, found: Map of a path -> { path: the real one, kind }, { why } or { folder, kind }, show: the button's words }
+const filesOf = {};  // card id -> { key: what was asked last, found: Map of a path -> { path: the real one, kind, address: what its link opens }, { why } or { folder, kind }, show: the button's words }
 let filesInPane = "";
 let folderAsk = null;   // the open question whether files of a session's folder may be opened: { card, id: of the button }
 let fileSaid = null;    // why the last press opened nothing: { id: of the button, words }
@@ -2322,9 +2327,17 @@ function fileButton(s, chip, id) {
   if (fileSaid && fileSaid.id === id) { const said = el("span", "err", fileSaid.words); said.setAttribute("role", "status"); chip.append(said); }
   if (!file) return;
   if (file.why) { chip.title = file.why; return; }
-  const words = file.kind !== "other" ? "Open" : known.show, b = el("button", null, words + (file.folder ? "..." : "")), pair = el("span", "pathpair");
-  b.type = "button"; b.id = id; b.title = words + ": " + (file.path || path);
+  const words = file.kind !== "other" ? "Open" : known.show, b = el(file.address ? "a" : "button", "openfile", words + (file.folder ? "..." : "")), pair = el("span", "pathpair");
+  b.id = id; b.title = words + ": " + (file.path || path);
+  // A real link: the browser opens the tab itself, without a script of the page. The server gives the file, or the page that says why not.
+  if (file.address) { b.href = file.address; b.target = "_blank"; b.rel = "noopener noreferrer"; }
+  else b.type = "button";
   b.addEventListener("click", () => {
+    if (file.address) {
+      fileSaid = pressCounts() ? null : { id, words: PRESS_NOT_COUNTED + " If no tab opened, open it with a right click." };
+      setTimeout(render, 0);  // after the link has done its work
+      return;
+    }
     if (!file.folder) { openFile(id, path, file); return; }
     folderAsk = folderAsk && folderAsk.id === id ? null : { card: s.id, id }; render(); if (folderAsk) focusFirst("folderno");
   });
@@ -2342,7 +2355,10 @@ function folderQuestion(id, path, file) {
   box.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); close(); } });
   row.append(yes, no); box.append(words, row); return box;
 }
-// Opens a file, or shows it in its folder. With `file.folder` the person has just said yes to that folder.
+// A browser opens a new tab or its choice of files only for a press that it counts as the person's own. Where it did not count one, the page says so.
+const PRESS_NOT_COUNTED = "The browser did not count this as a press of yours.";
+function pressCounts() { return !navigator.userActivation || navigator.userActivation.isActive; }
+// Shows a file in its folder. With `file.folder` the person has just said yes to that folder, and the file opens.
 async function openFile(id, path, file) {
   // The tab is opened within the press, or the browser holds it back, and gets its address with the server's answer.
   const opens = file.kind !== "other", tab = opens ? window.open("", "_blank") : null;
@@ -2351,7 +2367,7 @@ async function openFile(id, path, file) {
   try {
     if (file.folder) { await window.board.files.allow(path, file.folder); forgetAllAsked(); }
     if (!opens) await window.board.files.show(path);
-    else if (!tab) throw new Error("The browser held back the new tab. Allow pop-ups for the board's page.");
+    else if (!tab) throw new Error("The browser held back the new tab. Files from this folder open now: press Open.");
     else tab.location.replace(location.origin + (await window.board.files.open(path)).address);
   } catch (e) {
     if (tab) tab.close();
@@ -2706,6 +2722,7 @@ function acceptFiles(box, draft, redraw, closed = () => false) {
     }
     if (closed()) sayBelow("This ask is closed, " + andWords(files.map(file => file.name)) + (files.length === 1 ? " was" : " were") + " not attached.");
   };
+  take.say = (words) => { draft.fileNote = words; redraw(); };
   const filesOf = (transfer) => Array.from(transfer && transfer.files || []);
   const hasText = (transfer) => !!(transfer && transfer.getData && transfer.getData("text/plain"));
   box.addEventListener("paste", (ev) => { const files = filesOf(ev.clipboardData); if (files.length && !hasText(ev.clipboardData)) { ev.preventDefault(); return take(files); } });
@@ -2713,17 +2730,18 @@ function acceptFiles(box, draft, redraw, closed = () => false) {
   box.addEventListener("drop", (ev) => { const files = filesOf(ev.dataTransfer); if (files.length) { ev.preventDefault(); return take(files); } });
   return take;
 }
-// The button that opens the system's choice of files for a text box. `take` is what acceptFiles gave for that box. All boxes share
-// the page's one file input, since a card can be drawn anew while the choice is open.
+// The paper clip beside a text box. `take` is what acceptFiles gave for that box. A real file input lies unseen over the icon, so the browser opens
+// its choice of files itself, without a script of the page. A box keeps its input when the card is drawn anew, so a choice that is open then is not lost.
+const attachInputs = {};  // box id -> its input
 function attachButton(boxId, take) {
-  const b = el("button", "iconbtn attachbtn"); b.type = "button"; b.id = "attach-" + boxId; b.title = "Attach files"; b.setAttribute("aria-label", "Attach files");
-  b.append(document.getElementById("clipIcon").content.firstElementChild.cloneNode(true));
-  b.addEventListener("click", () => {
-    const chooser = document.getElementById("fileChooser");
-    chooser.value = "";  // else the same file chosen again is no change
-    chooser.onchange = () => take(Array.from(chooser.files));
-    chooser.click();
-  });
+  const b = el("span", "iconbtn attachbtn"), input = attachInputs[boxId] || (attachInputs[boxId] = el("input"));
+  input.type = "file"; input.multiple = true; input.id = "attach-" + boxId; input.title = "Attach files"; input.setAttribute("aria-label", "Attach files");
+  input.onclick = () => { if (!pressCounts()) take.say(PRESS_NOT_COUNTED + " Drop or paste the file here."); };
+  input.onchange = () => {
+    const files = Array.from(input.files); input.value = "";  // else the same file chosen again is no change
+    if (files.length) take(files);
+  };
+  b.append(document.getElementById("clipIcon").content.firstElementChild.cloneNode(true), input);
   return b;
 }
 // One file: an image as a thumbnail that opens the full image in a new tab, any other file as a chip that downloads
@@ -2790,7 +2808,7 @@ function enterSends(box, send, mayBeEmpty) {
   box.addEventListener("keydown", (ev) => {
     if (ev.key !== "Enter" || ev.shiftKey || ev.isComposing || ev.keyCode === 229) return;
     ev.preventDefault();
-    if (box.value.trim() || mayBeEmpty && mayBeEmpty()) send();
+    if (box.value.trim() || mayBeEmpty && mayBeEmpty(ev)) send();
   });
 }
 // A write that got no answer at all (fetch rejects with a TypeError: the server is down) says so. The message starts
@@ -2815,6 +2833,13 @@ async function sendOnce(key, send) {
   if (sendingNow.has(key)) return;
   sendingNow.add(key);
   try { await send(); } finally { sendingNow.delete(key); render(); }
+}
+// Takes away the draft of a form that was sent, and says whether it did: with words typed since the press it stays, for another one. `sent`: draftHolds at the press.
+function draftHolds(d) { return JSON.stringify([d.title, d.reply]); }
+function dropSent(key, d, sent) {
+  if (drafts[key] === d && draftHolds(d) !== sent) { d.sentAs = null; return false; }
+  if (drafts[key] === d) delete drafts[key];
+  return true;
 }
 // What the person sent from a box and the board has not answered yet: the box's key in `drafts` -> [{said: what the press sends, as
 // text, press: its id, at: when it was pressed, shown: {choice, reply, files} for the line that says it is being sent, fromBox: what
@@ -8512,7 +8537,8 @@ function openDrawer(s) { document.getElementById(onIce(s) ? "iceFold" : "archive
 function iceRoute() { return !!(window.board && window.board.ice) && state.canWrite; }
 function icedCards(tab) { return state.streams.filter(s => onIce(s) && inTab(s, tab)).sort((a, b) => b.onIce.localeCompare(a.onIce)); }
 function drawIce(iced, draw) {
-  document.getElementById("iceSec").hidden = teamOn || !!state.query || !(iced.length || iceRoute());
+  // Not on the team's tab: a card there is the person's own, and one written there would lie on another tab, out of sight.
+  document.getElementById("iceSec").hidden = teamOn || !!state.query || isTeamKey(shownTab) || !(iced.length || iceRoute());
   document.getElementById("iceSum").textContent = "Your backlog" + (iced.length ? " " + iced.length : "");
   document.getElementById("iceForm").hidden = !iceRoute();
   const line = document.getElementById("iceIdea"), idea = (drafts[ICE_IDEA] || { reply: "" }).reply;
@@ -10285,7 +10311,7 @@ function leaveQuestion(link) {
 // What the person wrote for discussions and is not posted: on its way, refused, or still in a box.
 function unpostedWords(onTheirWay) {
   const begun = new Set(Object.keys(drafts).map(key => DISC_DRAFT.exec(key)).filter(Boolean).map(found => found[2])), form = drafts[NEW_DISC];
-  const count = onTheirWay + discs.refused.length + [...begun].reduce((n, id) => n + discWords(id).length, 0) + (form && form.reply.trim() ? 1 : 0);
+  const count = onTheirWay + discs.refused.length + [...begun].reduce((n, id) => n + discWords(id).length, 0) + (form && (form.reply + (form.title || "")).trim() ? 1 : 0);
   return count ? "\n\n" + plural(count, "text") + " of yours for discussions " + (count === 1 ? "is" : "are") + " not posted yet. " + (onTheirWay ? "What is on its way goes out first, if the server answers. " : "") + "What is not posted by then you can copy afterwards, on the page this button is on." : "";
 }
 function leaveButton(link) {
@@ -11519,10 +11545,11 @@ function discSummaryForm(s, whole, d) {
   const ready = () => { save.disabled = sendingNow.has("sum:" + s.id) || !title.value.trim(); };
   save.id = "sumsave-" + s.id; cancel.id = "sumcancel-" + s.id; ready();
   const go = (anyway) => sendOnce("sum:" + s.id, async () => {
-    const body = Object.assign({ version: summary.version, text: d.reply, title: d.title }, from ? { suggestion: from.id } : {});
+    const body = Object.assign({ version: summary.version, text: d.reply, title: d.title }, from ? { suggestion: from.id } : {}), sent = draftHolds(d);
     try {
       await window.board.shared(d.suggest ? "suggest" : from ? "accept" : "summary", Object.assign({ card: s.disc.id, press: pressId(d, JSON.stringify(body)) }, body, anyway ? { sendAnyway: anyway } : {}));
-      delete drafts["sum:" + s.id]; clearSendFailure(); await readDiscs();
+      if (!dropSent("sum:" + s.id, d, sent) && !d.suggest) d.version = summary.version + 1;  // goes on from the text just saved
+      clearSendFailure(); await readDiscs();
     } catch (e) {
       if (e && e.present && discWhole[s.disc.id]) Object.assign(discWhole[s.disc.id].card, { summary: e.present });
       else if (!heldBack(d, e)) discWrong(d, e);
@@ -11853,10 +11880,10 @@ function showNewDisc() {
   const backlog = d.kind === "backlog", heading = backlog ? "New backlog card" : "New discussion";
   if (document.getElementById("discHeading").textContent !== heading || !document.getElementById("discHint").textContent) {
     document.getElementById("discHeading").textContent = heading;
-    discText1.placeholder = backlog ? "What it is about, for whoever takes it" : "The first line. @ and a name tells that person"; discText1.setAttribute("aria-label", backlog ? "What it is about" : "The first line of its chat");
-    document.getElementById("discHint").textContent = backlog ? "Everybody on the team sees it, writes there and makes it ready. You keep its summary." : "Everybody on the team sees it and can write there. You keep its summary, and close it with a sentence.";
+    discText1.placeholder = backlog ? "What it is about, for whoever does it" : "The first line. @ and a name tells that person"; discText1.setAttribute("aria-label", backlog ? "What it is about" : "The first line of its chat");
+    document.getElementById("discHint").textContent = backlog ? "Everybody on the team sees it, can write there and mark it as ready. You keep its summary." : "Everybody on the team sees it and can write there. You keep its summary, and close it with a sentence.";
     if (backlog) discText1.dataset.nonames = "yes"; else delete discText1.dataset.nonames;
-    document.getElementById("discPost").textContent = backlog ? "Put it in the backlog" : "Post to the team"; discStateBox.hidden = !backlog; discText1.dispatchEvent(new Event("input"));
+    document.getElementById("discPost").textContent = backlog ? "Put it in the team backlog" : "Post to the team"; discStateBox.hidden = !backlog; discText1.dispatchEvent(new Event("input"));
   }
   if (backlog) discStateBox.value = d.choiceOfState || "idea";
   document.getElementById("discWrong").replaceChildren(...heldLine(d, postNewDisc, "Post anyway"), ...wrongLine(d));
@@ -11864,14 +11891,15 @@ function showNewDisc() {
 }
 function postNewDisc(anyway) {
   const d = newDisc(), body = { title: d.title.trim(), text: d.reply.trim() }, told = document.getElementById("names-discText").textContent.includes(NOBODY);
-  const backlog = d.kind === "backlog";
+  const backlog = d.kind === "backlog", sent = draftHolds(d);
   if (!body.title || !body.text && !backlog) return;
   d.wrong = "";
   return sendOnce(NEW_DISC, async () => {
     try {
       if (backlog) body.state = d.choiceOfState || "idea"; else body.names = await namesToPost(body.text);
       const made = await window.board.shared(backlog ? "put" : "create", Object.assign({ press: pressId(d, NEW_DISC) }, body, anyway ? { sendAnyway: anyway } : {}));  // one id for the form, also when its words changed after an answer that was lost
-      delete drafts[NEW_DISC]; clearSendFailure(); await readDiscs(); showDisc(DISC + made.card, backlog ? "updates" : "talk");
+      const done = dropSent(NEW_DISC, d, sent); clearSendFailure(); await readDiscs(); showDisc(DISC + made.card, backlog ? "updates" : "talk");
+      if (!done) sayBelow("“" + body.title + "” is made as you sent it. What you typed since is still in the form.");
       if (!backlog && !told && strangers(body.text).length) sayBelow("Posted. " + nobodyWords(body.text));
     } catch (e) { if (!heldBack(d, e)) discWrong(d, e); }
   });
@@ -11891,7 +11919,7 @@ document.getElementById("addBacklog").addEventListener("click", () => { showAddM
 discTitle.addEventListener("input", () => { newDisc().title = discTitle.value; showNewDisc(); });
 discText1.addEventListener("input", () => { newDisc().reply = discText1.value; showNewDisc(); });
 discTitle.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); discText1.focus(); } });
-watchAt(discText1); noFilesHere(discText1); enterSends(discText1, () => postNewDisc());
+watchAt(discText1); noFilesHere(discText1); enterSends(discText1, () => postNewDisc(), (ev) => newDisc().kind === "backlog" && !ev.repeat);  // a card needs a title alone. An Enter held down in the title does not send
 discText1.after(namesLine(discText1));
 discForm.addEventListener("submit", (ev) => { ev.preventDefault(); postNewDisc(); });
 document.getElementById("discCancel").addEventListener("click", () => { delete drafts[NEW_DISC]; closeAt(); showNewDisc(); keepDrafts(); addButton.focus(); });
@@ -11905,7 +11933,7 @@ function discsHead(count) {
 function leaveDiscs(key) {
   for (const [id, d] of Object.entries(drafts)) {
     if (!DISC_DRAFT.test(id) && id !== NEW_DISC) continue;
-    const title = d.toName || d.title, words = id === NEW_DISC ? [d.reply].filter(text => text.trim()) : /^ask:/.test(id) ? [...(d.notSent || []).map(one => one.shown.reply), d.reply].filter(text => String(text || "").trim()) : /^(sum|say):/.test(id) && d.reply === d.was ? [] : [d.reply].filter(text => String(text || "").trim());
+    const title = d.toName || d.title, words = id === NEW_DISC ? [d.reply.trim() ? d.reply : d.title || ""].filter(text => text.trim()) : /^ask:/.test(id) ? [...(d.notSent || []).map(one => one.shown.reply), d.reply].filter(text => String(text || "").trim()) : /^(sum|say):/.test(id) && d.reply === d.was ? [] : [d.reply].filter(text => String(text || "").trim());
     delete drafts[id];
     if (words.length) sendingTo["left:" + key + ":" + id] = { text: words.join("\n\n"), to: [], waits: true, left: title ? (discSeen[(DISC_DRAFT.exec(id) || [])[2]] || d).kind === "backlog" ? "the backlog card “" + title + "”" : (discSeen[(DISC_DRAFT.exec(id) || [])[2]] || d).kind === "knowledge" ? "the item “" + title + "”" : "the discussion “" + title + "”" : "a discussion" };
   }
@@ -12245,13 +12273,12 @@ function newDraftForm() {
   line.placeholder = "Add a draft. Enter adds it for the team"; line.setAttribute("aria-label", "Add a draft for the team");
   line.addEventListener("input", () => { (drafts[TEAM_DRAFT] || (drafts[TEAM_DRAFT] = {})).reply = line.value; });
   const add = (anyway) => {
-    const draft = drafts[TEAM_DRAFT], title = draft && draft.reply ? draft.reply.trim() : ""; if (!title) return;
+    const draft = drafts[TEAM_DRAFT], title = draft && draft.reply ? draft.reply.trim() : ""; if (!title) return; const sent = draftHolds(draft);
     return sendOnce(TEAM_DRAFT, async () => {
       draft.wrong = ""; draft.held = null;
       try {
         await window.board.shared("put", Object.assign({ press: pressId(draft, "put"), title, text: "", state: "idea" }, anyway ? { sendAnyway: anyway } : {}));
-        if (draft.reply.trim() === title) delete drafts[TEAM_DRAFT]; else delete draft.sentAs;  // else the next one is being typed
-        clearSendFailure(); await readDiscs();
+        dropSent(TEAM_DRAFT, draft, sent); clearSendFailure(); await readDiscs();
       } catch (e) { if (!heldBack(draft, e)) discWrong(draft, e); }
     });
   };
@@ -12322,6 +12349,7 @@ function toMyBoardForm(s) {
   const changed = d.version !== summary.version && !d.noChat, give = !d.noChat && !changed, yes = el("button", "primary"), no = el("button", null, "Cancel"), hint = el("div", "hint");
   title.id = "worktitle-" + s.id; title.type = "text"; title.maxLength = 90; title.value = d.title; title.setAttribute("aria-label", "Title of the card on your board"); title.addEventListener("input", () => { d.title = title.value; ready(); });
   text.id = "worktext-" + s.id; text.rows = 3; text.value = d.reply; text.placeholder = "Your first words to " + agent + " (optional)"; text.setAttribute("aria-label", text.placeholder); text.addEventListener("input", () => { d.reply = text.value; d.toName = s.title; ready(); }); noFilesHere(text);
+  title.readOnly = text.readOnly = sendingNow.has(key);
   const ready = () => {
     const words = !!text.value.trim();
     yes.disabled = sendingNow.has(key) || !title.value.trim() || changed || s.disc.state !== "ready"; yes.textContent = words || give ? "Move and send to " + agent : "Move to my board";
@@ -12390,6 +12418,7 @@ function toTeamForm(s) {
   form.setAttribute("role", "group"); form.setAttribute("aria-label", "Move to the team backlog");
   title.id = "toteamtitle-" + s.id; title.type = "text"; title.maxLength = 200; title.value = d.title; title.setAttribute("aria-label", "Title"); title.addEventListener("input", () => { d.title = title.value; ready(); });
   text.id = "toteamtext-" + s.id; text.rows = 5; text.value = d.reply; text.placeholder = "What it is about, for whoever does it"; text.setAttribute("aria-label", text.placeholder); text.addEventListener("input", () => { d.reply = text.value; }); noFilesHere(text);
+  title.readOnly = text.readOnly = sendingNow.has(key);
   const ready = () => { yes.disabled = sendingNow.has(key) || !title.value.trim() || !!why; };
   const go = (anyway) => sendOnce(key, async () => {
     d.wrong = ""; render();
@@ -12675,11 +12704,12 @@ function entryForm(s, whole, d) {
   form.append(el("div", "hint", d.suggest ? (whole.card.owner ? whole.card.owner.name : "Whoever keeps the item") + " takes it over or not. A new suggestion of yours takes the place of the last." : "A new version. " + (s.disc.know.sort === "rule" ? "It needs a yes from one more person again, and the one in use stays until then." : "Whoever uses it keeps the words they said yes to, until they press Use it again.") + " Your own agents get it with Use it too."));
   save.textContent = d.suggest ? "Suggest it" : from ? "Take it over like this" : moved ? "Save mine in its place" : "Save it for the team"; save.id = "sumsave-" + s.id; cancel.id = "sumcancel-" + s.id; ready();
   const go = (anyway) => sendOnce(key, async () => {
-    const e = d.entry, body = Object.assign({ version: present.version, fields: { title: e.title, description: e.description, text: e.text, tags: e.tags } }, from ? { suggestion: from.id } : {});
+    const e = d.entry, body = Object.assign({ version: present.version, fields: { title: e.title, description: e.description, text: e.text, tags: e.tags } }, from ? { suggestion: from.id } : {}), sent = draftHolds(d);
     d.wrong = "";
     try {
       await window.board.shared(d.suggest ? "suggest" : from ? "accept" : "summary", Object.assign({ card: s.disc.id, press: pressId(d, JSON.stringify(body)) }, body, anyway ? { sendAnyway: anyway } : {}));
-      delete drafts[key]; clearSendFailure(); await readDiscs(); const now = discCard(s.id); if (now) await readDisc(now); entryAgain(s);
+      if (!dropSent(key, d, sent) && !d.suggest) d.version = present.version + 1;  // goes on from the text just saved
+      clearSendFailure(); await readDiscs(); const now = discCard(s.id); if (now) await readDisc(now); entryAgain(s);
     } catch (e) { if (e && e.present) await readDiscs(); else if (!heldBack(d, e)) discWrong(d, e); }
   });
   save.addEventListener("click", () => { if (!moved || Date.now() - d.sawAt >= ENTRY_PAUSE) go(); }); cancel.addEventListener("click", () => { delete drafts[key]; render(); focusFirst("sumedit-" + s.id); });

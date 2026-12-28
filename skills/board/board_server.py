@@ -1538,7 +1538,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(403, "wrong site")
             return
         if url.path.startswith(board_files.PREFIX):
-            # The address of one file, whose own ticket stands for the token (board_files.Files.of_ticket). Only the board's page opens it.
+            # The address of one file, whose own ticket or key stands for the token (board_files.Files). Only the board's page opens it.
             if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
                 raise Refused(403, "wrong site")
             return
@@ -1953,8 +1953,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_file_page(self, url):
         """What stands behind the address of a file that the person opened (board_files.py)."""
-        status, look = 200, parse_qs(url.query).get("look", [""])[0]
+        query = parse_qs(url.query)
+        status, look = 200, query.get("look", [""])[0]
         try:
+            if url.path == board_files.DOOR:
+                address = self.server.files.behind_door(query.get("path", [""])[0], query.get("key", [""])[0])
+                self.send_response(303)
+                for name, value in {"Location": address, "Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "Content-Length": "0"}.items():
+                    self.send_header(name, value)
+                self.end_headers()
+                return
             headers, body = self.server.files.get(url.path, look, "http://127.0.0.1:" + str(self.server.server_port))
         except Refused as refusal:
             status, (headers, body) = refusal.status, board_files.trouble(str(refusal))
@@ -2250,7 +2258,7 @@ def main():
     server.project = project
     server.explaining = threading.Lock()  # one Explain call at a time on this board
     server.store.driver = board_driver.Driver(server.store, board_dir, project)
-    server.files = board_files.Files(server.store, project, server.store.driver.trust)
+    server.files = board_files.Files(server.store, project, server.store.driver.trust, server.token)
     server.sessions = board_session.Sessions(server.store, project, lambda: mirror.own_tokens(server.store.data_dir))
     server.store.connect = board_connect.Connect(server.store, project)
     server.store.unseen = board_uses.Unseen(server.store, project)

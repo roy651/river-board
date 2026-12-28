@@ -158,6 +158,28 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
         a.press("Save mine in its place")
         self.until(lambda: "Mine." in self.shown(self.blake, card)["text"])
 
+    def test_what_is_typed_while_an_entry_is_saved_goes_on_from_it(self):
+        card = self.shares(**FINDING)
+        name = self.name(self.alice, card)
+        self.know(self.alice, action="delete", name=name, base=self.entry(self.alice, name)["hash"])   # so she changes the entry on its card
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.press("Change it...")
+        a.run('const real = window.board.shared; window.board.shared = async (act, body) => { const answer = await real(act, body); if (act === "summary") await new Promise(done => { window.goOn = done; }); return answer; };')
+        a.click("#sumtext-disc-" + card)
+        a.type("Mine")
+        a.press("Save it for the team")
+        a.until("window.goOn")
+        a.click("#sumtext-disc-" + card)
+        a.type(" and more")
+        a.run("goOn(); goOn = null;")
+        a.until('!sendingNow.size && !document.querySelector("#sumsave-disc-%s").disabled' % card)
+        self.assertEqual(a.run('return [document.querySelector("#sumtext-disc-%s").value.includes("Mine and more"), !!document.querySelector("#sumtextnow-disc-%s")];' % (card, card)), [True, False])
+        a.press("Save it for the team")
+        a.until("window.goOn")
+        a.run("goOn();")
+        self.until(lambda: "Mine and more" in self.shown(self.blake, card)["text"])
+
     def test_words_that_change_while_one_reads_do_not_change_under_the_hand(self):
         card = self.shares(**FINDING)
         b = self.page(self.blake, "blake")
