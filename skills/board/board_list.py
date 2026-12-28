@@ -33,6 +33,7 @@ HEAD = ("river-board: what the person you work for kept from earlier work: decis
 SINCE = "river-board: news of what the person you work for kept. This holds now, whatever you were told of these entries before. When a line touches what you work on, read it whole first: "
 OWED = "These stood in your list by title only, or not at all:"
 CHANGED = "Changed: {title}, read it again ({name})"
+BACK = "Kept again: {title} ({name}). It is among your skills. Go by it again."
 GONE = "No longer kept: {title} ({name}). Do not go by it."
 SAY = " . When one helped you, or was wrong, say so: {command} used <name> --helped, or --wrong --why \"<what is wrong>\" . Both take --card <card>."
 FILES = "the file {place} . Never write in it."
@@ -66,7 +67,7 @@ def called(entry):
 
 
 def mark(entry, stands, owes=False):
-    """What a conversation was told of this entry. `stands`: "sentence", "title", "skill" when its agent has it as a skill (board_skills.py), or "" when it was only counted. `owes`: its sentence had room in the list, but not beside
+    """What a conversation was told of this entry. `stands`: "sentence", "title", "skill" when its agent has it as a skill (board_skills.py), "gone" when it was told that it is kept no more, or "" when it was only counted. `owes`: its sentence had room in the list, but not beside
     what else went out. Other tags are no news, so nothing is said of them here."""
     return {"line": board_knowledge.hash_of(entry["title"] + "\n" + entry["description"])[:16], "text": board_knowledge.hash_of(entry["text"])[:16], "title": called(entry), "stands": stands, "owes": owes}
 
@@ -174,15 +175,20 @@ def news(project, known, room=ROOM, commands=True, skills=frozenset()):
         return True
 
     for name, had in known.items():
-        if name not in entries and (not had["stands"] or name in rules or add(GONE.format(title=had["title"], name=name))):   # one that became a rule comes with the rules
+        if name in entries or name in skills or had["stands"] == "gone":   # a skill whose changed file waits for the person's yes has the words of the last one
+            continue
+        if not had["stands"] or name in rules:   # one that became a rule comes with the rules
             del record[name]
+        elif add(GONE.format(title=had["title"], name=name)):
+            record[name] = dict(had, stands="gone", owes=False)
     for name, entry in entries.items():
         had, now = known.get(name), mark(entry, "sentence")
         if name in skills:
             same = not had or not had["stands"] or (had["line"], had["text"]) == (now["line"], now["text"])
-            if same or add(CHANGED.format(title=called(entry), name=name)):
+            line = BACK if had and had["stands"] == "gone" else "" if same else CHANGED
+            if not line or add(line.format(title=called(entry), name=name)):
                 record[name] = mark(entry, "skill")
-        elif had is None or had["line"] != now["line"] or had["stands"] == "skill":
+        elif had is None or had["line"] != now["line"] or had["stands"] in ("skill", "gone"):
             if add(full_line(entry)):
                 record[name] = now
         elif had["text"] != now["text"]:

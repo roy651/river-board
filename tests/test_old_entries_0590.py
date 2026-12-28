@@ -8,6 +8,7 @@ Run from the plugin folder:
 import json
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 from test_knowledge_list_0580 import finding
 from test_knowledge_uses_0580 import UsesCase
@@ -96,6 +97,20 @@ class WhenTest(OldCase):
         self.run_ok("used", "doubted", "--wrong", "--why", "It is built by day")
         self.assertEqual(self.asks(), [])
 
+    def test_an_answer_to_a_wrong_is_no_older_than_today(self):
+        entry = self.aged(91, "Doubted")
+        self.run_ok("used", "doubted", "--wrong", "--why", "It is built by day")
+        self.ok("right", name="doubted", base=entry["hash"])
+        self.assertEqual(self.asks(), [])
+        held = dict(board_uses.NOTHING, right=entry["words"], rightAt=before(91))
+        self.assertTrue(board_uses.is_old(dict(board_keep.short(board_knowledge.read("doubted"), self.project)), held, NOW))
+
+    def test_the_persons_own_wrong_asks_that_and_not_this_too(self):
+        entry = self.aged(91, "Doubted")
+        self.assertEqual(self.asks(), ["doubted"])
+        self.ok("word", name="doubted", said="wrong", base=entry["hash"])
+        self.assertEqual(self.asks(), [])
+
     def test_three_at_a_time_the_oldest_first(self):
         for n in range(5):
             self.aged(100 + n, "Entry " + str(n))
@@ -124,6 +139,14 @@ class AnswerTest(OldCase):
         self.assertEqual((after["words"], after["version"], after["confirmed"], after["trueOn"][:10], self.asks(), self.drawer("early")["opened"]), (entry["words"], entry["version"], True, board_knowledge.now_text()[:10], [], 1))
         self.assertIn(", " + board_knowledge.now_text()[:10] + " | Early", board_list.whole(self.project)[0])
         self.assertEqual(len(board_knowledge.versions("early")), 1)
+
+    def test_still_true_writes_the_files_with_the_whole_list_again(self):
+        entry = self.aged(95, "Early")
+        self.assertTrue(board_list.make_file(self.project))
+        file = board_list.file_of(self.project)
+        self.assertIn(before(95)[:10], file.read_text())
+        self.ok("true", name="early", base=entry["hash"])
+        self.assertIn(", " + board_knowledge.now_text()[:10] + " | Early", file.read_text())
 
     def test_still_true_is_no_yes_to_words_that_changed(self):
         self.aged(95, "Early")
@@ -160,6 +183,9 @@ class DigestTest(OldCase):
         self.assertIn("1 old entry of what you keep asks", self.cli("digest").stdout)
         store = board_server.Store(self.project / ".claude" / "board" / "data", self.project / ".claude" / "board.json")
         self.assertEqual(board_server.old_entries(store, self.project), 1)
+        with mock.patch("board_digest.run_due") as run, mock.patch("board_digest.make_digest_card"), mock.patch("time.sleep", side_effect=SystemExit), self.assertRaises(SystemExit):
+            board_server.run_server_cards(store, mock.Mock(), self.project)
+        self.assertEqual(run.call_args.kwargs["to_confirm"](), 1)      # and the digest that the server writes is given it
 
 
 if __name__ == "__main__":

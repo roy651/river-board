@@ -76,6 +76,22 @@ knowTyped.new = { title: "T", description: "S", text: "", tags: "", kind: "recip
         self.assertIn("Nothing goes to .agents/skills for Codex, Bob and Antigravity: it leads out of the project.", result["here"])
 
 
+    def test_the_form_says_what_claude_code_replaces_a_command_and_a_repository(self):
+        dotfiles = self.other / "dotfiles"
+        (dotfiles / ".git").mkdir(parents=True)
+        (self.person / ".claude").mkdir()
+        (self.person / ".claude" / "skills").symlink_to(dotfiles, target_is_directory=True)
+        self.save(**dict(RECIPE, title="Help", skill=False))
+        result = self.look("""
+const result = {}, replaced = () => !byId("knowReplaces").hidden; await click("knowNew"); await inForm("#knowkind-recipe"); await inForm("#knowscope-me"); result.where = where(); result.replaced = [replaced()];
+for (const text of ["It costs $1.", "Give $ARGUMENTS on.", "It costs 1 $."]) { type(byId("knowText"), text); result.replaced.push(replaced()); } type(byId("knowText"), "$1"); byId("knowSkillTick").click(); await wait(40); result.replaced.push(replaced());
+await click("knowLater"); await click("know-help"); await click("knowEdit"); byId("knowSkillTick").click(); await wait(40); result.command = where(); finish(result);""")
+        self.assertIn("~/.claude/skills lies in the git repository " + str(dotfiles) + ", where git sees the copy.", result["where"])
+        self.assertEqual(result["replaced"], [False, True, True, False, False])
+        self.assertIn("help is a command of your agents, and the skill would take its place. So nothing is written", result["command"])
+        self.assertNotIn("The board writes a copy", result["command"])
+
+
 class EntryTest(SkillsPageCase):
     def test_a_recipe_that_is_a_skill_says_where(self):
         self.recipe()
@@ -118,6 +134,22 @@ answerKnow = () => ({ draft: %s }); await click("knowOver-0"); result.form = [va
         board_knowledge.lay_on_ice(NAME, board_knowledge.read(NAME)["hash"], True, self.shop)   # and the copies stay, as when a folder cannot be written
         result = self.look("""await click("know-%s"); finish({ asks: words("knowCopy-0") });""" % NAME)
         self.assertEqual(result["asks"], "The skill in ~/.agents/skills (Codex, Bob and Antigravity) should be gone, and could not be removed.Take it away")
+
+    def test_the_yes_to_changed_words_sends_no_tick(self):
+        self.recipe(skill=False)
+        file = self.file(NAME)
+        file.write_text(file.read_text().replace('\n---\n', '\n  skill: "yes"\n---\n', 1))
+        result = self.look("""await click("know-%s"); const result = { text: inside() }; await click("knowYes"); finish(Object.assign(result, { fields: Object.keys(JSON.parse(JSON.stringify(sentKnow[0].fields))) }));""" % NAME)
+        self.assertNotIn("skill", result["text"])
+        self.assertNotIn("skill", result["fields"])
+
+    def test_a_project_that_is_away_is_said_without_a_press(self):
+        self.recipe(scope="workspace")
+        self.shop.rename(self.shop.with_name(self.shop.name + "-away"))
+        self.addCleanup(lambda: self.shop.with_name(self.shop.name + "-away").rename(self.shop))
+        result = self.look("""await click("know-%s"); finish({ text: inside(), mark: words("know-%s").includes("look at its skill"), presses: dialog.querySelectorAll('[id^="knowPut-"]').length });""" % (NAME, NAME))
+        self.assertIn("could not be looked at: the folder of its project is not there now.", result["text"])
+        self.assertEqual((result["mark"], result["presses"]), (False, 0))
 
     def test_a_skill_without_its_recipe_is_named_in_the_drawer(self):
         self.recipe()

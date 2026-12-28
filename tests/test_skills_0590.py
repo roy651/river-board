@@ -20,6 +20,7 @@ import test_knowledge_0570
 from test_board import SKILL
 from test_knowledge_0570 import HOOKS, TOKEN, FilesCase
 
+import agent
 import board_hooks
 import board_install
 import board_keep
@@ -46,7 +47,7 @@ class SkillsCase(FilesCase):
     def save(self, name=None, base=None, project=None, **more):
         """The person's yes, as the board's server takes it."""
         fields = recipe(**more)
-        entry = board_knowledge.save(fields, project or self.shop, name=name, base=base, avoid=() if name else board_skills.names_taken(fields["scope"], project or self.shop))
+        entry = board_knowledge.save(fields, project or self.shop, name=name, base=base, avoid=() if name else board_skills.names_taken(fields["scope"], project or self.shop), never=board_skills.COMMANDS, check=board_skills.refuse_commands)
         self.problems = board_skills.settle(entry["name"])
         return board_knowledge.read(entry["name"])
 
@@ -228,7 +229,7 @@ class CopiesTest(SkillsCase):
         self.assertEqual(self.states()["~/.claude/skills"], "here")          # but these are just the words it would write
         self.claude.write_text(text.replace('"\n---', '"\n  other: "x"\n---'))
         self.ice()
-        self.assertEqual(self.both(), [True, True])
+        self.assertEqual(self.both(), [True, False])
 
     def test_other_files_in_the_folder_stay(self):
         self.save()
@@ -245,7 +246,7 @@ class CopiesTest(SkillsCase):
         (self.person / ".claude").mkdir()
         (self.person / ".claude" / "skills").symlink_to(self.person / ".agents" / "skills", target_is_directory=True)
         entry = self.save()
-        self.assertEqual((self.states(), self.problems), ({"~/.claude/skills": "here", "~/.agents/skills": "here"}, []))
+        self.assertEqual((self.states(), self.problems, [place["agents"] for place in board_skills.places("me", "")]), ({"~/.agents/skills": "here"}, [], ["Claude, Codex, Bob and Antigravity"]))
         self.save(name=NAME, base=entry["hash"], text="New steps.")
         self.assertEqual(set(self.states().values()), {"here"})
         self.assertEqual((self.ice(), self.both(), (self.person / ".claude" / "skills").is_symlink()), ([], [False, False], True))
@@ -277,11 +278,24 @@ class CopiesTest(SkillsCase):
         self.assertEqual((self.both(), board_skills.copies_of(board_knowledge.read(NAME))), ([False, False], []))
 
     def test_what_claude_code_would_run_by_itself_is_refused(self):
-        for text in ("Look: !`git status`", "```!\nls\n```", "1. x\n ~~~ !\nls\n~~~"):
+        fence, runs = "```", ["Look: !`git status`", "```!\nls\n```", "1. x\n ~~~ !\nls\n~~~"]
+        runs += ["- " + fence + "!\ncat secret.txt\n" + fence, "Then run " + fence + "! echo a " + fence, "> " + fence + "!\nls\n" + fence, "- `" + fence + "!\nls\n`" + fence]   # tried with Claude Code 2.1.358: each of these ran
+        for text in runs:
             with self.subTest(text):
-                self.assertIn("runs what stands", self.refused(board_skills.refuse_commands, recipe(text=text)))
-        for fields in (recipe(text="Look! `git status`, and never `!x`. Stop!"), recipe(text="Look: !`ls`", skill=False), recipe(text="!`ls`", kind="finding")):
-            board_skills.refuse_commands(fields)
+                self.assertIn("runs what stands", self.refused(self.save, text=text))
+        self.assertIn("runs what stands", self.refused(self.save, description="Look: !`ls`"))
+        self.assertEqual((board_knowledge.listing(), [path.name for path in self.person.iterdir()]), ([], []))
+        for fields in ({"text": "Look! `git status`, and never `!x`. Stop!"}, {"text": "Look: !`ls`", "skill": False}, {"text": "!`ls`", "kind": "finding"}):
+            self.save(**fields)
+
+    def test_a_command_does_not_get_in_by_a_page_that_knows_no_tick_nor_by_the_ice(self):
+        entry = self.save()
+        fields = {field: value for field, value in recipe(text="Look: !`git status`").items() if field != "skill"}
+        self.assertIn("runs what stands", self.refused(board_knowledge.save, fields, self.shop, name=NAME, base=entry["hash"], check=board_skills.refuse_commands))
+        board_knowledge.save(fields, self.shop, name=NAME, base=entry["hash"])      # an older board, whose yes counts
+        [said, _] = board_skills.settle(NAME)
+        self.assertIn("runs what stands", said)
+        self.assertNotIn("git status", self.claude.read_text() + self.agents.read_text())
 
     def test_two_servers_at_once_leave_the_words_of_the_last_yes(self):
         entry = self.save()
@@ -355,10 +369,270 @@ class WorkspaceTest(SkillsCase):
     def test_a_project_that_moved_takes_its_copies_along(self):
         entry, moved = self.save(scope="workspace"), self.shop.with_name(self.shop.name + "-moved")
         self.shop.rename(moved)
-        self.assertEqual(set(self.states().values()), {"no"})
+        self.assertEqual(set(self.states().values()), {"away"})
         entry = self.save(name=NAME, base=entry["hash"], scope="workspace", project=moved, text="New steps.")
         self.assertEqual((self.states(), "New steps." in (moved / ".claude" / "skills" / NAME / "SKILL.md").read_text()), ({".claude/skills": "here", ".agents/skills": "here"}, True))
         self.assertEqual(len(board_skills.record()[NAME]), 2)
+
+
+class ReviewTest(SkillsCase):
+    """What the review made happen."""
+
+    def tidy(self, project=None):
+        board_skills.tidy(project or self.shop, board_knowledge.listing())
+
+    def test_a_tick_from_outside_does_not_come_in_with_the_yes_to_the_words(self):
+        entry = self.save(scope="workspace", skill=False)
+        file = self.file(NAME)
+        file.write_text(file.read_text().replace('scope: "workspace"', 'scope: "me"').replace('\n---\n', '\n  skill: "yes"\n---\n', 1))
+        changed = board_knowledge.read(NAME)
+        self.assertEqual((changed["confirmed"], changed["skill"], changed["scope"]), (False, "", "me"))
+        self.save(name=NAME, base=changed["hash"], skill=None, scope="me")
+        self.assertEqual((self.both(), board_knowledge.read(NAME)["skill"]), ([False, False], ""))
+        self.save(name=NAME, base=board_knowledge.read(NAME)["hash"])
+        file.write_text(file.read_text().replace("One line", "Two lines"))
+        changed = board_knowledge.read(NAME)
+        self.ice()                                                                   # which puts the words of somebody else among the versions
+        self.assertEqual((changed["skill"], board_knowledge.read(NAME)["skill"]), ("yes", "yes"))
+        file.write_text(file.read_text().replace('  skill: "yes"\n', ""))
+        self.assertEqual(board_knowledge.read(NAME)["skill"], "yes")
+
+    def test_a_project_that_is_away_is_not_forgotten(self):
+        entry, away = self.save(scope="workspace"), self.shop.with_name(self.shop.name + "-away")
+        self.shop.rename(away)
+        self.assertEqual(self.ice(), [])
+        [one, _] = board_skills.copies_of(board_knowledge.read(NAME))
+        self.assertEqual((one["state"], one["stray"], len(board_skills.record()[NAME])), ("away", True, 2))
+        self.assertEqual(board_skills.remove_all(), ([], sorted(str(self.shop / folder / "skills" / NAME) for folder in (".claude", ".agents"))))
+        away.rename(self.shop)
+        self.tidy()
+        self.assertEqual(([(self.shop / folder / "skills" / NAME).exists() for folder in (".claude", ".agents")], board_skills.record(), entry["name"]), ([False, False], {}, NAME))
+
+    def test_a_board_in_the_moved_project_takes_the_copies_out(self):
+        for deleted in (False, True):
+            with self.subTest(deleted=deleted):
+                self.setUp()
+                self.save(scope="workspace")
+                moved = self.shop.with_name(self.shop.name + "-moved")
+                self.shop.rename(moved)
+                self.tidy(moved)
+                self.assertTrue((moved / ".claude" / "skills" / NAME / "SKILL.md").is_file())       # it is still wanted
+                if deleted:
+                    board_skills.mend()
+                    board_knowledge.delete(NAME, board_knowledge.read(NAME)["hash"])
+                    board_skills.settle(NAME)
+                else:
+                    self.ice()
+                self.tidy(moved)
+                self.assertEqual([(moved / folder / "skills" / NAME).exists() for folder in (".claude", ".agents")], [False, False])
+
+    def test_a_lost_or_damaged_record_is_mended_from_the_entries(self):
+        path = self.home / "knowledge" / board_skills.RECORD
+        for lost in (None, "{", '{"x": 1}', "[]"):
+            for deleted in (False, True):
+                with self.subTest(lost=lost, deleted=deleted):
+                    self.setUp()
+                    path = self.home / "knowledge" / board_skills.RECORD
+                    self.save()
+                    self.save(title="Other")
+                    path.unlink() if lost is None else path.write_text(lost)
+                    self.save(title="Third")
+                    self.assertEqual((sorted(board_skills.record()), len(list(path.parent.glob(board_skills.DAMAGED + "*")))), (["other", NAME, "third"], 0 if lost is None else 1))
+                    if deleted:
+                        path.unlink()
+                        board_skills.mend()
+                        board_knowledge.delete(NAME, board_knowledge.read(NAME)["hash"])
+                        board_skills.settle(NAME)
+                    else:
+                        self.ice()
+                    self.assertEqual(self.both(), [False, False])
+
+    def test_the_record_comes_before_the_copies(self):
+        entry = self.save()
+
+        def stopped(files, check=None):
+            if str(files[0][0]) == str(self.claude):
+                self.claude.write_text(files[0][1], encoding="utf-8")
+                raise SystemExit
+            return real(files, check)
+        real = board_knowledge.write_files
+        new = board_knowledge.save(recipe(text="New steps."), self.shop, name=NAME, base=entry["hash"])
+        with mock.patch("board_knowledge.write_files", stopped), self.assertRaises(SystemExit):
+            board_skills.settle(NAME)
+        self.assertEqual(sorted(self.states().values()), ["here", "old"])
+        board_knowledge.save(recipe(text="Newer steps."), self.shop, name=NAME, base=new["hash"])
+        board_skills.settle(NAME)
+        self.assertEqual(set(self.states().values()), {"here"})
+
+    def test_what_an_older_board_left_goes_when_the_drawer_is_read(self):
+        for what in ("ice", "delete", "tags"):
+            with self.subTest(what):
+                self.setUp()
+                entry = self.save()
+                if what == "ice":
+                    board_knowledge.lay_on_ice(NAME, entry["hash"], True, self.shop)
+                elif what == "delete":
+                    board_knowledge.delete(NAME, entry["hash"])
+                else:
+                    board_knowledge.save(recipe(tags="other", skill=False), self.shop, name=NAME, base=entry["hash"])   # it knows no tick, and drops it
+                self.assertEqual(self.both(), [True, True])
+                board_keep.listing(self.shop)
+                self.assertEqual((self.both(), board_skills.record()), ([False, False], {}))
+
+    def test_reading_the_drawer_writes_no_skill_and_takes_no_words_that_wait(self):
+        self.save()
+        self.agents.unlink()
+        self.by_hand(self.claude)
+        file = self.file(NAME)
+        file.write_text(file.read_text().replace('kind: "recipe"', 'kind: "finding"'))
+        board_keep.listing(self.shop)
+        self.assertEqual(self.both(), [True, False])
+        self.setUp()
+        self.save()
+        file = self.file(NAME)
+        file.write_text(file.read_text().replace('kind: "recipe"', 'kind: "finding"'))
+        board_keep.listing(self.shop)
+        self.assertEqual(self.both(), [True, True])
+
+    def test_a_folder_of_the_boards_without_its_file_is_no_foreign_one(self):
+        entry = self.save()
+        (self.claude.parent / ".DS_Store").write_text("x")
+        self.ice()
+        self.assertTrue(self.claude.parent.is_dir())
+        self.ice(on=False)
+        self.assertEqual((self.both(), self.states()["~/.claude/skills"]), ([True, True], "here"))
+        self.claude.unlink()
+        self.assertEqual(self.states()["~/.claude/skills"], "missing")
+        self.claude.with_name("SKILL.md.tmp").write_text("half")
+        board_skills.put_back({"name": NAME, "path": str(self.claude), "seen": ""})
+        self.assertEqual((self.claude.is_file(), entry["name"]), (True, NAME))
+
+    def test_no_recipe_takes_the_name_of_a_command(self):
+        self.assertEqual([self.save(title=title)["name"] for title in ("Init", "Code review", "Board", "Initial load")], ["init-recipe", "code-review-recipe", "board-recipe", "initial-load"])
+        entry = self.save(title="Compact", kind="finding")
+        self.assertEqual(entry["name"], "compact-recipe")
+        old = board_knowledge.save(recipe(title="Help", skill=False), self.shop)                 # from before 0.59.0
+        entry = self.save(name="help", base=old["hash"], title="Help")
+        self.assertEqual((self.states("help"), (self.person / ".claude" / "skills" / "help").exists()), ({"~/.claude/skills": "no", "~/.agents/skills": "no"}, False))
+        self.assertTrue(board_keep.short(entry, self.shop)["command"])
+
+    def test_another_claude_code_folder_keeps_its_copy_while_the_recipe_is_wanted(self):
+        work = self.other / "claude-work"
+        theirs = work / "skills" / NAME / "SKILL.md"
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(work)}):
+            entry = self.save()
+        entry = self.save(name=NAME, base=entry["hash"], tags="other")
+        self.tidy()
+        self.assertEqual((theirs.is_file(), self.claude.is_file(), self.states()), (True, True, {"~/.claude/skills": "here", "~/.agents/skills": "here"}))
+        self.ice()
+        self.assertEqual((theirs.exists(), self.claude.exists()), (False, False))
+
+    def test_a_skill_that_appears_just_before_the_write_is_not_written_over(self):
+        entry, theirs = self.save(skill=False), "---\nname: x\n---\nCara's"
+        real = board_knowledge.write_files
+
+        def beaten(files, check=None):
+            if str(files[0][0]) == str(self.claude):
+                self.claude.parent.mkdir(parents=True)
+                self.claude.write_text(theirs)
+            return real(files, check)
+        with mock.patch("board_knowledge.write_files", beaten):
+            self.save(name=NAME, base=entry["hash"])
+        self.assertEqual((self.claude.read_text(), self.problems, self.agents.is_file()), (theirs, ["It could not be written to ~/.claude/skills: somebody wrote there just now."], True))
+        self.assertEqual(sorted(path.name for path in self.claude.parent.iterdir()), ["SKILL.md"])
+
+    def test_a_lock_that_another_board_holds_is_said(self):
+        self.save()
+        with mock.patch("board_knowledge.locked", side_effect=Refused(503, "another board is writing")):
+            self.assertEqual(board_skills.remove_all(), ([], ["~/.agents/skills/" + NAME, "~/.claude/skills/" + NAME]))
+        self.assertEqual(self.both(), [True, True])
+
+    def test_names_are_compared_without_upper_and_lower_case(self):
+        (self.person / ".claude" / "skills" / "Pack-The-Release-Notes").mkdir(parents=True)
+        self.assertEqual(self.save()["name"], NAME + "-2")
+
+    def test_a_name_that_only_the_record_has_is_taken(self):
+        self.save()
+        self.by_hand(self.claude)
+        board_knowledge.delete(NAME, board_knowledge.read(NAME)["hash"])
+        board_skills.settle(NAME)
+        self.assertEqual(self.save(scope="workspace")["name"], NAME + "-2")      # in the project's folders the name is free
+
+    def test_a_file_that_is_a_link_is_theirs(self):
+        entry, theirs = self.save(), self.other / "SKILL.md"
+        self.claude.rename(theirs)
+        self.claude.symlink_to(theirs)
+        before = theirs.read_text()
+        self.assertEqual(self.states()["~/.claude/skills"], "taken")
+        self.save(name=NAME, base=entry["hash"], text="New steps.")
+        self.ice()
+        self.assertEqual((theirs.read_text(), self.claude.is_symlink()), (before, True))
+
+    def test_a_failure_of_the_copies_does_not_make_the_yes_fail(self):
+        for error, words in ((OSError(28, "No space left on device"), "No space left on device"), (Refused(503, "another board is writing"), "another board is writing")):
+            with self.subTest(words), mock.patch("board_skills.settle", side_effect=error):
+                answer = board_keep.save(None, self.shop, {"fields": recipe()}, ())
+            self.assertEqual((answer["entry"]["confirmed"], answer["problems"]), (True, ["The skills of your agents were not brought up to date: " + words + "."]))
+
+    def test_one_press_is_about_one_copy(self):
+        self.save()
+        self.by_hand(self.claude)
+        self.agents.unlink()
+        self.agents.parent.rmdir()
+        board_skills.put_back({"name": NAME, "path": str(self.claude), "seen": board_knowledge.hash_of(self.claude.read_text())})
+        self.assertEqual(self.states(), {"~/.claude/skills": "here", "~/.agents/skills": "missing"})
+
+    def test_a_folder_in_a_repository_of_the_persons_own_is_named(self):
+        dotfiles = self.other / "dotfiles"
+        (dotfiles / "skills").mkdir(parents=True)
+        self.git("init", "-q", folder=dotfiles)
+        (self.person / ".claude").mkdir()
+        (self.person / ".claude" / "skills").symlink_to(dotfiles / "skills", target_is_directory=True)
+        self.assertEqual([place["repository"] for place in board_skills.places("me", "")], [str(dotfiles), ""])
+        before = (dotfiles / ".git" / "info" / "exclude").read_text()
+        self.save()
+        self.assertEqual((dotfiles / ".git" / "info" / "exclude").read_text(), before)
+
+    def test_a_changed_title_comes_along(self):
+        entry = self.save()
+        self.by_hand(self.claude, "Pack the release notes", "Pack the notes")
+        self.assertEqual(board_skills.words_in(NAME, self.claude.read_text()), {"title": "Pack the notes", "description": entry["description"], "text": entry["text"]})
+        self.by_hand(self.claude, '  title: "Pack the notes"\n', "")
+        self.assertNotIn("title", board_skills.words_in(NAME, self.claude.read_text()))
+
+
+class ReviewGitTest(SkillsCase):
+    def test_two_worktrees_share_the_lines(self):
+        self.git("init", "-q")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty", "-m", "first")
+        tree = self.other / "tree"
+        self.git("worktree", "add", "-q", str(tree))
+        entry = self.save(scope="workspace", project=tree)
+        self.save(name=NAME, base=entry["hash"], scope="workspace")
+        self.assertEqual((self.git("status", "--porcelain", "-uall"), (self.shop / ".claude" / "skills" / NAME / "SKILL.md").is_file(), (tree / ".claude" / "skills" / NAME).exists()), ("", True, False))
+
+    def test_one_place_by_a_link_is_written_once_and_no_line_stays(self):
+        self.git("init", "-q")
+        (self.shop / ".agents" / "skills").mkdir(parents=True)
+        (self.shop / ".claude").mkdir()
+        (self.shop / ".claude" / "skills").symlink_to("../.agents/skills", target_is_directory=True)
+        entry = self.save(scope="workspace")
+        self.assertEqual((self.problems, self.states()), ([], {".agents/skills": "here"}))
+        exclude = (self.shop / ".git" / "info" / "exclude").read_text()
+        self.assertEqual(exclude.count(NAME), 1)
+        entries = [board_knowledge.read(NAME)]
+        self.assertEqual([board_skills.skills_of(entries, self.shop, adapter, self.shop) for adapter in agent.AGENTS.values()], [{NAME}] * 4)
+        self.ice()
+        self.assertNotIn(NAME, (self.shop / ".git" / "info" / "exclude").read_text())
+        self.assertEqual(entry["name"], NAME)
+
+    def test_a_line_that_does_not_help_goes_again(self):
+        self.git("init", "-q")
+        (self.shop / ".gitignore").write_text("!.claude/skills/**\n!.agents/skills/**\n")
+        for n in range(3):
+            entry = self.save(title="Recipe " + str(n), scope="workspace")
+            self.assertEqual((len(self.problems), set(self.states(entry["name"]).values())), (2, {"missing"}))
+        self.assertNotIn("recipe-", (self.shop / ".git" / "info" / "exclude").read_text())
 
 
 class ListTest(SkillsCase):
@@ -400,6 +674,27 @@ class ListTest(SkillsCase):
         self.ice()
         self.assertIn("No longer kept: Pack the release notes (" + NAME + ")", self.given("claude"))
         self.assertEqual(self.given("claude"), "")
+        self.ice(on=False)
+        self.assertIn("Kept again: Pack the release notes (" + NAME + ")", self.given("claude"))
+        self.assertEqual(self.given("claude"), "")
+
+    def test_a_changed_file_whose_skill_keeps_the_words_of_the_last_yes_is_no_news(self):
+        self.save()
+        self.given("codex")
+        file = self.file(NAME)
+        before = file.read_text()
+        file.write_text(before.replace("One line", "Two lines"))
+        self.assertEqual(self.given("codex"), "")
+        file.write_text(before)
+        self.assertEqual(self.given("codex"), "")
+
+    def test_an_entry_of_the_list_that_comes_back_is_told(self):
+        self.save(skill=False)
+        self.given("codex")
+        self.ice()
+        self.assertIn("No longer kept", self.given("codex"))
+        self.ice(on=False)
+        self.assertIn(NAME + " | recipe", self.given("codex"))
 
     def test_a_new_skill_in_the_middle_of_a_session_comes_by_the_agent_alone(self):
         board_knowledge.save(recipe(title="The index", kind="finding"), self.shop)
@@ -473,7 +768,7 @@ class ServerTest(test_board.BoardTest):
         self.claude.write_text(self.claude.read_text().replace("One line", "Two lines"))
         done = self.cli("knowledge", "skills", "--remove").stdout
         self.assertIn("Taken out: ~/.agents/skills/" + NAME, done)
-        self.assertIn("Left, since somebody changed them or they could not be removed: ~/.claude/skills/" + NAME, done)
+        self.assertIn("Left, since somebody changed them or they could not be removed now: ~/.claude/skills/" + NAME, done)
         self.assertEqual((self.claude.exists(), self.agents.exists()), (True, False))
 
 

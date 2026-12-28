@@ -7974,6 +7974,7 @@ const COPY_WORDS = {
   waits: (at) => "The skill in " + at + " keeps the words of your last yes until you say yes to these.",
   taken: (at) => "Something that is not the board\u2019s has this name in " + at + ". It stays as it is.",
   no: (at, copy) => "There is no skill in " + at + ": " + copy.why + ".",
+  away: (at) => "The skill in " + at + " could not be looked at: the folder of its project is not there now.",
   left: (at) => "The skill in " + at + " should be gone, and could not be removed.",
 };
 // The lines of an entry about its copies (`parts`), and above its words the ones with something to press (`asks`).
@@ -7985,7 +7986,7 @@ function copyParts(entry) {
     const box = el("div", "warnbox stack"), row = el("div", "row"), body = { name: entry.name, path: copy.path, seen: copy.hash }; box.id = "knowCopy-" + n;
     box.append(el("div", null, COPY_WORDS[copy.state](copy.folder + " (" + copy.agents + ")", copy)));
     if (["taken", "no"].includes(copy.state) && entry.confirmed) box.append(el("div", "wait", copy.agents + " " + (copy.agents.includes(" and ") ? "find" : "finds") + " the recipe in the list of a session."));
-    if (copy.stray || ["missing", "old", "changed"].includes(copy.state) && entry.confirmed) row.append(knowButton("knowPut-" + n, copy.stray ? "Take it away" : copy.state === "missing" ? "Write it again" : "Put mine back", "small", async () => {
+    if (copy.stray && copy.state !== "away" || ["missing", "old", "changed"].includes(copy.state) && entry.confirmed) row.append(knowButton("knowPut-" + n, copy.stray ? "Take it away" : copy.state === "missing" ? "Write it again" : "Put mine back", "small", async () => {
       const answer = await knowCall(Object.assign({ action: "putback" }, body)); await readKnowledge(); await showEntry(entry.name, (answer.problems || []).join(" "));
     }));
     if (copy.state === "changed") row.append(knowButton("knowOver-" + n, "Take the change over", "small", async () => { const answer = await knowCall(Object.assign({ action: "takeover" }, body)); await readKnowledge(); showDraft(answer.draft); }));
@@ -7997,12 +7998,14 @@ function skillField(f, write) {
   const box = el("div", "knowfield"), label = el("label", "check"), tick = el("input"), at = f.scope === "me" ? know.skills.me : know.skills.workspace, entry = know.entries.find(e => e.name === knowOpen.name) || {}, inOther = f.scope === "other";
   tick.type = "checkbox"; tick.id = "knowSkillTick"; tick.checked = !!f.skill; tick.addEventListener("change", () => { write("skill", tick.checked); drawForm(); focusFirst("knowSkillTick"); });
   label.append(tick, " All my agents get it as a skill"); box.append(label);
-  const lines = [], taken = inOther ? [] : at.filter(one => ((entry.taken || {})[f.scope] || []).includes(one.folder)), goes = at.filter(one => !one.why && !taken.includes(one));
+  const lines = [], taken = inOther ? [] : at.filter(one => ((entry.taken || {})[f.scope] || []).includes(one.folder)), goes = entry.command ? [] : at.filter(one => !one.why && !taken.includes(one));
   if (!f.skill) lines.push("Without the tick a session finds it in its list." + ((entry.copies || []).length ? " The skills that are there now go with your yes." : ""));
   else {
     if (inOther) lines.push("The board writes a copy into the folders for skills of that project.");
     else if (goes.length) lines.push("The board writes a copy to " + andWords(goes.map(one => one.folder + " for " + one.agents)) + (f.scope === "me" ? "." : ", in this project." + (know.skills.git ? " A line in .git/info/exclude keeps it out of git." : "")));
     lines.push(...(inOther ? [] : at.filter(one => one.why).map(one => "Nothing goes to " + one.folder + " for " + one.agents + ": " + one.why + ". It stands in the list of a session instead.")));
+    lines.push(...(inOther ? [] : goes.filter(one => one.repository).map(one => one.folder + " lies in the git repository " + one.repository + ", where git sees the copy.")));
+    if (entry.command) lines.push(entry.name + " is a command of your agents, and the skill would take its place. So nothing is written, and it stands in the list of a session.");
     lines.push(...taken.map(one => "The name " + entry.name + " is taken in " + one.folder + " by something that is not the board\u2019s. That stays as it is, and " + one.agents + " " + (one.agents.includes(" and ") ? "find" : "finds") + " the recipe in the list of a session."));
     lines.push("Its name and its sentence then stand in every session " + (f.scope === "me" ? "of these agents, in all projects." : "of these agents here."));
   }
@@ -8105,7 +8108,7 @@ async function showEntry(name, said = "", focus = "knowClose") {
     return box;
   })));
   const change = (action) => async () => { await knowCall({ action, name, base: entry.hash }); await readKnowledge(); await again(); };
-  knowParts(body, [...(entry.confirmed || entry.why === "unreadable" ? [] : [knowButton("knowYes", "Yes, keep these words", "primary", async () => { await knowCall({ action: "save", name, base: entry.hash, fields: entry, elsewhere: !entry.here }); await readKnowledge(); await again(); })]),
+  knowParts(body, [...(entry.confirmed || entry.why === "unreadable" ? [] : [knowButton("knowYes", "Yes, keep these words", "primary", async () => { await knowCall({ action: "save", name, base: entry.hash, fields: Object.assign({}, entry, { skill: undefined }), elsewhere: !entry.here }); await readKnowledge(); await again(); })]),
     knowButton("knowEdit", "Change...", null, () => formOf(entry, entry)), knowButton("knowIce", entry.onIce ? "Take off ice" : "Put on ice", null, change(entry.onIce ? "unice" : "ice")), knowButton("knowDelete", "Delete...", null, () => askDelete(entry, versions.length)), knowButton("knowClose", "Close", null, closeKnow)]);
   focusFirst(focus, "knowClose");
 }
@@ -8172,8 +8175,9 @@ function drawForm() {
     tags.append(row);
   }
   const titled = line("title", "knowName", "Title", 90); titled.querySelector("input").placeholder = "Short name, or empty";
+  const text = area("text", "knowText", "More, if it helps: why, an example, the steps", 8000, 7), changes = el("div", "wait", "Claude Code replaces $1 and $ARGUMENTS in a skill."); changes.id = "knowReplaces"; text.append(changes);
   const body = [choice("kind", "What it is", KNOW_KINDS), choice("scope", "Where it holds", [["workspace", "This workspace"], ["me", "Everywhere, for me"], ...(knowOpen.elsewhere ? [["other", "The workspace " + knowOpen.elsewhere.split(/[\\/]/).pop()]] : [])]), ...(f.kind === "recipe" && know.skills ? [skillField(f, write)] : []), titled,
-    area("description", "knowSentence", "One sentence: what it says, and when it matters", 400, 2), area("text", "knowText", "More, if it helps: why, an example, the steps", 8000, 7), tags];
+    area("description", "knowSentence", "One sentence: what it says, and when it matters", 400, 2), text, tags];
   if (f.kind === "rule") body.unshift(el("div", "wait", "Every session " + (f.scope === "me" ? "of yours" : f.scope === "other" ? "of that workspace" : "of this workspace") + " is given a rule at its start, whatever agent it is. A rule holds in exactly these words."));
   if (draft && draft.asked && !draft.written) { const line = el("div", "wait", draft.asked + " was asked for a title, a sentence and tags, and writes them when it is through with what it does. You can write them yourself meanwhile."); line.id = "knowAsked"; line.setAttribute("role", "status"); body.unshift(line); }
   if (source) body.push(...fromLine(source));
@@ -8181,7 +8185,7 @@ function drawForm() {
   if (now) { const box = el("div", "stack"); box.append(el("div", "sub", "The entry as it is now"), el("div", null, now.description), ...(now.text ? [el("div", "knowtext", now.text)] : [])); body.unshift(box); }
   const save = knowButton("knowSave", knowOpen.name ? "Keep these words" : f.kind === "rule" ? "Keep this rule" : "Keep it", "primary", saveKnow), again = knowButton("knowLater", "Not now", null, closeKnow);
   const away = draft ? [knowButton("knowDrop", "Throw away", null, async () => { await knowCall({ action: "drop", draft: draft.id }); forgetTyped(knowOpen.form); await readKnowledge(); closeKnow(); })] : Object.keys(f.touched).length ? [knowButton("knowDrop", "Throw away", null, () => { forgetTyped(knowOpen.form); closeKnow(); })] : [];
-  const ready = () => { save.disabled = !f.description.trim(); };
+  const ready = () => { save.disabled = !f.description.trim(); changes.hidden = !(f.kind === "recipe" && f.skill && /\$(?:ARGUMENTS|\d)/.test(f.text)); };
   ready();
   knowParts(body, [save, again, ...away], wrong && !wrong.hidden ? wrong.textContent : "");
 }

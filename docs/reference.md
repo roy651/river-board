@@ -879,10 +879,16 @@ with its next message. For Bob 2.2.0 this was read in its program, not tried.
 - **On ice, deleted, without the tick or as another kind** its copies go, in every folder. A session that runs is told "No longer kept".
 - **The board writes over and takes out only what it wrote.** Its copy has the line `river-board: "<name>"` in its head, and the board keeps the hash of each in `~/.river-board/knowledge/.copies.json`.
   - A copy that somebody changed stays as it is, and the drawer says "look at its skill". "Put mine back" writes your words again. "Take the change over" makes a draft of the change, which counts with your yes.
-  - When something else has the name in one of these folders, it is left alone. The form and the entry say so, and the agents that read there find the recipe in the list below. A new recipe gets a name that is free.
+  - A copy in a project that is not there now, on a disk that is away for one, is not forgotten: the entry says so, and it goes when the project is back.
+  - What an older board on this machine left standing goes the next time this one shows the drawer.
+  - When something else has the name in one of these folders, it is left alone. The form and the entry say so, and the agents that read there find the recipe in the list below. A new recipe gets a name that is free, and `<name>-recipe` when its
+    name is a command of one of the four programs. A command that a program adds later can still have the name of a recipe: in Claude Code the recipe then takes its place.
   - Other files in the copy's folder stay.
 - **In a git repository** a line in `.git/info/exclude` keeps the copies of a workspace's recipe out of git. Your `.gitignore` is not touched. When git does not take the line, nothing is written, and the entry says so. Nothing goes through a link that leads out of the project, and nothing when the workspace is your home folder.
-- A recipe with a command that Claude Code would run by itself as soon as it opens the skill (an exclamation mark before a command in backticks) is refused with the tick.
+  When your own folder for skills lies in a repository, such as one for dotfiles, git sees the copy there, and the form says so.
+- A recipe with a command that Claude Code would run by itself as soon as it opens the skill is refused with the tick: an exclamation mark before a backtick, or after three. Claude Code also replaces `$1` and `$ARGUMENTS` in a skill. The form says so when they stand there.
+- When somebody changed the recipe's file, the tick is the one of your last yes, whatever stands in the file.
+- With two folders of Claude Code (`CLAUDE_CONFIG_DIR`), each board writes to its own, and leaves the other's copy alone while the recipe is wanted.
 - An agent that has the recipe as a skill does not get it in the list too. One for the workspace counts only for sessions in the workspace's own folder.
 - The last line of a copy tells the agent how to say that it helped or was wrong. Opening a skill is not counted, since no agent tells the board.
 - Each skill costs its name and its sentence in every session. The drawer says how many there are.
@@ -894,7 +900,7 @@ A board for a try needs a home folder of its own (`HOME`), not only `RIVER_BOARD
 
 ### Old entries ask whether they are still true
 
-A finding that names a version or a date asks 30 days after your last yes, any other finding and a decision after 90, and a recipe after 90 days without use. Rules never ask. An entry that helped in the last 30 days, that asks for something else already or that lies on ice does not ask.
+A finding that names a version or a date asks 30 days after your last yes, any other finding and a decision after 90, and a recipe after 90 days without use. Rules never ask. "It is right" and your own "Helped" count like "Still true" for this. An entry that helped in the last 30 days, that asks for something else already or that lies on ice does not ask.
 
 - The question stands on the entry in the drawer: "Still true", which notes today as the day you confirmed it, "Change it", or "Old", which puts it on ice. The drawer's line says how many ask ("2 to confirm"), at most three at a time, the oldest first, and the morning digest has one line when there are any. No card gets an ask, no phone a push,
   and no session is woken.

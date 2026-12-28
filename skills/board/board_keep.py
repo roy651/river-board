@@ -49,16 +49,17 @@ def as_skill(entry, project, held=None):
     copies = board_skills.copies_of(entry, held)
     if entry["kind"] != "recipe":
         return {"copies": copies} if copies else {}   # it was a recipe, and somebody had changed its skill
-    taken = lambda scope, workspace: [one["folder"] for one in board_skills.copies_of(dict(entry, scope=scope, workspace=workspace, skill="yes", onIce="", broken=False), held) if one["state"] == "taken"]
-    return {"copies": copies, "taken": {"me": taken("me", ""), "workspace": taken("workspace", board_knowledge.workspace_of(project))}}
+    taken = lambda scope, workspace: [one["folder"] for one in board_skills.copies_of(dict(entry, scope=scope, workspace=workspace, skill="yes", onIce="", broken=False), held) if one["state"] == "taken" and not one.get("stray")]
+    return {"copies": copies, "command": entry["name"] in board_skills.COMMANDS, "taken": {"me": taken("me", ""), "workspace": taken("workspace", board_knowledge.workspace_of(project))}}
 
 
 def listing(project):
     """The drawer: every entry without its text, the drafts of this workspace, the tags in use, and how full the rules are."""
     set_aside_damaged()
     entries = board_knowledge.listing()
+    board_skills.tidy(project, entries)
     given, left = board_knowledge.fitting(board_knowledge.rules_of(entries, project))
-    held, here = board_skills.record(), board_knowledge.workspace_of(project)
+    held, here = board_skills.record(entries), board_knowledge.workspace_of(project)
     skills = {"me": board_skills.places("me", ""), "workspace": board_skills.places("workspace", here), "git": board_git.in_repository(project), "orphans": board_skills.orphans(entries, held)}
     return {"entries": [short(entry, project, held) for entry in entries], "skills": skills, "drafts": drafts_here(project), "damaged": board_knowledge.damaged()[:1] if any(entry["why"] == "lost" for entry in entries) else [], "tags": tags_in_use(entries), "workspace": board_knowledge.workspace_of(project),
             "rules": {"count": len(given), "percent": board_knowledge.percent_of(given), "left": [rule["name"] for rule in left]}}
@@ -137,6 +138,7 @@ def done(server, body, person):
         no_longer_asked(store, body.get("draft"))
         answer = {}
     elif action == "delete":
+        board_skills.mend()
         board_knowledge.delete(body.get("name"), body.get("base"))
         answer = {"problems": settled(body["name"])}
     elif action == "true":
@@ -157,10 +159,9 @@ def save(store, project, body, tokens):
     if held and body.get("version") != held.get("version"):
         raise Refused(409, "This draft changed a moment ago. Look at it again")
     name, fields = body.get("name") or held.get("entry"), body.get("fields") or {}
-    board_skills.refuse_commands(fields)
     avoid = board_skills.names_taken(fields.get("scope"), board_knowledge.workspace_of(project)) if fields.get("skill") and not name else ()
     entry = board_knowledge.save(fields, project, name=name, base=body.get("base"), source=held.get("source") or {"fromBy": "you", "fromDate": board_knowledge.now_text()[:10], "fromWorkspace": board_knowledge.workspace_of(project)}, own_tokens=tokens,
-                                 elsewhere=body.get("elsewhere") is True, avoid=avoid)
+                                 elsewhere=body.get("elsewhere") is True, avoid=avoid, never=board_skills.COMMANDS if fields.get("kind") == "recipe" else (), check=board_skills.refuse_commands)
     problems = settled(entry["name"], also=(held.get("copy"),) if held.get("copy") else ())
     if held:
         board_knowledge.drop_draft(held["id"])
@@ -173,7 +174,7 @@ def settled(name, also=()):
     try:
         return board_skills.settle(name, also)
     except (OSError, Refused) as error:
-        return ["The skills of your agents were not brought up to date: " + ((error.strerror or type(error).__name__) if isinstance(error, OSError) else str(error)) + "."]
+        return ["The skills of your agents were not brought up to date: " + board_skills.reason(error) + "."]
 
 
 def take_over(project, body, tokens):

@@ -92,7 +92,7 @@ def act(server, body, person):
 
 # The counts of an entry.
 
-NOTHING = {"opened": 0, "helped": 0, "wrong": 0, "last": "", "yours": None, "asks": [], "said": [], "right": ""}
+NOTHING = {"opened": 0, "helped": 0, "wrong": 0, "last": "", "yours": None, "asks": [], "said": [], "right": "", "rightAt": ""}
 
 
 def held(store, entry):
@@ -222,7 +222,7 @@ def right(store, body):
     entry = seen_by_the_person(body)
     with store.lock:
         yours, over = held(store, entry)["yours"], {"right": entry["words"], "asks": []}
-        keep(store, entry, yours=dict(yours, before=over) if yours and yours["said"] == "helped" else None, **over)
+        keep(store, entry, yours=dict(yours, before=over) if yours and yours["said"] == "helped" else None, rightAt=board_knowledge.now_text(), **over)
         return {"uses": uses_of(store, entry)}
 
 
@@ -301,7 +301,8 @@ def is_old(entry, found, now):
         return False
     if any(one["said"] == "helped" and one["at"] > before(HELPED_LATELY) for one in found["said"] + [yours] if one):
         return False
-    since = max(board_knowledge.last_yes(entry), found["last"]) if entry["kind"] == "recipe" else board_knowledge.last_yes(entry)
+    said_right = [found["rightAt"] if found["right"] == entry["words"] else "", yours.get("at", "") if yours.get("said") == "helped" else ""]   # an answer to another question about it
+    since = max([board_knowledge.last_yes(entry)] + said_right + ([found["last"]] if entry["kind"] == "recipe" else []))
     return since < before(SOON_OLD if entry["kind"] == "finding" and entry["soonOld"] else OLD)
 
 

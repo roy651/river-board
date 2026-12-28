@@ -59,14 +59,15 @@ def ignore_all(path):
 
 
 def exclude(project, inside):
-    """Adds a path in the project to .git/info/exclude, unless git ignores it already."""
+    """Adds a path in the project to .git/info/exclude, unless git ignores it already. Whether it added it."""
     path, line = exclude_line(project, inside)
     if path is None or git(project, "check-ignore", inside) is not None:
-        return
+        return False
     path.parent.mkdir(parents=True, exist_ok=True)
     before = path.read_bytes() if path.exists() else b""
     with open(path, "ab") as file:
         file.write((b"" if before.endswith(b"\n") or not before else b"\n") + line + b"\n")
+    return True
 
 
 def exclude_line(project, inside):
@@ -78,11 +79,15 @@ def exclude_line(project, inside):
 
 
 def stays_out(project, inside):
-    """Whether git leaves this path alone, with a line of its own when nothing else keeps it out. Without a repository nothing has to."""
+    """Whether git leaves this path alone, with a line of its own when nothing else keeps it out. Without a repository nothing has to. A line that did not help goes again."""
     if not in_repository(project):
         return True
-    exclude(project, inside)
-    return git(project, "check-ignore", inside) is not None
+    added = exclude(project, inside)
+    if git(project, "check-ignore", inside) is not None:
+        return True
+    if added:
+        let_in(project, inside)
+    return False
 
 
 def let_in(project, inside):

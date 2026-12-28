@@ -362,9 +362,9 @@ def listed(folder, sid, room, again=False, at=None):
 
 def skills_here(folder, at):
     import agent
-    import board_list
+    import board_knowledge
     import board_skills
-    return board_skills.skills_of(board_list.listed(folder), folder, agent.current(), at)
+    return board_skills.skills_of(board_knowledge.listing(), folder, agent.current(), at)
 
 
 LIST_ENDING = ".list.json"
@@ -395,7 +395,7 @@ def last_list(board_dir):
             newest = found
     if newest is None or not newest["entries"]:
         return None
-    how = [entry["stands"] for entry in newest["entries"].values() if entry["stands"] != "skill"]
+    how = [entry["stands"] for entry in newest["entries"].values() if entry["stands"] not in ("skill", "gone")]
     return {"of": len(how), "in": len([one for one in how if one]), "sentences": how.count("sentence")}
 
 
