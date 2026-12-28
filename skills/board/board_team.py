@@ -1914,7 +1914,7 @@ class TeamLink:
                 elif answer == "choose" and visibility == "private":
                     writes.append({"op": "update", "collection": "streams", "doc_id": card_id, "data": {"private": False}})
             if writes:
-                self.store.write(writes)
+                self.store.write(writes, by_page=True)  # the person's answer
         self.update_state(sharing={"answer": answer, "at": now_text()}, ask=None, joining=False)
         self.restore_was_asked()
         self.reconcile_due = True

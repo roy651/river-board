@@ -2112,7 +2112,8 @@ card. A digest result stays home even when it is moved out of the digest card. D
 - Cards are public by default, the team's setting. A Private tick on the new-card form and a lock in each card's
   title row keep a card off the hub; a private card keeps its children private too ("private through W20"). When that
   card is deleted, or a child is moved away from it, the child gets a Private tick of its own, and a line in its chat says so. Only you
-  take the tick off, on the page: what a session, a command, a snapshot or the phone page writes leaves it, and the command says so. On a
+  take the tick off, on the page: what a session, a command, a snapshot or the phone page writes leaves it, and the command says so.
+  Nor does any of them tick a card public. On a
   private team only cards ticked public are shared. Turning a card private removes it from the hub at once; the
   card shows "removal pending" until the hub confirms. What a teammate already saw cannot be unseen.
 - Nothing is shared until you answer once, on the team's tab: Share new cards only (your existing cards get the

@@ -74,9 +74,10 @@ def is_private(card, visibility):
 
 
 def with_tick(before, card):
-    """The card's fields after a write that is not the person's on the page: a private tick stays as it was, with the field that says who put it there."""
+    """The card's fields after a write that is not the person's on the page: a private tick stays as it was, with the field that says who put it there, and a public
+    one is not taken, since that shares the card on a team whose default is private. `before`: the fields it had, {} for a new card."""
     if before.get("private") is not True:
-        return card
+        return card if card.get("private") is not False or before.get("private") is False else {field: value for field, value in card.items() if field != "private"}
     kept = {field: before[field] for field in ("private", "privateBy") if field in before}
     return dict({field: value for field, value in card.items() if field != "privateBy"}, **kept)
 
