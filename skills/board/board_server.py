@@ -47,6 +47,7 @@ import board_connect
 import board_doctor
 import board_driver
 import board_explain
+import board_files
 import board_git
 import board_hooks
 import board_ice
@@ -335,6 +336,16 @@ STAND_IN = """
     // The person marks a card done (board_close.py), {card, sure}: {card, stay}, or {card, asks, sure, pause} with what closes with
     // it, and nothing written until that `sure` comes back.
     closeCard: (body) => call("POST", "/api/close", Object.assign({ page: true }, body)),
+    // The files a card names (board_files.py): which of these paths may be opened, the address that shows one, and Show in Finder.
+    files: {
+      look: (paths) => call("POST", "/api/files/look", { page: true, paths }),
+      open: (path) => call("POST", "/api/files/open", { page: true, path }),
+      show: (path) => call("POST", "/api/files/show", { page: true, path }),
+      // The folders of sessions that the person said yes to: the yes for the folder of a file, all of them, and one taken away.
+      allow: (path, folder) => call("POST", "/api/files/allow", { page: true, path, folder }),
+      folders: () => call("POST", "/api/files/folders", { page: true }),
+      takeAway: (folder) => call("POST", "/api/files/takeaway", { page: true, folder }),
+    },
     // The ice box (board_ice.py): {action: "put", card}, or {action: "add", text, owner, area, press} for an idea. Take off
     // ice is `reopen` without a text.
     ice: (body) => call("POST", "/api/ice", body),
@@ -1494,6 +1505,11 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
                 raise Refused(403, "wrong site")
             return
+        if url.path.startswith(board_files.PREFIX):
+            # The address of one file, whose own ticket stands for the token (board_files.Files.of_ticket). Only the board's page opens it.
+            if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
+                raise Refused(403, "wrong site")
+            return
         given = self.headers.get("X-Board-Token") or parse_qs(url.query).get("token", [""])[0]
         if not hmac.compare_digest(given.encode("utf-8"), self.server.token.encode("utf-8")):
             raise Refused(403, "wrong token")
@@ -1508,6 +1524,8 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == board_watch.NEWS_PATH:
             query = parse_qs(url.query)
             self.send_json(200, board_watch.news(store.driver, *(query.get(key, [""])[0] for key in ("session", "started", "after"))))
+        elif url.path.startswith(board_files.PREFIX):
+            self.send_file_page(url)
         elif url.path == MANIFEST_PATH:
             self.send_manifest()
         elif url.path in APP_FILES:
@@ -1631,6 +1649,15 @@ class Handler(BaseHTTPRequestHandler):
             # The page's answer to an ask of an agent the board runs: {item, choice, reply}. No other address of the page or
             # of board.py writes such an ask, but for the import from the phone page (`phone` on /api/write).
             self.send_json(200, self.server.store.driver.answer(body))
+        elif url.path.startswith("/api/files/"):
+            # Open and Show in Finder, by a press on the page alone: a browser names its page in Origin, which `check_caller` compared.
+            if body.get("page") is not True or self.headers.get("Origin") is None:
+                raise Refused(403, "only the person opens a file, on the board's page")
+            self.send_json(200, self.server.files.act(url.path[len("/api/files/"):], body))
+        elif url.path.startswith(board_files.PREFIX):
+            if self.headers.get("Origin") is None:
+                raise Refused(403, "only the person opens a file, on the board's page")
+            self.send_json(200, self.server.files.post(url.path))
         elif url.path == "/api/sign-in":
             # Sign in, on the page alone: a browser names its page in Origin, which `check_caller` compared. Of the body only the agent's name counts.
             if body.get("page") is not True or self.headers.get("Origin") is None:
@@ -1879,6 +1906,20 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         # An id is never given twice, so the browser may keep the file.
         self.send_header("Cache-Control", "private, max-age=31536000, immutable")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_file_page(self, url):
+        """What stands behind the address of a file that the person opened (board_files.py)."""
+        status, look = 200, parse_qs(url.query).get("look", [""])[0]
+        try:
+            headers, body = self.server.files.get(url.path, look, "http://127.0.0.1:" + str(self.server.server_port))
+        except Refused as refusal:
+            status, (headers, body) = refusal.status, board_files.trouble(str(refusal))
+        self.send_response(status)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
@@ -2167,6 +2208,7 @@ def main():
     server.project = project
     server.explaining = threading.Lock()  # one Explain call at a time on this board
     server.store.driver = board_driver.Driver(server.store, board_dir, project)
+    server.files = board_files.Files(server.store, project, server.store.driver.trust)
     server.store.connect = board_connect.Connect(server.store, project)
     server.store.unseen = board_uses.Unseen(server.store, project)
     server.store.unseen.start()
