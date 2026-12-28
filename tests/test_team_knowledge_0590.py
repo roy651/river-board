@@ -338,7 +338,8 @@ class ShareTest(KnowledgeCase):
                         passes[0].start()
                         time.sleep(0.1)
                 else:
-                    cards[fields["card"]]["card"]["summary"].update(version=2, text=fields["text"])
+                    card = cards[fields["card"]]["card"]   # the copy takes a new one in, and the pass still has the one before
+                    cards[fields["card"]] = {"card": dict(card, summary=dict(card["summary"], version=2, text=fields["text"]))}
             shared.to_hub = to_hub
             knowledge.share({"name": entry["name"], "base": entry["hash"]})
             passes[0].join()
