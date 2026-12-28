@@ -64,6 +64,10 @@ class BoardsCase(test_private_stays_0590.LinkCase):
     def said(self, card_id):
         return [doc["data"]["text"] for doc in self.store.docs["talk"].values() if doc["data"]["stream"] == card_id and doc["data"]["who"] == "board"]
 
+    def presses(self, card_id, op="update", **data):
+        """A write of the person's on the page, which may take a tick off."""
+        self.store.write([{"op": op, "collection": "streams", "doc_id": card_id, "data": data}], by_page=True)
+
     def moves(self, card_id, subs=False, opens=False, **place):
         """Move to board... on the page. `opens`: Let the team see it."""
         writes = board_areas.move_area_writes(self.store.docs["streams"], self.store.areas(), card_id, place.get("area"), place.get("session"), subs, self.store.home_session(), datetime.now(timezone.utc))
@@ -198,22 +202,24 @@ class CardTest(BoardsCase):
     def test_no_write_takes_the_boards_tick_off(self):
         self.write("w1", "set", no=1, title="One", area="Hiring")
         for data in ({"private": False}, {"private": None}, {"privateBy": None}, {"private": False, "privateBy": None}, {"private": "no"}):
-            with self.subTest(**data):
-                self.write("w1", **data)
-                self.assertEqual(self.tick_of("w1"), BY_BOARD)
+            for writes in (self.write, self.presses):
+                with self.subTest(writes.__name__, **data):
+                    writes("w1", **data)
+                    self.assertEqual(self.tick_of("w1"), BY_BOARD)
         self.write("w1", "set", no=1, title="Written whole", area="Hiring")
         self.assertEqual(self.tick_of("w1"), BY_BOARD)
         self.write("w1", "set", restore=True, no=1, title="Restored", area="Hiring")
         self.assertEqual(self.tick_of("w1"), BY_BOARD)
-        self.write("w1", area="Web shop", private=False)
+        self.presses("w1", area="Web shop", private=False)
         self.assertEqual((self.tick_of("w1"), self.said("w1")), (OWN, [STAYS % "Hiring"]))
 
     def test_nobody_turns_the_persons_tick_into_the_boards(self):
         self.write("w1", "set", no=1, title="One", area="Hiring", private=True)
         for data in ({"privateBy": "board"}, {"private": False}, {"private": None, "privateBy": "board"}):
-            self.write("w1", **data)
-            self.assertEqual(self.tick_of("w1"), OWN)
-        self.write("w1", "set", no=1, title="Whole", area="Hiring", privateBy="board")
+            for writes in (self.write, self.presses):
+                writes("w1", **data)
+                self.assertEqual(self.tick_of("w1"), OWN)
+        self.presses("w1", "set", no=1, title="Whole", area="Hiring", privateBy="board")
         self.open(area="h")
         self.assertEqual((self.tick_of("w1"), self.on_team()), (OWN, []))
 
@@ -254,7 +260,7 @@ class CardTest(BoardsCase):
         self.assertEqual((self.tick_of("w2"), self.on_team()), (BY_BOARD, ["w1"]))
 
     def test_away_from_it_by_every_other_way(self):
-        ways = {"by its area": lambda: self.write("w1", area=None), "by its owner": lambda: self.write("w1", owner="ops"),
+        ways = {"by its area": lambda: self.write("w1", area=None), "by its owner": lambda: self.write("w1", owner="ops"), "by the page": lambda: self.presses("w1", area="Web shop", private=None),
                 "written whole": lambda: self.write("w1", "set", no=1, title="One", area="Servers"),
                 "to a session": lambda: self.store.write(board_cards.move_session_writes(self.store.docs["streams"], "w1", "ops", "home", datetime.now(timezone.utc))),
                 "the board closed": lambda: self.areas(("w", "Web shop", "home"), ("s", "Servers", "ops")),
@@ -275,7 +281,7 @@ class CardTest(BoardsCase):
         self.write("w1", "set", no=1, title="One", area="Web shop")
         self.assertEqual(self.on_team(), ["w1"])
         self.moves("w1", area="h")
-        self.write("w1", area="Web shop", owner=None)
+        self.presses("w1", area="Web shop", owner=None)
         self.assertEqual((self.tick_of("w1"), self.on_team()), (OWN, []))
 
     def test_a_card_that_loses_its_private_parent(self):

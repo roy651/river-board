@@ -1,0 +1,107 @@
+"""Tests of faults with one team, mended in 0.59.2: the private tick that a whole write took away.
+
+Run from the plugin folder:
+  python3 -m unittest discover -s tests -p test_team_faults_0592.py
+"""
+
+import http.client
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_team import Board, board_environment
+import board_server
+
+PAST = {"private": True}  # with `privateBy` it is a private board's tick: test_private_boards_0600
+
+
+class TickTest(unittest.TestCase):
+    """`private: true` goes by a press on the page alone, whoever else writes and however."""
+
+    def setUp(self):
+        folder = Path(tempfile.mkdtemp(prefix="tick-"))
+        self.store = board_server.Store(folder / "data", folder / "board.json")
+        self.put("w1", no=1, title="One", **PAST)
+        self.put("w2", no=2, title="Two")
+
+    def put(self, card_id, op="set", restore=False, by_page=False, **data):
+        self.store.write([{"op": op, "collection": "streams", "doc_id": card_id, "data": data}], restore=restore, by_page=by_page)
+
+    def tick(self, card_id="w1"):
+        data = self.store.get("streams", card_id)["data"]
+        return {field: data[field] for field in ("private", "privateBy") if field in data}
+
+    def test_no_write_but_the_pages_opens_a_card(self):
+        for restore in (False, True):
+            for op in ("set", "update"):
+                for given in ({}, {"private": False}, {"private": None}, {"private": "no"}, {"private": True, "privateBy": None}, {"privateBy": "somebody"}):
+                    with self.subTest(op=op, restore=restore, given=given):
+                        self.put("w1", op, restore, no=1, title="Another", **given)
+                        self.assertEqual((self.tick(), self.store.get("streams", "w1")["data"]["title"]), (PAST, "Another"))
+
+    def test_the_person_takes_it_off_on_the_page(self):
+        self.put("w1", "update", by_page=True, private=False, privateBy=None)
+        self.assertEqual(self.tick(), {"private": False, "privateBy": None})
+        self.put("w1", private=True, no=1, title="One")
+        self.put("w1", by_page=True, no=1, title="One")
+        self.assertNotIn("private", self.tick())
+
+    def test_a_card_without_it_is_written_as_before(self):
+        self.put("w2", no=2, title="Two", private=False)
+        self.assertEqual(self.tick("w2"), {"private": False})
+        self.put("w2", no=2, title="Two")
+        self.assertEqual(self.tick("w2"), {})
+        self.put("w2", "update", private=True)
+        self.assertEqual(self.tick("w2"), {"private": True})
+
+    def test_a_batch_and_a_parent(self):
+        """The card under it stays private through it, and gets its own tick when it leaves in the same batch in which a session would open the other."""
+        self.put("w1a", no=1, sub=1, title="Under it", parent="w1")
+        self.store.write([{"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": False}}, {"op": "update", "collection": "streams", "doc_id": "w1a", "data": {"no": 9, "sub": None, "parent": None}}])
+        self.assertEqual((self.tick(), self.tick("w1a")), (PAST, {"private": True}))
+
+
+class TickOverHttpTest(unittest.TestCase):
+    def setUp(self):
+        board_environment(self)
+        self.board = Board(self, "Ticks").start()
+        self.write({"op": "set", "collection": "streams", "doc_id": "w1", "data": {"no": 1, "title": "Salaries", "private": True}})
+
+    def write(self, *writes, origin=False, **more):
+        connection = http.client.HTTPConnection("127.0.0.1", self.board.info["port"], timeout=10)
+        headers = dict({"Content-Type": "application/json", "X-Board-Token": self.board.info["token"]}, **({"Origin": "http://127.0.0.1:" + str(self.board.info["port"])} if origin else {}))
+        connection.request("POST", "/api/write", body=json.dumps(dict({"writes": list(writes)}, **more)), headers=headers)
+        response = connection.getresponse()
+        answer = json.loads(response.read())
+        connection.close()
+        self.assertEqual(response.status, 200, answer)
+        return answer
+
+    def test_the_command_says_that_it_stayed(self):
+        for command in (["set", "streams", "w1", "--data", json.dumps({"no": 1, "title": "Whole"})], ["update", "streams", "w1", "--data", json.dumps({"private": False, "title": "Cleared"})]):
+            done = self.board.cli(*command)
+            self.assertEqual((done.returncode, done.stderr.strip()), (0, "W1 stays private: only the person takes that off, on the board's page."), done.stdout)
+            self.assertIs(self.board.card("w1")["private"], True)
+        self.assertEqual(self.board.card("w1")["title"], "Cleared")
+        self.assertEqual(self.board.cli("update", "streams", "w1", "--data", json.dumps({"title": "More"})).stderr, "")
+
+    def test_moves_keep_it(self):
+        self.write({"op": "set", "collection": "streams", "doc_id": "w2", "data": {"no": 2, "title": "Two"}})
+        for command in (["move-under", "w1", "w2"], ["move-out", "w1"]):
+            self.assertEqual(self.board.cli(*command).returncode, 0)
+            self.assertIs(self.board.card("w1")["private"], True)
+
+    def test_who_the_page_is(self):
+        clears = {"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": False}}
+        for more in ({}, {"phone": True}, {"phone": True, "origin": True}, {"restore": True}, {"restore": True, "origin": True, "page": True}):
+            self.write(clears, **more)
+            self.assertIs(self.board.card("w1")["private"], True, more)
+        for more in ({"page": True}, {"origin": True}):
+            self.write({"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": True}})
+            self.assertNotIn("notes", self.write(clears, **more))
+            self.assertIs(self.board.card("w1")["private"], False, more)
+
+
+if __name__ == "__main__":
+    unittest.main()

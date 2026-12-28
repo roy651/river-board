@@ -259,6 +259,17 @@ class WaysTest(PrivateCase):
             with self.subTest(card):
                 self.assertEqual((self.tick_of("w-" + card), self.wire.has("quaggaMove" + card)), ((True, None), False))
 
+    def test_a_session_that_writes_a_card_whole_or_clears_its_tick_is_told_that_it_stays(self):
+        self.set_card("w1", no=1, title="quaggaWhole", area="Hiring")
+        for write in ({"op": "set", "collection": "streams", "doc_id": "w1", "data": {"no": 1, "title": "quaggaWhole2", "area": "Hiring"}},
+                      {"op": "set", "collection": "streams", "doc_id": "w1", "data": {"no": 1, "title": "quaggaWhole3", "area": "Web shop"}},
+                      {"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": False}}):
+            status, answer = self.alice.call("POST", "/api/write", {"writes": [write]})
+            self.assertEqual((status, len(answer["notes"])), (200, 1))
+            self.assertIn("stays private", answer["notes"][0])
+        self.settled()
+        self.assertEqual((self.tick_of("w1"), self.wire.has("quaggaWhole")), ((True, None), False))
+
     def test_only_a_press_on_the_page_changes_the_setting(self):
         self.set_card("w1", no=1, title="quaggaPress", area="Hiring")
         hiring = self.boards["Hiring"]

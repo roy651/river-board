@@ -94,11 +94,12 @@ def followed(held, before, after, home):
     return now
 
 
-def told_by_a_snapshot(held, planned, entries, home):
-    """The setting with the boards of restored cards that were ticked by their board: the snapshot has no other word of them."""
+def told_by_a_snapshot(held, planned, streams, entries, home):
+    """The setting with the boards of restored cards that were ticked by their board: the snapshot has no other word of them. A card that is
+    there keeps the tick of the board it is on now, so it says nothing of the one the snapshot puts it on."""
     now = copy.deepcopy(held)
-    for collection, _, doc in planned:
-        if collection != "streams" or doc is None or doc["data"].get(BY) != BOARD or doc["data"].get("private") is not True:
+    for collection, doc_id, doc in planned:
+        if collection != "streams" or doc is None or doc_id in streams or doc["data"].get(BY) != BOARD or doc["data"].get("private") is not True:
             continue
         entry, session = board_areas.entry_of(doc["data"], entries), doc["data"].get("owner") or home
         if entry:
