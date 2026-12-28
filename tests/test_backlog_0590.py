@@ -397,6 +397,18 @@ class FollowTest(BacklogCase):
         self.until(lambda: self.alice.card(self.work).get("teamCard") is None)
         self.assertEqual([line["text"] for line in self.docs(self.alice, "talk").values() if line["who"] == "board"], ["Blake deleted its card in the backlog of the team."])
 
+    def test_it_is_done_stands_though_the_work_card_lies_in_the_archive_unfinished(self):
+        self.sets(self.alice, self.work, archived=True)
+        self.act(self.alice, "finish", self.card)
+        self.stands(self.blake, self.card, "done")
+        self.sets(self.alice, self.work, news="Something")  # her board looks at the card again
+        self.says(self.alice, self.card, "It is there.")
+        self.reaches(self.blake, self.card, 1)
+        self.assertEqual((self.rows(self.blake)[self.card]["state"], self.paths(self.alice)), ("done", []))
+        # Brought back to the board, it is taken again.
+        self.sets(self.alice, self.work, archived=False)
+        self.stands(self.blake, self.card, "taken")
+
     def test_a_new_work_card_in_place_of_a_deleted_one(self):
         self.alice.call("POST", "/api/write", {"writes": [{"op": "delete", "collection": "streams", "doc_id": self.work}], "page": True})
         again = self.take(self.alice, self.card)["work"]

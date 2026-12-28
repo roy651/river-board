@@ -43,7 +43,7 @@ class Person:
 
     def go(self, hash=""):
         self.browser.send("Page.navigate", self.page, url="http://127.0.0.1:" + str(self.member.info["port"]) + "/" + hash)
-        self.until("state.loaded >= 7 && teamJoined()")
+        self.until("state.loaded >= 7 && teamJoined()", 40)  # a page waits for its font from the web, and a busy machine for everything
         # What the last presses hit, for a failure that shows only on another machine.
         self.run("""window.pressed = []; const at = () => Math.round(performance.now());
 for (const name of ["pointerdown", "pointerup", "click", "contextmenu"]) document.addEventListener(name, ev => pressed.push([at(), name, ev.target.id || String(ev.target.className) || ev.target.tagName, Math.round(ev.clientX), Math.round(ev.clientY), ev.isTrusted].join(" ")), true);
@@ -57,7 +57,7 @@ document.addEventListener("scroll", ev => { const last = "scroll " + (ev.target.
 
     def until(self, script, seconds=15):
         said = lambda: self.run("try { return !!(" + script + "); } catch (e) { return false; }")
-        self.case.assertTrue(wait_until(said, seconds), (self.name, script, self.run("return (window.pressed || []).slice(-14)"), self.run("return [state.pressing, state.drawLater, [...sendingNow], !!panel, state.error]"), self.run("return document.body.innerText")[-1500:]))
+        self.case.assertTrue(wait_until(said, seconds), (self.name, script, self.run("return (window.pressed || []).slice(-14)"), self.run("return typeof state === 'undefined' || !document.body ? 'the page is not there yet' : [state.pressing, state.drawLater, [...sendingNow], !!panel, state.error, document.body.innerText.slice(-1500)]")))
 
     def click(self, selector, during=lambda: None):
         """A press with the mouse in the middle of the element, as soon as it is there and nothing lies over it. `during` runs while the button is down."""
