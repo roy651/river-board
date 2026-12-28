@@ -74,8 +74,8 @@ document.addEventListener("scroll", ev => { const last = "scroll " + (ev.target.
         self.browser.send("Input.dispatchMouseEvent", self.page, type="mouseReleased", x=x, y=y, button="left", buttons=0, clickCount=1)
 
     def press(self, words, during=lambda: None):
-        """The visible button with these words."""
-        self.click('([...document.querySelectorAll("button")].find(b => b.textContent.trim() === ' + repr(words) + " && b.getClientRects().length))", during)
+        """The visible button with these words, or the link that opens a file."""
+        self.click('([...document.querySelectorAll("button, a.openfile")].find(b => b.textContent.trim() === ' + repr(words) + " && b.getClientRects().length))", during)
 
     def type(self, words):
         for letter in words:

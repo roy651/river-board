@@ -476,6 +476,8 @@ class ShownTest(FilesCase):
         self.put(".env")
         with mock.patch.object(board_files.Files, "open", side_effect=AssertionError("read")):
             answer = self.files.act("look", {"paths": ["out/report.md", str(self.report), "a.docx", "none.md", ".env", str(self.secret)]})
+        addresses = [file.pop("address", None) for file in answer["files"].values()]
+        self.assertEqual([bool(address) for address in addresses], [True, True, False, False, False])  # a link for what Open shows, and for nothing else
         self.assertEqual(answer["files"], {"out/report.md": {"path": str(self.report), "kind": "markdown"}, str(self.report): {"path": str(self.report), "kind": "markdown"},
                                            "a.docx": {"path": str(self.project / "a.docx"), "kind": "other"}, ".env": {"why": board_files.SECRET}, str(self.secret): {"why": board_files.OUTSIDE}})
         many = ["out/none.md"] * board_files.LOOK_MAX + ["out/report.md"]
@@ -631,7 +633,7 @@ def line(id, text, who="claude", at="2026-12-20T10:00:00Z", **more):
     return {"op": "set", "collection": "talk", "doc_id": id, "data": dict({"stream": "w1", "who": who, "kind": "update", "at": at, "text": text}, **more)}
 
 
-BUTTONS = """return [...document.querySelectorAll(".pathchip")].map(chip => [chip.firstChild.textContent, [...chip.querySelectorAll("button")].map(b => b.textContent), chip.title]);"""
+BUTTONS = """return [...document.querySelectorAll(".pathchip")].map(chip => [chip.firstChild.textContent, [...chip.querySelectorAll("button, a")].map(b => b.textContent), chip.title]);"""
 
 
 @unittest.skipUnless(CHROME, "needs Chrome to open the page")
@@ -695,12 +697,12 @@ return [await tried(async () => (await fetch('""" + self.own + """/')).status), 
         self.lay_out(line("t1", "A picture: out/shop_1.png"), line("t2", "And out/bill_1.pdf", at="2026-12-20T11:00:00Z"))
         board = Board(self)
         self.open_card(board, "talk")
-        board.click('([...document.querySelectorAll(".pathchip")].find(c => c.textContent.includes(".png")).querySelector("button"))')
+        board.click('([...document.querySelectorAll(".pathchip")].find(c => c.textContent.includes(".png")).querySelector(".openfile"))')
         tab = board.file_page()
         tab.until("document.querySelector('img') && document.querySelector('img').naturalWidth === 300")
         board.browser.send("Target.closeTarget", targetId=next(t["targetId"] for t in board.browser.send("Target.getTargets")["targetInfos"] if "/file/" in t["url"] and t["type"] == "page"))
         board.until("document.visibilityState")
-        board.click('([...document.querySelectorAll(".pathchip")].find(c => c.textContent.includes(".pdf")).querySelector("button"))')
+        board.click('([...document.querySelectorAll(".pathchip")].find(c => c.textContent.includes(".pdf")).querySelector(".openfile"))')
         # A PDF has the tab for itself: a link in it takes the place of nothing of the board's.
         self.assertTrue(wait_until(lambda: any(t["type"] == "page" and t["url"].endswith("/raw/bill_1.pdf") for t in board.browser.send("Target.getTargets")["targetInfos"]), 10))
 
@@ -720,8 +722,8 @@ return [await tried(async () => (await fetch('""" + self.own + """/')).status), 
         asked = []
         board.run("const look = window.board.files.look; window.asked = []; window.board.files.look = (paths) => { asked.push(paths); return look(paths); };")
         self.open_card(board, "talk")
-        board.until("document.querySelector('.pathchip button[id]')")
-        shown = board.run("""return [...document.querySelectorAll("#talk-w1 .pinrow")].map(row => [row.id.split("-").pop(), [...row.querySelectorAll(".pathchip")].map(chip => [chip.firstChild.textContent, chip.querySelectorAll("button").length === 2 ? chip.querySelector("button").textContent : "", !!chip.title])]);""")
+        board.until("document.querySelector('.pathchip .openfile')")
+        shown = board.run("""return [...document.querySelectorAll("#talk-w1 .pinrow")].map(row => [row.id.split("-").pop(), [...row.querySelectorAll(".pathchip")].map(chip => [chip.firstChild.textContent, chip.querySelectorAll("button, a").length === 2 ? chip.querySelector(".openfile").textContent : "", !!chip.title])]);""")
         show = board_files.show_words()
         self.assertEqual({row: chips for row, chips in shown if chips}, {"tt4": [["own-1.md", "", False]], "tt3": [["own-1.md", "Open", False]], "tt2": [["own-1.md", "", False], ["theirs-1.md", "", False]],
                                          "tt1": [["own-1.md", "Open", False], ["sheet-1.xlsx", show, False], ["none-1.md", "", False], ["/etc/hosts.txt", "", True]]})
@@ -729,7 +731,7 @@ return [await tried(async () => (await fetch('""" + self.own + """/')).status), 
         asked = board.run("return window.asked")
         self.assertEqual((len(asked), sorted(set(asked[0]))), (1, ["/etc/hosts.txt", "none-1.md", "own-1.md", "sheet-1.xlsx"]))
         board.click("#tab-needs-w1")
-        needs = board.run("""return [...document.querySelectorAll(".item")].map(item => [item.id, [...item.querySelectorAll(".pathchip")].map(chip => chip.querySelectorAll("button").length)]);""")
+        needs = board.run("""return [...document.querySelectorAll(".item")].map(item => [item.id, [...item.querySelectorAll(".pathchip")].map(chip => chip.querySelectorAll("button, a").length)]);""")
         self.assertEqual(dict(needs), {"src-w1-inote-a": [1, 1, 1], "src-w1-iq1": [2, 2]})
         # A press on the button of a file that is no text shows it in its folder, and opens no tab.
         board.click("#tab-talk-w1")
@@ -751,8 +753,8 @@ return [await tried(async () => (await fetch('""" + self.own + """/')).status), 
         board = Board(self)
         board.run("const look = window.board.files.look; window.asked = []; window.board.files.look = (paths) => { asked.push(paths); return look(paths); };")
         self.open_card(board, "talk")
-        board.until("document.querySelectorAll('.pathchip button[id]').length === 6")
-        read = """const row = document.getElementById(ID); return [[...row.querySelectorAll(".pathchip")].map(chip => [chip.firstChild.textContent, [...chip.querySelectorAll("button")].map(b => b.textContent).join(" ")]), [...row.querySelectorAll("code.inline")].map(c => c.textContent)];"""
+        board.until("document.querySelectorAll('.pathchip .openfile').length === 6")
+        read = """const row = document.getElementById(ID); return [[...row.querySelectorAll(".pathchip")].map(chip => [chip.firstChild.textContent, [...chip.querySelectorAll("button, a")].map(b => b.textContent).join(" ")]), [...row.querySelectorAll("code.inline")].map(c => c.textContent)];"""
         chips, left = board.run(read.replace("ID", "'src-w1-tt1'"))
         self.assertEqual((dict(chips), left), ({path: (word + " Copy path").strip() for path, word in own.items()}, []))
         self.assertEqual(board.run(read.replace("ID", "'src-w1-tt2'")), [[], code])
@@ -789,7 +791,7 @@ return [await tried(async () => (await fetch('""" + self.own + """/')).status), 
         for tab in ("needs", "talk", "updates"):
             board.run("""for (const id of ["w2", "w3", "w4", "w5"]) tabs[id] = "%s"; render();""" % tab)
             board.until("filesOf.w5 && filesOf.w5.found.size && filesOf.w2 && filesOf.w2.found.size")
-            buttons = board.run("""return [...document.querySelectorAll(".pathchip button[id]")].map(b => b.closest(".pathchip").firstChild.textContent)""")
+            buttons = board.run("""return [...document.querySelectorAll(".pathchip .openfile")].map(b => b.closest(".pathchip").firstChild.textContent)""")
             self.assertEqual(buttons, {"needs": [], "talk": ["theirs-8.md"], "updates": ["theirs-4.md"]}[tab])
         self.assertEqual(sorted(set(board.run("return asked"))), ["out/theirs-4.md", "theirs-4.md", "theirs-8.md"])
         self.assertEqual(board.run("return [filesHere({ id: 'a' }), filesHere({ id: 'a', disc: {} })]"), [True, False])
@@ -800,8 +802,8 @@ return [await tried(async () => (await fetch('""" + self.own + """/')).status), 
         self.lay_out(line("t1", "See own-1.md"), line("t2", "And own-2.md", at="2026-12-20T09:00:00Z"))
         board = Board(self)
         self.open_card(board, "talk")
-        board.until("document.querySelectorAll('.pathchip button[id]').length === 2")
-        board.run("document.querySelector('#talk-w1 .pathchip button[id]').focus()")
+        board.until("document.querySelectorAll('.pathchip .openfile').length === 2")
+        board.run("document.querySelector('#talk-w1 .pathchip .openfile').focus()")
         focused = "return document.activeElement.title"
         self.assertIn("own-1.md", board.run(focused))
         self.write(line("t3", "Now own-2.md and own-3.md", at="2026-12-20T11:00:00Z"))
@@ -817,19 +819,19 @@ return [await tried(async () => (await fetch('""" + self.own + """/')).status), 
         self.lay_out(**says("monday"))
         board = Board(self)
         self.open_card(board, "updates")
-        opens = lambda name: board.until("document.querySelector('.pathchip button[id]') && document.querySelector('.pathchip button[id]').title.includes('" + name + ".md')", 5)
+        opens = lambda name: board.until("document.querySelector('.pathchip .openfile') && document.querySelector('.pathchip .openfile').title.includes('" + name + ".md')", 5)
         opens("monday")
         self.lay_out(updatedAt="2026-12-20T09:30:00Z", **says("tuesday"))
         opens("tuesday")
         # A file that is written after it was named: the next line of the agent finds it.
         self.lay_out(updatedAt="2026-12-20T09:40:00Z", **says("friday"))
-        board.until("document.querySelector('.pathchip').textContent.includes('friday') && !document.querySelector('.pathchip button[id]')")
+        board.until("document.querySelector('.pathchip').textContent.includes('friday') && !document.querySelector('.pathchip .openfile')")
         self.put("out/friday.md")
         self.write(line("t1", "Done.", at="2026-12-20T09:50:00Z"))
         opens("friday")
         # And so does opening the card again.
         self.lay_out(updatedAt="2026-12-20T09:55:00Z", **says("sunday"))
-        board.until("document.querySelector('.pathchip').textContent.includes('sunday') && !document.querySelector('.pathchip button[id]')")
+        board.until("document.querySelector('.pathchip').textContent.includes('sunday') && !document.querySelector('.pathchip .openfile')")
         self.put("out/sunday.md")
         board.click("#head-w1 .stream-title")
         board.until("!document.querySelector('.pathchip')")
@@ -864,14 +866,14 @@ return [await tried(async () => (await fetch('""" + self.own + """/')).status), 
                 board.press("Yes, this folder")
                 tab = board.file_page()
                 self.assertEqual(tab.run("return document.title"), "diary-1.md")
-                board.until("document.querySelector('.pathchip button[id]').textContent === 'Open'")
+                board.until("document.querySelector('.pathchip .openfile').textContent === 'Open'")
                 # The settings show the folder, with the way back.
                 board.browser.send("Target.activateTarget", targetId=next(t["targetId"] for t in board.browser.send("Target.getTargets")["targetInfos"] if t["url"] == self.own + "/"))
                 board.click("#cog")
                 board.until("!document.getElementById('menuFilesGroup').hidden")
                 self.assertEqual(board.run("return document.querySelector('#openFolders .openfolder').textContent"), str(other))
                 board.press("Take away")
-                board.until("document.getElementById('menuFilesGroup').hidden && document.querySelector('.pathchip button[id]').textContent === 'Open...'")
+                board.until("document.getElementById('menuFilesGroup').hidden && document.querySelector('.pathchip .openfile').textContent === 'Open...'")
                 self.assertEqual(ask("open", path=path)[0], 403)
 
     def test_a_redraw_during_the_press_does_not_take_it(self):
@@ -879,7 +881,7 @@ return [await tried(async () => (await fetch('""" + self.own + """/')).status), 
         self.lay_out(line("t1", "See own-1.md"))
         board = Board(self)
         self.open_card(board, "talk")
-        board.until("document.querySelector('.pathchip button[id]')")
+        board.until("document.querySelector('.pathchip .openfile')")
         board.press("Open", during=lambda: board.run("render(); render();"))
         self.assertEqual(board.file_page().run("return document.title"), "own-1.md")
 
@@ -890,9 +892,7 @@ return [await tried(async () => (await fetch('""" + self.own + """/')).status), 
         self.open_card(board, "talk")
         path.unlink()
         board.press("Open")
-        board.until("document.querySelector('.pathchip .err')")
-        self.assertEqual(board.run("return document.querySelector('.pathchip .err').textContent"), "The file is not there any more.")
-        self.assertEqual(board.browser.pages("/file/"), [])
+        self.assertEqual(board.file_page().run("return [document.title, document.body.textContent, window.opener]"), ["Not opened", "The file is not there any more.", None])
 
     def test_the_artifacts_tab_and_the_split_view(self):
         for n in range(13):
@@ -905,14 +905,14 @@ return [await tried(async () => (await fetch('""" + self.own + """/')).status), 
         board.until("document.querySelector('#tab-artifacts-w1')")
         board.click("#tab-artifacts-w1")
         read = """return [...document.querySelectorAll(".things")].map(list => [(list.closest("details") ? list.closest("details").querySelector("summary") : list.previousElementSibling).textContent,
-  [...list.children].map(li => [li.querySelector(".pathchip code").textContent, li.querySelector(".pathchip button").textContent, li.querySelector(".wait").textContent])]);"""
+  [...list.children].map(li => [li.querySelector(".pathchip code").textContent, li.querySelector(".pathchip .openfile").textContent, li.querySelector(".wait").textContent])]);"""
         board.until("document.querySelectorAll('.things').length === 2")
         files, more = board.run(read)
         self.assertEqual((files[0], len(files[1]), more[0], [row[0] for row in more[1]]), ("Files and pictures", 10, "More files (3)", ["src/part_02.py", "src/part_01.py", "src/part_00.py"]))
         self.assertEqual(files[1][0], ["src/part_12.py", "Open", "Claude \u00b7 12-20 10:12 UTC \u00b7 in the chat"])
         self.assertEqual(more[1][2][2], "Claude \u00b7 12-20 10:00 UTC \u00b7 in the chat")
         self.assertEqual(board.run("return document.querySelector('#tab-artifacts-w1 .n').textContent"), "13")
-        board.click('(document.querySelector(".things .pathchip button"))')
+        board.click('(document.querySelector(".things .pathchip .openfile"))')
         self.assertEqual(board.file_page().run("return document.title"), "part_12.py")
 
     def test_two_hundred_paths_on_a_card(self):
@@ -922,7 +922,7 @@ return [await tried(async () => (await fetch('""" + self.own + """/')).status), 
         board = Board(self)
         took = board.run("""const look = window.board.files.look; let asked = 0; window.board.files.look = async (paths) => { asked++; const from = performance.now(); const answer = await look(paths); window.lookTook = performance.now() - from; return answer; };
 tabs.w1 = "updates"; expanded.w1 = true; const from = performance.now(); render(); const drawn = performance.now() - from;
-while (document.querySelectorAll(".pathchip button[id]").length < 200) await new Promise(done => setTimeout(done, 5));
+while (document.querySelectorAll(".pathchip .openfile").length < 200) await new Promise(done => setTimeout(done, 5));
 const all = performance.now() - from, again = performance.now(); render(); return { drawn, lookTook, all, again: performance.now() - again, asked };""")
         print("200 paths, in ms:", {key: round(value, 1) for key, value in took.items()}, file=sys.stderr)
         self.assertEqual(took["asked"], 1)
