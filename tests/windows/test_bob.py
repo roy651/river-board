@@ -331,6 +331,11 @@ class LineTest(unittest.TestCase):
                 code, said = self.machine.line(*options)
                 self.assertEqual((code, said.strip().splitlines()[-1]), (1, said_so), said)
                 self.assertTrue((self.machine.copy / "skills" / "board" / "board.py").is_file())
+        with subprocess.Popen([str(self.machine.python), "-c", "input()"], cwd=self.machine.copy, stdin=subprocess.PIPE) as terminal:   # somebody stands in the folder
+            time.sleep(1)
+            code, said = self.machine.line("--uninstall", "--yes")
+            self.assertIn("another program has ~/.river-board/app/plugins/river-board open.", said)
+            terminal.communicate(b"\n")
         code, said = self.machine.line("--uninstall", "--yes")
         self.assertEqual((code, self.left(), self.machine.plugin.exists()), (0, [], False), said)
 
