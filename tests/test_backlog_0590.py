@@ -331,6 +331,16 @@ class MoveTest(BacklogCase):
         self.until(lambda: self.ask_board(self.alice, "list")["refused"])
         self.assertEqual(self.ask_board(self.alice, "list")["refused"][0]["why"], "Blake moved the backlog card to their board. Claude had not answered it")
 
+    def test_a_card_moved_while_the_board_was_off_says_who_has_it(self):
+        card = self.put()
+        self.act(self.alice, "ask", card, text="How long does that take?", chat=True, version=1, upTo=0)
+        self.alice.stop()
+        self.take(self.blake, card)
+        self.alice.start()
+        self.leaves(card)
+        self.until(lambda: self.ask_board(self.alice, "list")["refused"])
+        self.assertIn("Blake moved the backlog card to their board.", self.ask_board(self.alice, "list")["refused"][0]["why"])
+
     def test_who_leaves_the_team_leaves_the_card_ready(self):
         card = self.put()
         work = self.take(self.alice, card)["work"]

@@ -243,7 +243,10 @@ class SharedCards:
             gone = [card_id for card_id in self.cards if card_id not in there] if can else []  # a hub that went back a version keeps them, and so does the copy
             due = [card_id for card_id, card in there.items() if (self.cards.get(card_id) or {"card": {}})["card"].get("stamp") != card.get("stamp")]
         for card_id in gone:
-            self.drop(card_id)
+            if card_id in self.moved:
+                self.has_left(card_id, self.moved[card_id])
+            else:
+                self.drop(card_id)
         for card_id in due:
             self.fetch(card_id, membership)
         self.answered(membership)
