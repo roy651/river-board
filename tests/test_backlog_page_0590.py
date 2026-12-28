@@ -1,5 +1,5 @@
-"""Tests of the backlog on the page, 0.59.0: the group, a new card, taking one with the card's text or without it, two people at once, how it stands with the others, giving it back, and
-one out of a discussion. Real boards and a real hub, each page in headless Chrome with a real mouse and real keys, in the board view and the split view.
+"""Tests of the team backlog on the page: the group with its line for a draft, marking one as ready, "Move to my board" with words, with the card's text or with neither, two people at
+once, "Move to the team backlog", and one out of a discussion. Real boards and a real hub, each page in headless Chrome with a real mouse and real keys, in the board view and the split view.
 
 Run from the plugin folder:
   python3 -m unittest discover -s tests -p test_backlog_page_0590.py
@@ -12,10 +12,9 @@ import unittest
 from disc_people import PeopleCase
 from test_backlog_0590 import ABOUT, TITLE, BacklogCase
 from test_board import CHROME
-from test_discussions_link_0580 import WORD, press
-from test_discussions_page_0580 import GROUP, TEAM_TAB
-
-HEAD = 'document.querySelector("#head-disc-%s .chips").textContent'
+from test_discussions_link_0580 import WORD
+from test_notes_clear_0550 import SECRET
+from test_discussions_page_0580 import GROUP
 
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
@@ -26,8 +25,8 @@ class BacklogPageTest(BacklogCase, PeopleCase):
         person.click('[id^="tab-t:"]')
         person.until('discCard("disc-%s")' % card)
         person.click('[data-stream="disc-%s"].splitrow, #head-disc-%s' % (card, card))
-        person.until('document.querySelector("#taken-disc-%s") || document.querySelector("#tab-talk-disc-%s")' % (card, card))
-        if not person.run('return !!document.querySelector("#taken-disc-%s") || discCard("disc-%s").disc.kind !== "backlog"' % (card, card)):
+        person.until('document.querySelector("#backlogbox-disc-%s") || document.querySelector("#tab-talk-disc-%s")' % (card, card))
+        if not person.run('return !!document.querySelector("#backlogbox-disc-%s") || discCard("disc-%s").disc.kind !== "backlog"' % (card, card)):
             person.click("#tab-updates-disc-" + card)
 
     def close(self, *people):
@@ -35,60 +34,107 @@ class BacklogPageTest(BacklogCase, PeopleCase):
             person.browser.send("Page.navigate", person.page, url="about:blank")
 
     def work(self, member, card):
-        return next((doc_id for doc_id, one in self.docs(member, "streams").items() if (one.get("teamCard") or {}).get("id") == card), None)
+        return next((doc_id for doc_id, one in self.docs(member, "streams").items() if (one.get("fromTeam") or {}).get("id") == card), None)
 
-    def test_each_takes_one_and_finishes_it_and_the_other_sees_it(self):
-        """What the person asked for: each took a card and finished it, and the others saw that without asking."""
+    def lose_one_answer(self, person, act):
+        person.run("window.once = false; const real = window.board.shared; window.board.shared = async (act, body) => { const answer = await real(act, body); if (act === '%s' && !window.once) { window.once = true; throw Object.assign(new Error('no answer'), { noAnswer: true }); } return answer; };" % act)
+
+    def panel(self, person, card):
+        return person.run('return document.querySelector("#panel-disc-%s").textContent' % card)
+
+    def note(self, person):
+        return person.run('return document.getElementById("movedNote").hidden ? "" : document.getElementById("movedText").textContent')
+
+    def test_a_draft_is_marked_as_ready_and_moved_and_is_in_the_backlog_of_nobody(self):
         for view in ("stacked", "split"):
             with self.subTest(view):
-                people = {"Alice": (self.alice, self.page(self.alice, "alice")), "Blake": (self.blake, self.page(self.blake, "blake"))}
-                a = people["Alice"][1]
-                for _, one in people.values():
+                a, b = self.page(self.alice, "alice"), self.page(self.blake, "blake")
+                for one in (a, b):
                     one.run("setView('%s')" % view)
                 a.click("#newStream")
                 a.click("#addBacklog")
                 a.type("Photos, " + view)
                 a.key("Enter")
                 a.type("Twelve pictures.")
-                self.assertEqual(a.run('return [document.getElementById("discHeading").textContent, discStateBox.value]'), ["New backlog card", "idea"])
-                a.press("Put it in the backlog")
-                a.until('document.querySelector(".takenbox")')
-                first = a.run("return chosenId.slice(5)")
-                second = self.put(self.blake, title="Prices, " + view)
-                for name, other, card in (("Blake", "Alice", first), ("Alice", "Blake", second)):
-                    member, page = people[name]
-                    seen = people[other][1]
-                    self.open(card, page, view)
-                    if card == first:
-                        self.assertIn("An idea.", page.run('return document.querySelector("#taken-disc-%s").textContent' % card))
-                        page.press("Make it ready")
-                    page.until('document.querySelector("#take-disc-%s")' % card)
-                    page.press("I take it...")
-                    page.type("Go on with it.")
-                    page.press("I take it")
-                    seen.until('discCard("disc-%s") && %s.includes("taken by %s")' % (card, HEAD % card, name) if view == "stacked" else 'discCard("disc-%s").disc.taker && discCard("disc-%s").disc.taker.name === "%s"' % (card, card, name))
-                    self.until(lambda: self.work(member, card))  # the team hears of it before the work card is made
-                    work = self.work(member, card)
-                    member.cli("update", "streams", work, "--data", '{"state": "running"}')
-                    seen.until('(discCard("disc-%s").disc.work || {}).state === "running"' % card)
-                    self.sets(member, work, state="done")
-                    seen.until('discCard("disc-%s").disc.state === "done"' % card)
-                    self.assertEqual(seen.run('const s = discCard("disc-%s"); return [discPills(s)[0].textContent, discPlace(s)]' % card)[0], "done by " + name)
-                self.close(*(one for _, one in people.values()))
+                a.click("#discPost")
+                a.until('document.querySelector("[id^=backlogbox-]")')
+                card = a.run("return chosenId.slice(5)")
+                self.open(card, b, view)
+                self.assertEqual(b.run('return [document.querySelector("#tomyboard-disc-%s").disabled, document.querySelector("#backlogbox-disc-%s").textContent.includes("Mark it as ready first")]' % (card, card)), [True, True])
+                b.press("Actions")
+                self.assertEqual(b.run('const e = [...document.querySelectorAll("#actionsmenu-disc-%s button")].find(b => b.textContent.startsWith("Move to my board")); return [e.disabled, e.textContent]' % card), [True, "Move to my board...Mark it as ready first"])
+                b.key("Escape")
+                b.press("Mark as ready")
+                b.until("document.activeElement.id === 'tomyboard-disc-%s'" % card)
+                b.press("Back to draft")
+                b.until("document.activeElement.id === 'markready-disc-%s'" % card)
+                b.press("Mark as ready")
+                b.click("#tomyboard-disc-%s:enabled" % card)
+                b.type("Go on with it.")
+                b.press("Move and send to Claude")
+                self.until(lambda: self.work(self.blake, card))
+                work = self.work(self.blake, card)
+                b.until('chosenId === "%s" && document.querySelector("#head-%s")' % (work, work))
+                a.until('!discCard("disc-%s")' % card)
+                self.assertEqual(b.run('return !!discCard("disc-%s")' % card), False)
+                self.assertIn("Blake has moved it to their board.", self.note(a))
+                self.assertIn("Claude has it", self.note(b))
+                self.close(a, b)
 
-    def test_the_group_stands_in_its_order_and_done_is_folded(self):
+    def test_the_group_has_two_headings_and_nothing_that_somebody_took(self):
         a = self.page(self.alice, "alice")
         a.click('[id^="tab-t:"]')
         a.until('document.querySelector("#group-backlog .empty")')
-        idea, ready, taken, done = self.put(title="Idea", state="idea"), self.put(title="Ready"), self.put(title="Taken"), self.put(title="Done")
-        self.take(self.blake, taken)
-        self.sets(self.blake, self.take(self.blake, done)["work"], state="done")
-        self.stands(self.alice, done, "done")
-        a.until('document.querySelector("#band-backdone")')
-        self.assertEqual(a.run("return " + GROUP % "backlog"), [ready, taken, idea])
-        self.assertEqual(a.run('return [...document.querySelectorAll("#group-backlog .groupcards > .wait")].map(e => e.textContent)'), ["Ready 1", "Taken 1", "Ideas 1"])
-        self.assertEqual(a.run('return [document.querySelector("#band-backdone").getAttribute("aria-expanded"), document.querySelector("#band-backdone").textContent]'), ["false", "Done in the backlog1"])
+        draft, ready, moved = self.put(title="Draft", state="idea"), self.put(title="Ready"), self.put(title="Moved")
+        self.take(self.blake, moved)
+        self.leaves(moved)
+        a.until('!discCard("disc-%s") && document.querySelectorAll("#group-backlog .groupcards > .wait").length === 2' % moved)
+        self.assertEqual(a.run("return " + GROUP % "backlog"), [ready, draft])
+        self.assertEqual(a.run('return [...document.querySelectorAll("#group-backlog .groupcards > .wait")].map(e => e.textContent)'), ["Ready 1", "Drafts 1"])
+        self.assertEqual(a.run('return [discPills(discCard("disc-%s"))[0].textContent, discPills(discCard("disc-%s"))[0].textContent, document.querySelector("#group-backlog .sub").textContent]' % (ready, draft)), ["ready", "draft", "Team backlog"])
         self.assertLess(a.run('return document.querySelector("#group-talks").getBoundingClientRect().top'), a.run('return document.querySelector("#group-backlog").getBoundingClientRect().top'))
+
+    def test_enter_in_the_line_adds_a_draft_for_the_team(self):
+        for view in ("stacked", "split"):
+            with self.subTest(view):
+                a = self.page(self.alice, "alice")
+                a.run("setView('%s')" % view)
+                a.click('[id^="tab-t:"]')
+                a.click("#draftLine")
+                a.type("Shoes, " + view)
+                a.key("Enter")
+                a.until('document.querySelector("#group-backlog").textContent.includes("Shoes, %s") && draftLine.value === ""' % view)
+                self.assertEqual(a.run("return document.activeElement.id"), "draftLine")
+                card, = [card for card, row in self.rows(self.alice).items() if row["title"] == "Shoes, " + view]
+                self.stands(self.blake, card, "idea")
+                # No answer: the words stay with the reason, and a second Enter makes no second card.
+                self.lose_one_answer(a, "put")
+                a.type("Hats, " + view)
+                a.key("Enter")
+                a.until('window.once && document.querySelector("#draftForm .notechanged")')
+                self.assertEqual(a.run("return draftLine.value"), "Hats, " + view)
+                a.click("#draftLine")
+                a.key("Enter")
+                a.until('draftLine.value === "" && !document.querySelector("#draftForm .notechanged")')
+                self.assertEqual([row["title"] for row in self.rows(self.alice).values()].count("Hats, " + view), 1)
+                a.type(SECRET)
+                a.key("Enter")
+                a.until('document.querySelector("#draftForm .heldline")')
+                self.assertEqual(a.run("return draftLine.value"), SECRET)
+                self.assertFalse([row for row in self.rows(self.alice).values() if SECRET in row["title"]])
+                a.run('delete drafts[TEAM_DRAFT]')
+                self.close(a)
+
+    def test_the_line_of_ones_own_backlog_shows_the_new_card_at_once(self):
+        a = self.page(self.alice, "alice")
+        a.click("#iceSum")
+        self.assertEqual(a.run('return [iceSum.textContent, iceIdea.placeholder]'), ["Your backlog", "Add a card to your backlog"])
+        for tab in a.run('return allTabs().filter(t => !t.team).map(t => t.key).concat("")'):
+            a.run('chooseTab(%s); render()' % (json.dumps(tab) if tab else "null"))
+            a.click("#iceIdea")
+            a.type("Later, " + tab)
+            a.key("Enter")
+            a.until('document.querySelector("#ice").textContent.includes(%s) && iceIdea.value === ""' % json.dumps("Later, " + tab))
 
     def test_what_the_agent_gets_stands_there_whole_before_the_press(self):
         for view, tick in (("stacked", True), ("split", False)):
@@ -96,71 +142,91 @@ class BacklogPageTest(BacklogCase, PeopleCase):
                 card = self.put(title="In the " + view + " view", text="First.\n\n" + "Long. " * 400 + WORD)
                 a = self.page(self.alice, "alice")
                 self.open(card, a, view)
-                a.press("I take it...")
-                self.assertEqual(a.run('return [document.activeElement.id, document.querySelector("#workgive-disc-%s").checked, document.querySelector("#workquote-disc-%s").textContent.includes("%s")]' % (card, card, WORD)), ["worktext-disc-" + card, True, True])
+                a.press("Move to my board...")
+                self.assertEqual(a.run('return [document.activeElement.id, document.querySelector("#workgive-disc-%s").checked, document.querySelector("#workquote-disc-%s").textContent.includes("%s"), document.querySelector("#workgo-disc-%s").textContent]' % (card, card, WORD, card)), ["worktext-disc-" + card, True, True, "Move and send to Claude"])
                 self.assertIn("Written by Blake", a.run('return document.querySelector("#workquote-disc-%s").textContent' % card))
-                a.type("Begin with the first.")
                 if not tick:
                     a.click("#workgive-disc-" + card)
-                    self.assertIn("Claude gets your words and the title above, and nothing else of the card.", a.run('return document.querySelector("#panel-disc-%s").textContent' % card))
-                a.press("I take it")
-                a.until('document.querySelector("#openwork-disc-%s")' % card)
-                work = self.work(self.alice, card)
-                self.assertEqual(WORD in json.dumps(self.docs(self.alice, "items")[work]), tick)
-                a.press("Open my card")
-                a.until('document.querySelector("#fordisc-%s")' % work)
-                self.assertIn("From the backlog: ", a.run('return document.querySelector("#fordisc-%s").parentNode.textContent' % work))
+                    self.assertIn("Claude hears nothing of it", self.panel(a, card))
+                    self.assertEqual(a.run('return document.querySelector("#workgo-disc-%s").textContent' % card), "Move to my board")
+                    a.click("#worktext-disc-" + card)
+                a.type("Begin with the first.")
+                self.assertEqual(a.run('return document.querySelector("#workgo-disc-%s").textContent' % card), "Move and send to Claude")
+                if not tick:
+                    self.assertIn("Claude gets your words and the title above, and nothing else of the card.", self.panel(a, card))
+                a.press("Move and send to Claude")
+                self.until(lambda: self.work(self.alice, card))
+                self.assertEqual(WORD in json.dumps(self.docs(self.alice, "items")[self.work(self.alice, card)]), tick)
                 self.close(a)
 
-    def test_the_second_one_reads_who_has_it_and_keeps_the_words(self):
+    def test_with_neither_it_lies_idle_and_the_person_lets_the_agent_read_it_later(self):
+        card = self.put()
+        self.says(self.blake, card, "Ask the printer.")
+        self.reaches(self.alice, card)
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.press("Move to my board...")
+        a.click("#workgive-disc-" + card)
+        a.press("Move to my board")
+        self.until(lambda: self.work(self.alice, card))
+        work = self.work(self.alice, card)
+        a.until('document.querySelector("#fromteam-%s")' % work)
+        self.assertEqual(self.note(a), "It is on your board.")
+        self.assertEqual((self.docs(self.alice, "items"), self.alice.card(work)["state"]), ({}, "idle"))
+        face = 'document.querySelector("#head-%s").parentNode' % work
+        self.assertTrue(a.run("return " + face + ".textContent.includes(%s)" % json.dumps(ABOUT)))
+        self.assertRegex(a.run('return document.querySelector("#fromteam-%s").textContent' % work), r"Written by Blake in the team backlog, .*Claude has not seen it\.")
+        self.assertEqual(a.run("const f = [...%s.querySelectorAll('details.fold')].find(f => f.textContent.includes('From the team backlog')); return [f.open, f.querySelector('summary').textContent, f.textContent.includes('Ask the printer.')]" % face), [False, "From the team backlog: 1 line of its chat", True])
+        self.assertNotIn(WORD, self.alice.cli("get", "streams", work).stdout)
+        a.press("Let Claude read it")
+        a.until('!document.querySelector("#fromteamgive-%s")' % work)
+        self.assertIn(WORD, self.alice.cli("get", "streams", work).stdout)
+
+    def test_the_second_one_reads_who_moved_it_and_keeps_the_words(self):
         card = self.put()
         a = self.page(self.alice, "alice")
         self.open(card, a)
-        a.press("I take it...")
+        a.press("Move to my board...")
         a.type("I begin today.")
         a.run("const real = window.board.shared; window.board.shared = async (act, body) => { if (act === 'take') await new Promise(done => { window.goOn = done; }); return real(act, body); };")
-        a.press("I take it")
+        a.press("Move and send to Claude")
         a.until("window.goOn")
         self.take(self.blake, card)
         a.run("goOn()")
-        a.until('document.querySelector("#panel-disc-%s .notechanged")' % card)
-        self.assertRegex(a.run('return document.querySelector("#panel-disc-%s .notechanged").textContent' % card), r"^Blake has it since \d\d:\d\d\. Yours are kept:$")
+        a.until('document.querySelector("#goneoff-disc-%s")' % card)
+        self.assertEqual(self.note(a), "Blake has moved it to their board. Your words are kept.")
+        self.assertRegex(a.run('return document.querySelector(".stream.disc .notechanged").textContent'), "^Blake has moved it to their board. Your words are kept.$")
+        self.assertIn("I begin today.", a.run('return document.querySelector(".stream.disc").textContent'))
         self.assertIsNone(self.work(self.alice, card))
-        # Closed, they are found again, to be copied, until she puts them away.
-        a.key("Escape")
-        a.press("Actions")
-        a.press("Your words for it...")
-        self.assertEqual(a.run('return document.querySelector("#workwords-disc-%s pre").textContent' % card), "I begin today.")
-        a.press("Put them away")
-        a.press("Actions")
-        self.assertFalse(a.run('return [...document.querySelectorAll("#actionsmenu-disc-%s button")].some(b => b.textContent.startsWith("Your words"))' % card))
+        a.click("#goneoff-disc-" + card)
+        a.until('!discCard("disc-%s")' % card)
 
-    def test_words_for_a_work_card_that_is_there_already_are_kept(self):
+    def test_words_for_a_card_that_is_on_the_board_already_are_kept(self):
         for how in ("lost answer", "two windows"):
             with self.subTest(how):
                 card = self.put(title=how)
                 a = self.page(self.alice, "alice")
                 self.open(card, a)
-                a.press("I take it...")
+                a.press("Move to my board...")
                 a.type("Go on.")
                 if how == "lost answer":
-                    a.run("const real = window.board.shared; window.board.shared = async (act, body) => { const answer = await real(act, body); if (act === 'take' && !window.once) { window.once = true; throw Object.assign(new Error('no answer'), { noAnswer: true }); } return answer; };")
-                    a.press("I take it")
+                    self.lose_one_answer(a, "take")
+                    a.press("Move and send to Claude")
                     a.until("window.once")
                 else:
                     self.take(self.alice, card, text="In another window.")
-                a.until('document.querySelector("#workwords-disc-%s")' % card)
-                self.assertEqual(a.run('return [document.querySelector("#panel-disc-%s .notechanged").textContent, document.querySelector("#workwords-disc-%s pre").textContent, !!document.querySelector("#workgo-disc-%s")]' % (card, card, card)),
-                                 ["Your work card for it is there already, with other words. Yours are kept:", "Go on.", False])
-                a.click("#wordsopen-disc-" + card)
-                a.until('document.querySelector("#fordisc-%s")' % self.work(self.alice, card))
+                a.until('document.querySelector("#goneoff-disc-%s")' % card)
+                self.assertRegex(a.run('return document.querySelector(".stream.disc .notechanged").textContent'), "^You have moved it to your board. Your words are kept.$")
+                self.assertEqual(len([one for one in self.docs(self.alice, "streams").values() if (one.get("fromTeam") or {}).get("id") == card]), 1)
+                a.press("Open my card")
+                a.until('chosenId === "%s"' % self.work(self.alice, card))
                 self.close(a)
 
     def test_a_text_that_changes_while_the_form_is_open_waits_for_another_look(self):
         card = self.put(text="First.\n\n" + "Long. " * 400)
         a = self.page(self.alice, "alice")
         self.open(card, a)
-        a.press("I take it...")
+        a.press("Move to my board...")
         a.type("Go on.")
         # Where she reads in the text stays over a redraw.
         a.run('document.querySelector("#workquote-disc-%s").scrollTop = 120; await new Promise(done => setTimeout(done, 100)); render(); await new Promise(done => setTimeout(done, 50));' % card)
@@ -170,136 +236,85 @@ class BacklogPageTest(BacklogCase, PeopleCase):
         self.assertEqual(a.run('return [document.querySelector("#workgo-disc-%s").disabled, document.querySelector("#workgive-disc-%s").checked, document.querySelector("#panel-disc-%s .notechanged").textContent.slice(0, 48)]' % (card, card, card)),
                          [True, False, "Blake changed the text since you opened this. Lo"])
         a.click("#workgive-disc-" + card)
-        a.press("I take it")
-        a.until('document.querySelector("#openwork-disc-%s")' % card)
+        a.press("Move and send to Claude")
+        self.until(lambda: self.work(self.alice, card))
         self.assertIn("delete the old shop", json.dumps(self.docs(self.alice, "items")[self.work(self.alice, card)]["passed"]))
 
-    def test_an_untouched_private_tick_follows_the_teams_default(self):
-        card = self.put()
+    def test_the_private_tick_follows_the_teams_default_until_it_is_touched(self):
+        first, second = self.put(), self.put(title="Prices")
         a = self.page(self.alice, "alice")
-        self.open(card, a)
-        a.press("I take it...")
+        self.open(first, a)
+        a.press("Move to my board...")
+        a.click("#workprivate-disc-" + first)
+        a.press("Move and send to Claude")
+        self.until(lambda: self.work(self.alice, first))
+        self.assertIs(self.alice.card(self.work(self.alice, first))["private"], True)
+        self.open(second, a)
+        a.press("Move to my board...")
         a.key("Escape")
         _, admin = self.hub.member("Avery", "admin")
         self.assertEqual(self.hub.call("POST", "/api/team", {"visibility": "private"}, admin)[0], 200)
         a.until('team.link.visibility === "private"')
-        a.press("I take it...")
-        self.assertTrue(a.run('return document.querySelector("#workprivate-disc-%s").checked' % card))
-        a.press("I take it")
-        a.until('document.querySelector("#openwork-disc-%s")' % card)
-        self.assertNotIn("private", self.alice.card(self.work(self.alice, card)))  # it follows the default from now on, as any card
-        self.stands(self.blake, card, "taken", "idle")
-        self.assertEqual(self.titles(card), [None])
+        a.press("Move to my board...")
+        self.assertTrue(a.run('return document.querySelector("#workprivate-disc-%s").checked' % second))
+        a.press("Move and send to Claude")
+        self.until(lambda: self.work(self.alice, second))
+        self.assertNotIn("private", self.alice.card(self.work(self.alice, second)))  # it follows the default from now on, as any card
 
     def test_a_press_that_meets_the_answer_to_the_one_before_is_not_lost(self):
-        """The answer to "Make it ready" comes while the button is down on "Suggest a change"."""
+        """The answer to "Mark as ready" comes while the button is down on "Suggest a change"."""
         card = self.put(state="idea")
         a = self.page(self.alice, "alice")
         self.open(card, a)
         a.run("const real = window.board.shared; window.board.shared = async (act, body) => { const answer = await real(act, body); if (act === 'ready') await new Promise(done => { window.goOn = done; }); return answer; };")
-        a.press("Make it ready")
+        a.press("Mark as ready")
         a.until("window.goOn")
         a.press("Suggest a change", during=lambda: a.run("goOn(); await new Promise(done => setTimeout(done, 400))"))
         a.until('document.querySelector("#sumtext-disc-%s")' % card)
 
-    def test_a_corrected_new_card_is_one_card_with_the_words_of_now(self):
-        talk = self.opened(self.alice)
-        for how in ("from the group", "out of a discussion"):
-            with self.subTest(how):
+    def test_ones_own_card_goes_to_the_team_backlog(self):
+        self.write(self.alice, "streams", "photos", no=30, title="Photos", state="idle", summary="Twelve pictures.", blocks=[{"t": "h", "v": "Which"}, {"t": "list", "v": ["shoes", "hats"]}])
+        self.write(self.alice, "streams", "later", no=31, title="Later", state="idle", archived=True, onIce="2026-12-01T10:00:00Z", private=True)
+        for view, work in (("stacked", "photos"), ("split", "later")):
+            with self.subTest(work):
                 a = self.page(self.alice, "alice")
-                self.open(talk, a)
-                a.run("const real = window.board.shared; window.board.shared = async (act, body) => { const answer = await real(act, body); if (act === 'put' && !window.once) { window.once = true; throw Object.assign(new Error('no answer'), { noAnswer: true }); } return answer; };")
-                if how == "from the group":
-                    a.click("#newBacklogLink")
-                    a.type("Photos")
-                    a.key("Enter")
-                    box, state = "#discText", "#discState"
-                else:
-                    a.press("Actions")
-                    a.press("Make a work card...")
-                    a.run('const p = document.querySelector("#workplace-disc-%s"); p.value = "backlog"; p.dispatchEvent(new Event("change"))' % talk)
-                    box, state = "#worktext-disc-" + talk, "#workstate-disc-" + talk
-                a.click(box)
-                a.type("Old words")
-                before = {card for card, row in self.rows(self.alice).items() if row["kind"] == "backlog"}
-                a.press("Put it in the backlog")
+                a.run("setView('%s'); openCard(state.streams.find(c => c.id === '%s')); render()" % (view, work))
+                a.click("#actions-" + work)
+                a.press("Move to the team backlog...")
+                form = lambda: a.run('return document.querySelector("#panel-%s").textContent' % work)
+                self.assertEqual(a.run('return [toteamtitle, toteamtext].map(e => e.value)'.replace("toteamtitle", 'document.querySelector("#toteamtitle-%s")' % work).replace("toteamtext", 'document.querySelector("#toteamtext-%s")' % work)),
+                                 ["Photos", "Twelve pictures.\n\n## Which\n\n- shoes\n- hats"] if work == "photos" else ["Later", ""])
+                self.assertEqual("This card is private." in form(), work == "later")
+                self.assertIn("Everybody on the team sees this title and this text.", form())
+                a.click("#toteamtext-" + work)
+                a.run('const t = document.querySelector("#toteamtext-%s"); t.setSelectionRange(t.value.length, t.value.length)' % work)
+                a.type(" Until May.")
+                self.lose_one_answer(a, "toteam")
+                a.press("Move to the team backlog")
                 a.until("window.once")
-                a.until('document.querySelector("%s").value === "Old words"' % box)
-                a.click(box)
-                a.type(", and new ones")
-                a.run('const p = document.querySelector("%s"); p.value = "ready"; p.dispatchEvent(new Event("change"))' % state)
-                a.press("Put it in the backlog")
-                a.until('!document.querySelector("%s") || discForm.hidden && !panel' % box)
-                made, = {card for card, row in self.rows(self.alice).items() if row["kind"] == "backlog"} - before
-                self.assertEqual(self.stands(self.blake, made, "ready")["state"], "ready")
-                self.assertEqual(self.ask_board(self.blake, "read", card=made)["card"]["summary"]["blocks"][0]["v"], "Old words, and new ones")
+                a.until('!panel && !drafts["toteam:%s"]' % work)
+                self.until(lambda: "is in the team backlog. The card is in your archive." in self.note(a))
+                found = [card for card, row in self.rows(self.blake).items() if row["title"] == ("Photos" if work == "photos" else "Later")]
+                self.assertEqual(len(found), 1)
+                self.assertIn("Until May.", self.ask_board(self.blake, "read", card=found[0])["card"]["summary"]["blocks"][0]["v"])
+                self.assertEqual((self.alice.card(work)["archived"], self.alice.card(work).get("onIce")), (True, None))
                 self.close(a)
 
-    def test_private_ticked_in_the_form_is_on_the_work_card(self):
-        card = self.put()
+    def test_what_cannot_go_to_the_team_backlog_says_why(self):
+        self.write(self.alice, "streams", "runs", no=30, title="Runs", state="running")
+        self.write(self.alice, "streams", "asks", no=31, title="Asks", state="idle")
+        self.write(self.alice, "items", "ask-1", stream="asks", kind="decision", title="Which?", askedBy="claude", status="open")
+        self.write(self.alice, "streams", "over", no=32, title="Over", state="idle")
+        self.write(self.alice, "streams", "under", no=32, sub=1, parent="over", title="Under", state="idle")
+        self.write(self.alice, "streams", "free", no=33, title="Free", state="idle")
+        self.write(self.alice, "streams", "stuck", no=34, title="Stuck", state="blocked", blocked="Waiting on W33", blockedBy={"card": "free"})
         a = self.page(self.alice, "alice")
-        self.open(card, a)
-        a.press("I take it...")
-        a.click("#workprivate-disc-" + card)
-        a.press("I take it")
-        a.until('document.querySelector("#openwork-disc-%s")' % card)
-        self.assertIs(self.alice.card(self.work(self.alice, card))["private"], True)
-
-    def test_a_work_card_on_ice_asks_nothing(self):
-        card = self.put()
-        work = self.take(self.alice, card)["work"]
-        a = self.page(self.alice, "alice")
-        self.open(card, a)
-        self.sets(self.alice, work, archived=True, onIce="2026-12-28T10:00:00Z")
-        self.stands(self.blake, card, "taken", "on ice")
-        a.until('document.querySelector("#taken-disc-%s").textContent.includes("on ice")' % card)
-        self.assertEqual(a.run('return [backlogAsks(discCard("disc-%s")), !!document.querySelector("#taken-disc-%s.asks")]' % (card, card)), [False, False])
-
-    def test_who_deletes_a_card_reads_who_has_it(self):
-        card = self.put()
-        self.take(self.alice, card)
-        b = self.page(self.blake, "blake")
-        self.open(card, b)
-        b.until('discCard("disc-%s").disc.taker' % card)
-        b.press("Actions")
-        b.press("Delete...")
-        self.assertRegex(b.run('return document.querySelector("#panel-disc-%s").textContent' % card), r"Nobody wrote on it yet\. Alice has it since \d\d:\d\d\. It goes for everybody")
-
-    def test_the_focus_stays_with_the_card_after_a_press(self):
-        card = self.put(state="idea")
-        a = self.page(self.alice, "alice")
-        self.open(card, a)
-        a.press("Make it ready")
-        a.until("document.activeElement.id === 'take-disc-%s'" % card)
-        self.take(self.alice, card)
-        a.until('document.querySelector("#giveback-disc-%s")' % card)
-        a.press("Give it back")
-        a.until("document.activeElement.id === 'take-disc-%s'" % card)
-
-    def test_a_work_card_that_is_gone_or_unfinished_asks_its_person_and_nobody_else(self):
-        a, b = self.page(self.alice, "alice"), self.page(self.blake, "blake")
-        for how, answer, state in (("deleted", "Give it back", "ready"), ("archived", "It is done", "done"), ("deleted", "Make the work card...", "taken")):
-            with self.subTest(how=how, answer=answer):
-                card = self.put(title=how + ", " + answer)
-                work = self.take(self.alice, card)["work"]
-                self.stands(self.blake, card, "taken", "idle")
-                self.open(card, a), self.open(card, b)
-                a.until("!" + TEAM_TAB + '.querySelector(".n")')
-                if how == "deleted":
-                    self.alice.call("POST", "/api/write", {"writes": [{"op": "delete", "collection": "streams", "doc_id": work}], "page": True})
-                else:
-                    self.sets(self.alice, work, archived=True)
-                a.until('document.querySelector("#taken-disc-%s.asks")' % card)
-                self.assertEqual(a.run("return " + TEAM_TAB + '.querySelector(".n").textContent'), "1")
-                self.assertIn("Give it back?", a.run('return document.querySelector("#taken-disc-%s").textContent' % card))
-                self.assertIn("Alice has it since", b.run('return document.querySelector("#taken-disc-%s").textContent' % card))
-                a.press(answer)
-                if state == "taken":
-                    a.press("Make the work card")
-                    a.until('!document.querySelector("#taken-disc-%s.asks")' % card)
-                    self.until(lambda: self.work(self.alice, card))  # the page asks nothing from the press on
-                self.stands(self.blake, card, state)
-                a.until("!" + TEAM_TAB + '.querySelector(".n")')
+        a.until("state.streams.length >= 6 && discs.can")
+        self.assertEqual(a.run('return ["runs", "asks", "over", "under", "free", "stuck"].map(id => whyNotToTeam(state.streams.find(c => c.id === id)))'),
+                         ["It is running", "It has an open question", "It has cards under it", "", "W34 waits for it", "It is blocked"])
+        a.run("openCard(state.streams.find(c => c.id === 'runs')); render()")
+        a.click("#actions-runs")
+        self.assertEqual(a.run('const e = [...document.querySelectorAll("#actionsmenu-runs button")].find(b => b.textContent.startsWith("Move to the team backlog")); return [e.disabled, e.textContent]'), [True, "Move to the team backlog...It is running"])
 
     def test_a_discussion_puts_a_card_into_the_backlog(self):
         talk = self.opened(self.alice)
@@ -310,32 +325,24 @@ class BacklogPageTest(BacklogCase, PeopleCase):
         a.press("Make a work card...")
         a.run('const p = document.querySelector("#workplace-disc-%s"); p.value = "backlog"; p.dispatchEvent(new Event("change"))' % talk)
         a.click("#worktext-disc-" + talk)
-        a.type("Twelve pictures.")
-        a.press("Put it in the backlog")
+        a.type("Twelve")
+        self.lose_one_answer(a, "put")
+        a.press("Put it in the team backlog")
+        a.until("window.once")
+        a.until('document.querySelector("#worktext-disc-%s").value === "Twelve"' % talk)
+        a.click("#worktext-disc-" + talk)
+        a.type(" pictures.")
+        a.press("Put it in the team backlog")
         a.until('document.querySelector("#workcards-disc-%s")' % talk)
-        row = lambda: b.run('return (document.querySelector("#workcards-disc-%s li") || {}).textContent || ""' % talk)
+        row = lambda person: person.run('return (document.querySelector("#workcards-disc-%s li") || {}).textContent || ""' % talk)
         b.click("#tab-updates-disc-" + talk)
-        self.until(lambda: row() == "ideaWhich look for the web shop?in the backlog")
-        card = next(card for card, one in self.rows(self.blake).items() if one["kind"] == "backlog")
+        self.until(lambda: row(b) == "draftWhich look for the web shop?in the team backlog")
+        card, = [card for card, one in self.rows(self.blake).items() if one["kind"] == "backlog"]
+        self.assertEqual(self.ask_board(self.blake, "read", card=card)["card"]["summary"]["blocks"][0]["v"], "Twelve pictures.")
         self.act(self.blake, "ready", card, state="ready")
         self.take(self.blake, card)
-        a.until('document.querySelector("#workcards-disc-%s li").textContent.startsWith("taken by Blake")' % talk)  # as that card stands, not as it did
-        a.click('#workcards-disc-%s [id^="opencard-"]' % talk)
-        a.until('document.querySelector("#taken-disc-%s")' % card)
-        self.assertEqual([one for one in self.docs(self.alice, "streams").values() if one.get("teamCard")], [])  # nothing on her board
-
-    def test_two_weeks_without_a_change_are_said_quietly(self):
-        card = self.put()
-        self.take(self.alice, card)
-        self.stands(self.blake, card, "taken", "idle")
-        b = self.page(self.blake, "blake")
-        self.open(card, b)
-        self.assertFalse(b.run('return document.querySelector("#taken-disc-%s").textContent.includes("No change")' % card))
-        # Taken long ago; its work card changed so many days ago.
-        old = lambda days: b.run('const c = discCard("disc-%s").disc, ago = (n) => new Date(Date.now() - n * 86400000).toISOString(); c.taker = Object.assign({}, c.taker, { at: ago(40) }); c.work = Object.assign({}, c.work, { at: ago(%d) }); render(); return quietDays(discCard("disc-%s"))' % (card, days, card))
-        self.assertEqual([old(13), old(16)], [0, 16])
-        self.assertRegex(b.run('return document.querySelector("#head-disc-%s").textContent' % card), r"No change for \d+ days")
-        self.assertFalse(b.run("return !!" + TEAM_TAB + '.querySelector(".n, .newdot")'))
+        self.until(lambda: row(a) == "movedWhich look for the web shop?from the team backlog to Blake's board")
+        self.until(lambda: row(b) == "movedWhich look for the web shop?from the team backlog to your board")
 
     def test_a_board_that_shows_no_backlog_is_named_as_such(self):
         card = self.put(self.alice)
@@ -346,19 +353,22 @@ class BacklogPageTest(BacklogCase, PeopleCase):
         a.run('team.members.find(m => m.name === "Blake").backlog = false; document.querySelector("#ask-disc-%s").dispatchEvent(new Event("input"))' % card)
         self.assertEqual(a.run('return document.querySelector("#names-ask-disc-%s").textContent' % card), "Blake does not hear of it: that board is older and shows no backlog.")
 
-    def test_the_form_is_whole_in_a_low_and_in_a_narrow_window(self):
+    def test_the_forms_are_whole_in_a_low_and_in_a_narrow_window(self):
         card = self.put(text="Long. " * 300)
+        self.write(self.alice, "streams", "photos", no=30, title="Photos", state="idle", summary="Long. " * 300, private=True)
+        whole = """await new Promise(done => setTimeout(done, 100)); const p = document.getElementById("panel-%s"), r = p.getBoundingClientRect(), pane = cardPane();
+return [r.top >= (pane ? pane.getBoundingClientRect().top : headerBottom()) - 1, r.bottom <= innerHeight + 1, r.left >= 0 && r.right <= innerWidth, p.scrollWidth <= p.clientWidth, (() => { const b = p.querySelector("[id^=%s]").getBoundingClientRect(); return b.top >= r.top && b.bottom <= r.bottom; })()];"""
         for view, width, height in (("stacked", 1280, 480), ("split", 1280, 480), ("stacked", 400, 480), ("stacked", 1280, 420)):
             with self.subTest(view=view, width=width, height=height):
                 a = self.page(self.alice, "alice", width=width, height=height)
                 self.open(card, a, view)
-                a.press("I take it...")
-                self.assertEqual(a.run("""await new Promise(done => setTimeout(done, 100)); const p = document.getElementById("panel-disc-%s"), r = p.getBoundingClientRect(), pane = cardPane();
-return [r.top >= (pane ? pane.getBoundingClientRect().top : headerBottom()) - 1, r.bottom <= innerHeight + 1, r.left >= 0 && r.right <= innerWidth, p.scrollWidth <= p.clientWidth, (() => { const b = p.querySelector("[id^=workgo-]").getBoundingClientRect(); return b.top >= r.top && b.bottom <= r.bottom; })(),
-(() => { const order = [...p.querySelectorAll("[id]")].map(e => e.id.split("-disc-")[0]); return order.indexOf("workprivate") < order.indexOf("workgive"); })(),
-(() => { p.scrollTop = 0; const t = p.querySelector("[id^=workprivate-]").getBoundingClientRect(), over = document.elementFromPoint(t.left + 5, t.top + 5); return over === p.querySelector("[id^=workprivate-]"); })()];""" % card), [True] * 7)
+                a.press("Move to my board...")
+                self.assertEqual(a.run(whole % ("disc-" + card, "workgo-")), [True] * 5)
+                self.assertTrue(a.run('const p = document.getElementById("panel-disc-%s"); p.scrollTop = 0; const e = p.querySelector("[id^=workprivate-]"), t = e.getBoundingClientRect(); return document.elementFromPoint(t.left + 5, t.top + 5) === e;' % card))
                 a.press("Cancel")
                 a.until("!panel")
+                a.run("const s = state.streams.find(c => c.id === 'photos'); openCard(s); openPanel(s, 'toteam')")  # its menu entry may lie below the edge of so low a menu
+                self.assertEqual(a.run(whole % ("photos", "toteamgo-")), [True] * 5)
                 self.close(a)
 
 

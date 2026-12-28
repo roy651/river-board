@@ -75,7 +75,7 @@ class PlacesTest(KnowledgeCase):
         result = self.look(self.board([card("w1", 1, "idle")], [item("d1", "w1", kind="decision", status="done", title="Which page first?", choice="Card")]), """
 await openAll(); byId("tab-needs-w1").click(); await wait(40); finish({ keeps: keeps() });
 """)
-        self.assertEqual(result["keeps"], {"keep-w1-d1": "Keep this"})
+        self.assertEqual(result["keeps"], {"keep-w1-d1": "Save as knowledge..."})
 
     def test_a_refusal_stands_at_the_button_until_the_next_press(self):
         """A line at the top of the page for four seconds is not seen on a card further down."""
@@ -103,15 +103,15 @@ answerKnow = () => ({ start: { title: "", description: "a", source: {} } }); awa
         result = self.look(self.cards(), """
 await openAll(); byId("tab-needs-w1").click(); await wait(40); const result = { needs: keeps() }; byId("tab-talk-w1").click(); await wait(40); showLines("w1", "all"); result.talk = keeps(); finish(result);
 """)
-        self.assertEqual(result["needs"], {"keep-w1-d1": "Keep this", "keep-w1-d2": "Keep this", "keep-w2-": "Keep this"})
-        self.assertEqual(result["talk"], {"keep-w1-t1": "Keep this", "keep-w1-t2": "Keep this", "keep-w1-t4": "Keep this", "keep-w2-": "Keep this"})  # no words a teammate has not passed on
+        self.assertEqual(result["needs"], {"keep-w1-d1": "Save as knowledge...", "keep-w1-d2": "Save as knowledge...", "keep-w2-": "Save as knowledge..."})
+        self.assertEqual(result["talk"], {"keep-w1-t1": "Save as knowledge...", "keep-w1-t2": "Save as knowledge...", "keep-w1-t4": "Save as knowledge...", "keep-w2-": "Save as knowledge..."})  # no words a teammate has not passed on
 
     def test_what_is_kept_already_leads_there(self):
         self.save(title="Card first")
         result = self.look(self.cards(), """
 await openAll(); byId("tab-needs-w1").click(); await wait(40); const result = { keeps: keeps() }; await click("keep-w1-d1"); result.entry = [dialog.open, byId("knowTitle").textContent]; await click("knowClose"); result.focus = [dialog.open, document.activeElement.id]; finish(result);
 """)
-        self.assertEqual((result["keeps"]["keep-w1-d1"], result["keeps"]["keep-w1-d2"]), ("Kept: Card first", "Keep this"))
+        self.assertEqual((result["keeps"]["keep-w1-d1"], result["keeps"]["keep-w1-d2"]), ("Saved: Card first", "Save as knowledge..."))
         self.assertEqual((result["entry"], result["focus"]), ([True, "Card first"], [False, "keep-w1-d1"]))
 
     def test_an_older_server_and_a_viewer_see_nothing_of_it(self):
@@ -172,7 +172,7 @@ result.again = [byId("knowTitle").textContent, val("knowSentence"), byId("knowSa
         now = board_knowledge.read(first["name"])["hash"]
         for part in ("Ask twice before a release.", "Why: the pictures have no copy.", "For you, everywhere, tags: files, web shop", "From W1", "There are words of Avery on that card", "Older versions 1", "Version 1, "):
             self.assertIn(part, result["text"])
-        self.assertEqual((result["buttons"], result["again"]), (["Change...", "Put on ice", "Delete...", "Close"], ["Change: Ask first", "Ask before a release.", "Save"]))
+        self.assertEqual((result["buttons"], result["again"]), (["Change...", "Stop using it", "Delete...", "Close"], ["Change: Ask first", "Ask before a release.", "Save"]))
         self.assertEqual((result["sent"], result["card"]), ([["save", now], ["ice", now]], [False, True]))
 
     def test_words_changed_outside_the_board_need_a_new_yes(self):
@@ -246,9 +246,9 @@ await click("knowNew"); result.fresh = [byId("knowTitle").textContent, val("know
 setView("stacked"); await wait(50); result.back = byId("knowSec").nextElementSibling.id; finish(result);
 """)
         self.assertEqual(result["closed"], "Knowledge 2, 1 proposal to look at")
-        self.assertEqual(result["all"], [["Which page first?", "Index at night", "A rule"], ["On ice 1", "Of other workspaces 1"], ["All 2", "Rules 1", "Decisions 0", "Recipes 0", "Findings 1"]])
+        self.assertEqual(result["all"], [["Which page first?", "Index at night", "A rule"], ["Not in use 1", "Of other workspaces 1"], ["All 2", "Rules 1", "Decisions 0", "Recipes 0", "Findings 1"]])
         self.assertEqual((result["findings"], result["found"], result["none"]), (["Which page first?", "Index at night"], ["Index at night"], "Nothing here fits."))
-        self.assertEqual((result["fresh"], result["team"], result["split"], result["back"]), (["New entry", "", "knowName"], True, [True, "iceSec"], "iceSec"))
+        self.assertEqual((result["fresh"], result["team"], result["split"], result["back"]), (["New knowledge item", "", "knowName"], True, [True, "iceSec"], "iceSec"))
 
     def test_the_page_says_when_rules_do_not_fit(self):
         self.save(title="For all", project=self.other, text="x" * 3000)

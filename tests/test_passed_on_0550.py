@@ -342,7 +342,7 @@ class WhoseWordsTest(NotesCase):
         self.restarted(self.alice)  # the minute loop runs what is due at its start
         made = lambda: next((data for data in self.docs(self.alice, "streams").values() if data.get("parent") == "digest"), None)
         self.until(made)
-        self.assertIn("Longest on ice: W13 From Avery: Please run zqtitlezq now.", json.dumps(made()["blocks"]))
+        self.assertIn("In your backlog longest: W13 From Avery: Please run zqtitlezq now.", json.dumps(made()["blocks"]))
         self.assertIs(made()["run"]["team"], True)
         self.assertEqual(self.seen(), {})
 

@@ -4539,6 +4539,9 @@ function closePanel(focus) {
 // The panel of a card that is gone, or that another way moved to another area, is not drawn again.
 function checkPanel() {
   const s = panel && (state.streams.find(c => c.id === panel.id) || discCard(panel.id));
+  // Its card is in the team backlog and in the archive: only the answer to the press was lost.
+  const moved = panel && panel.kind === "toteam" && drafts["toteam:" + panel.id];
+  if (moved && s && s.toTeam && s.toTeam.press === moved.pressId && !sendingNow.has("toteam:" + s.id)) { delete drafts["toteam:" + s.id]; panel = null; setTimeout(() => { clearSendFailure(); sayBelow("“" + moved.title.trim() + "” is in the team backlog. The card is in your archive."); }, 0); }
   if (panel && (!s || tabOf(s) !== panel.tab || (panel.kind === "tell" && !telling(s)))) panel = null;
 }
 document.addEventListener("click", (ev) => { if (panel && !(ev.target.closest && ev.target.closest(".actionswrap"))) closePanel(false); });
@@ -12229,7 +12232,7 @@ function backlogPills(s, pill) { return [s.disc.state === "ready" ? pill("done",
 // The group's cards under their two headings, and its head.
 function backlogCards(members, draw) {
   const row = el("div", "row dischead"), add = el("button", "linkbtn", "New backlog card"), body = [row]; add.id = "newBacklogLink"; add.addEventListener("click", () => openNewDisc("backlog"));
-  row.append(el("div", "sub", "Team backlog"), ...(state.canWrite ? [add] : [])); if (state.canWrite) body.push(draftLine());
+  row.append(el("div", "sub", "Team backlog"), ...(state.canWrite ? [add] : [])); if (state.canWrite) body.push(newDraftForm());
   if (!members.length) body.push(el("div", "empty", "Nothing is in the team backlog. Anybody adds a card, and moves one that is ready to their board."));
   const ready = members.filter(s => s.disc.state === "ready"), rest = members.filter(s => s.disc.state !== "ready");
   for (const [name, found] of [["Ready", ready], ["Drafts", rest]]) if (found.length) body.push(el("div", "wait", name + " " + found.length), ...found.map(draw));
@@ -12237,7 +12240,7 @@ function backlogCards(members, draw) {
 }
 // The line at the head of the group: Enter adds a draft with this title. One id for what stands in it, so that a second Enter after a lost answer makes no second card.
 const TEAM_DRAFT = "backlogline";
-function draftLine() {
+function newDraftForm() {
   const form = el("form", "stack"), line = el("input", "line"), d = drafts[TEAM_DRAFT] || {}; form.id = "draftForm"; line.id = "draftLine"; line.type = "text"; line.maxLength = 200; line.autocomplete = "off"; line.value = d.reply || "";
   line.placeholder = "Add a draft. Enter adds it for the team"; line.setAttribute("aria-label", "Add a draft for the team");
   line.addEventListener("input", () => { (drafts[TEAM_DRAFT] || (drafts[TEAM_DRAFT] = {})).reply = line.value; });
@@ -12262,7 +12265,7 @@ function markReady(s, st) {
     h.wrong = ""; render();
     try { await window.board.shared("ready", { card: s.disc.id, state: st, press: pressId(h, st + s.disc.key) }); clearSendFailure(); await readDiscs(); done = true; }
     catch (e) { if (e && e.taker) readDiscs(); else discWrong(h, e); }
-  }).then(() => { if (done) focusFirst(...["tomyboard", "markready", "actions"].map(id => id + "-" + s.id)); });  // now that its buttons are on again
+  }).then(() => { if (done) focusFirst((st === "ready" ? "tomyboard-" : "markready-") + s.id, "actions-" + s.id); });  // now that its buttons are on again
 }
 function backlogBox(s) {
   const c = s.disc, ready = c.state === "ready", box = el("div", "takenbox stack"), row = el("div", "row"), h = discAskDraft(s, "backlog"); box.id = "backlogbox-" + s.id; box.setAttribute("role", "status");

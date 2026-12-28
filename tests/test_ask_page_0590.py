@@ -118,7 +118,7 @@ class AskPageTest(PageCase):
         a.until(SAID + ".length === 4")
         self.assertEqual(self.last_question()[1]["reply"], QUESTION + " In one word.")
         for left in (2, 1):  # the pending question is taken back, then the answered one goes with its answer
-            a.press("Put away")
+            a.press("Cancel" if left == 2 else "Discard")
             a.until(SAID + ".length === %d" % (3 if left == 2 else 1))
         self.assertEqual({item["status"] for item in self.docs(self.alice, "items").values()}, {"closed"})
 
@@ -256,24 +256,24 @@ class AskPageTest(PageCase):
         self.open(card, a)
         a.press("Change it first")
         a.type(" I think.")
-        a.press("Put away")
+        a.press("Discard")
         self.assertIn("You changed this answer and have not posted it: \u201cThe calm one. I think.\u201d", a.run('return document.querySelector(".said.mine").textContent'))
         a.press("Keep them")
         self.assertEqual(a.run('return document.querySelector("[id^=saytext-]").value'), "The calm one. I think.")
         self.says(self.alice, card, "The calm one.", asked=asked)  # posted in another window
         a.until("state.asked.items.some(item => item.away)")
         self.assertEqual(a.run('render(); return document.querySelector("[id^=saytext-]").value'), "The calm one. I think.")
-        a.press("Put away")
-        a.press("Put them away too")
+        a.press("Discard")
+        a.press("Discard them too")
         a.until("!document.querySelector('.said.mine') && !Object.keys(drafts).some(key => key.startsWith('say:'))")
 
     def test_the_focus_goes_to_the_box_after_a_press_on_an_answer(self):
         card = self.talk()
         a = self.page(self.alice, "alice")
         self.open(card, a)
-        for button in ("Put away", "Post to the team"):
+        for button in ("Discard", "Post to the team"):
             self.answers(self.asks(card)["asked"], "The calm one.")
-            a.until("[...document.querySelectorAll('.said.mine button')].some(b => b.textContent === 'Put away')")
+            a.until("[...document.querySelectorAll('.said.mine button')].some(b => b.textContent === 'Discard')")
             a.click('([...document.querySelectorAll(".said.mine button")].find(b => b.textContent === "%s"))' % button)
             a.until("!document.querySelector('.said.mine') && document.activeElement.id === 'ask-disc-%s'" % card)
 

@@ -436,7 +436,7 @@ class ShareTest(KnowledgeCase):
         self.assertIn("not those you said yes to", self.ask_board(self.alice, "share", 409, name=entry["name"], base=changed["hash"], press=press())["error"])
         file.write_text(text)
         iced = self.know(self.alice, action="ice", name=entry["name"], base=entry["hash"])["entry"]
-        self.assertIn("on ice", self.ask_board(self.alice, "share", 409, name=entry["name"], base=iced["hash"], press=press())["error"])
+        self.assertIn("not in use", self.ask_board(self.alice, "share", 409, name=entry["name"], base=iced["hash"], press=press())["error"])
         self.assertEqual(self.rows(self.blake), {})
 
     def test_the_teams_own_token_never_goes(self):

@@ -556,7 +556,7 @@ class ServerTest(test_board.BoardTest):
         draft = self.next(card="w1", item="d1")
         self.assertEqual(draft["asked"], "Claude")
         told = next(json.loads(line) for line in waiter.communicate(timeout=30)[0].splitlines() if line.startswith("{"))
-        self.assertEqual((told["title"], told["keep"], told["tagsInUse"]), ("Keep this: Which page first?", {"title": "Which page first?", "sentence": "What it says.", "text": draft["fields"]["text"]}, []))
+        self.assertEqual((told["title"], told["keep"], told["tagsInUse"]), ("Save as knowledge: Which page first?", {"title": "Which page first?", "sentence": "What it says.", "text": draft["fields"]["text"]}, []))
         self.assertIn("knowledge draft --draft " + draft["id"], told["todo"])
         self.assertIn("--project " + os.path.realpath(self.project), told["todo"])
         done = self.cli("knowledge", "draft", "--draft", draft["id"], "--title", "The card page first", "--sentence", "Build the card page first.", "--tags", "Payment, shop", "--kind", "rule")
