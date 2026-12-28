@@ -3040,11 +3040,9 @@ class TeamLink:
     def on_tracked(self, event):
         """A change of a tracked card, sent to the card that follows it (`target`): a tracking card, or a card
         blocked by it. An event applied before (its line is there) changes nothing. The line's id holds this board's
-        member id, since a new membership's events count from 1 again, and the team's: another team of the hub may give the
-        person the same id. A token without a dot is from before the hub had several teams."""
-        mine = self.team() or {}
-        _, dot, team_id = str(mine.get("token")).rpartition(".")
-        line_doc = "hub-tracked-" + (team_id + "-" if dot else "") + str(mine.get("memberId")) + "-" + str(event["seq"])
+        member id, since a new membership's events count from 1 again, and the team's key: another team may give the
+        person the same id, and every server calls its first team the same."""
+        line_doc = "hub-tracked-" + self.team_key() + "-" + str((self.team() or {}).get("memberId")) + "-" + str(event["seq"])
         with self.store.lock:
             doc = self.store.get("streams", event["target"])
             if doc is None or self.store.get("talk", line_doc):

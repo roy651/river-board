@@ -325,5 +325,18 @@ class StoppedLeaveTest(LinkCase):
         self.assertEqual((self.card("w1")["teamCard"], self.link.team()["memberId"], (self.board_dir / "team_state.json").exists()), (self.TIE, "alice", True))
 
 
+class ServerChangedTest(LinkCase):
+    def test_an_event_of_the_next_server_counts_once(self):
+        """Its first team is called as that of the server before, the member ids are the same, and so is the event's number."""
+        self.waits_on_blake()
+        self.link.leave()
+        self.joins("http://127.0.0.1:8", "another.first")
+        self.waits_on_blake()
+        self.assertEqual(self.card()["state"], "you")
+        self.link.done({"card": "w1"})   # Keep waiting
+        self.is_done()   # the server sends it again
+        self.assertEqual(self.card()["state"], "blocked")
+
+
 if __name__ == "__main__":
     unittest.main()
