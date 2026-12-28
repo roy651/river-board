@@ -364,10 +364,11 @@ every other route. Only PNG, JPEG, GIF and WebP are served inline; every other f
 nothing uploaded can run as a page on the board's address. A file's address holds the board's token, so it
 shows in the browser's history and in a downloaded file's "where from" details. Snapshots do not include the files.
 
-Open asks with `POST /api/files/open`, from the board's own page only, and gets an address `/file/<ticket>`. The ticket stands for that one
+Open is a link to `/file/open`, with the path and a key that only this server can make for that path. It works from the board's own page only, looks the file up again and
+leads to an address `/file/<ticket>`, which is the one the tab keeps. The ticket stands for that one
 file for an hour, in the server's memory, and is not the board's token. Each use of the address looks the file up again. The file's text
 is in a frame with a sandbox policy, so nothing in it can reach the board. `POST /api/files/look` says which of a card's paths are there
-and may be opened, without reading them, and `POST /api/files/show` shows a file in its folder.
+and may be opened, with their links, without reading them, and `POST /api/files/show` shows a file in its folder.
 
 The folders you said yes to are kept outside the project, in `~/.river-board/trust`, for this board alone. A folder counts while it is the same one at
 the same path. Another user of the same computer who can reach the board's port can do what you can do on the page, opening files included.
@@ -862,7 +863,7 @@ there on a card that runs, is blocked or has an open ask, nor on a recurring car
 not dealt with, or one that another card waits on, is refused, with the reason.
 
 The drawer has a line for an idea: write it, press Enter, and a card lies on ice, on the board of the tab you are on. No session
-wakes for it and none gets a note.
+wakes for it and none gets a note. The team's tab does not have this drawer: what lies in it is yours alone.
 
 A card on ice is quiet. It wakes no session, is pushed to no phone, counts nowhere, and is not on the phone page, in the
 digest's lists or in a written overview. Teammates do not see it: the hub drops it as it drops an archived card, and Insights keep
