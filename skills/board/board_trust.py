@@ -1,5 +1,6 @@
 """What decides whether the person is asked, kept outside the project: the "works without asking" switches, what they said no to, the turns
-in which they did, the folders an agent may work in, and the requests set aside with the person's answers to them.
+in which they did, the folders an agent may work in, the requests set aside with the person's answers to them, and the folders whose files
+the page may open (board_files.py).
 
 An agent may write in the project, also from its own sandbox, and the board's files are there (.claude/board). While the server runs, its
 memory counts. At a start it reads the files, and would believe a switch or a yes that an agent wrote. So the server writes these things to a
@@ -53,7 +54,7 @@ class Trust:
             found = None
         self.there = isinstance(found, dict)
         found = found if self.there else {}
-        self.kept = {name: found[name] if isinstance(found.get(name), dict) else {} for name in ("switches", "refused", "careful", "folders", "aside", "answers")}
+        self.kept = {name: found[name] if isinstance(found.get(name), dict) else {} for name in ("switches", "refused", "careful", "folders", "aside", "answers", "openFrom")}
         self.written = None
 
     def write(self):
