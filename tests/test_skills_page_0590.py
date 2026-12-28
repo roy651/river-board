@@ -169,7 +169,7 @@ const result = { sum: words("knowSum"), mark: words("know-node").includes("still
 await click("know-node"); await click("knowOld"); answerKnow = () => { drawer.entries[0].old = false; return {}; }; await click("knowStill"); result.said = [inside().slice(0, 24), !!byId("knowOldAsk"), words("knowSum")]; finish(Object.assign(result, { sent: sentKnow }));
 """ % json.dumps(USES))
         self.assertEqual((result["sum"], result["mark"], result["first"], result["form"]), ("Your knowledge 1, 1 to confirm", True, "knowOldAsk", "Node"))
-        self.assertEqual(result["asks"], "You last said yes to this on 2026-09-22. Is it still true?Still trueChange itOld")
+        self.assertEqual(result["asks"], "You last said yes to this on 2026-09-22. Is it still true?Still trueChange itStop using it")
         self.assertEqual(result["sent"], [{"name": "node", "base": entry["hash"], "action": "ice"}, {"action": "true", "name": "node", "base": entry["hash"]}])
         self.assertEqual(result["said"], ["Noted: still true today.", False, "Your knowledge 1"])
 

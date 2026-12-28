@@ -330,16 +330,17 @@ class MoveTest(BacklogCase):
         for give in (False, True):
             with self.subTest(give=give):
                 work = self.take(self.alice, self.put(title="Card " + str(give)), give=give, title="Mine")["work"]
-                before = self.alice.card(work)["fromTeam"]
+                whole = lambda: {key: value for key, value in self.alice.card(work).get("fromTeam", {}).items() if key != "stamp"}   # the board follows the hub's stamp by itself, meanwhile
+                before = whole()
                 for command in (["update", "streams", work, "--data", json.dumps({"state": "running", "blocks": [{"t": "p", "v": "Six of twelve are done."}]})],
                                 ["set", "streams", work, "--data", json.dumps({"no": self.alice.card(work)["no"], "title": "Mine", "state": "running", "blocks": [{"t": "p", "v": "Seven."}]})]):
                     done = self.alice.cli(*command)
                     self.assertEqual(done.returncode, 0, done.stderr)
-                    self.assertEqual(self.alice.card(work).get("fromTeam"), before)
+                    self.assertEqual(whole(), before)
                 self.assertEqual(self.alice.card(work)["blocks"], [{"t": "p", "v": "Seven."}])
                 # Nor does it change whose words these are, or that they are a colleague's.
                 self.alice.cli("update", "streams", work, "--data", json.dumps({"fromTeam": {"theirs": False, "titleBy": None, "by": {"name": "Nobody"}}}))
-                self.assertEqual(self.alice.card(work)["fromTeam"], before)
+                self.assertEqual(whole(), before)
         self.write(self.alice, "streams", "bare", no=50, title="Bare", state="idle")
         self.alice.cli("update", "streams", "bare", "--data", json.dumps({"fromTeam": {"id": "card-0001"}}))
         self.assertNotIn("fromTeam", self.alice.card("bare"))
