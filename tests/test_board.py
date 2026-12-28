@@ -3960,6 +3960,7 @@ applyZone("UTC");
 globalThis.window = globalThis;
 const writes = [];
 const state = { streams: [], canWrite: true, items: [], talk: [], db: { batch: async (all) => { for (const w of all) writes.push([w.doc_id ? w.collection + "/" + w.doc_id : w.collection, w.data]); } } };
+const sessionShown = () => false;
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
 const stamp = () => "", renderBlocks = () => el("div"), pinnable = (node) => node, fail = (e) => { throw e; }, clearSendFailure = () => {};
 waits = () => false;
@@ -4368,6 +4369,7 @@ const snapshots = [], streamErrors = [];
 const state = { canWrite: true, error: "", loaded: 0, items: [], talk: [], asked: { streams: [], items: [], talk: [] }, db: {
   batch: write,
   collection: () => ({ onSnapshot: (callback, onError) => { snapshots.push(callback); streamErrors.push(onError); } }) } };
+const sessionShown = () => false;
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
 globalThis.location = { hash: "" };
 const renderSoon = () => {}, noticeNew = () => {}, tick = () => {}, showEcho = () => {}, showMirror = () => {}, showPushSetting = () => {}, showOverviewSetting = () => {}, showPhoneSettings = () => {};
