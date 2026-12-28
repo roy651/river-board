@@ -2050,7 +2050,8 @@ card. A digest result stays home even when it is moved out of the digest card. D
   a put as a seed when its body has `reconciled: true`, or when the member has not reconciled since the hub started.
 - The board's server sends cards by state: a card's latest form, 5 s after the last change (30 s at most), and only
   when it changed. On every (re)connect it asks the hub what it holds and sends the difference, so a lost ledger, a
-  hub restored from an old copy, or cards deleted while the hub was away all settle. Teammates' cards are kept on
+  hub restored from an old copy, or cards deleted while the hub was away all settle. While the sharing question is open it
+  only takes away what may not be there. Teammates' cards are kept on
   your board, in `.claude/board/data/team_cache.json` (see "The team's page"). The files: `.claude/board/team_shared.json` (what the hub holds) and
   `team_removals.json` (removals not yet confirmed); the server does not exit idle while one is pending.
 - The hub keeps only the latest version of each card, and serves only cards that say they are not private and were

@@ -449,6 +449,14 @@ class OfflineCardsTest(HubTest):
         listed = self.hub.call("GET", "/api/cards?member=alice", token=self.bob)[1]["cards"]
         self.assertEqual([(card["id"], card["reconciled"]) for card in listed], [("w1", True)])
 
+    def test_a_card_taken_away_after_a_restart_is_told_before_its_owner_has_reconciled(self):
+        """A board with an open sharing question does not reconcile, but it takes away."""
+        self.put(self.alice, shared("w1"), shared("w2"))
+        self.server.hub = river_hub.Hub(self.server.data)
+        self.put(self.alice, drop=["w1"], reconciled=False)
+        self.assertEqual([(event["card"], event.get("removed")) for event in self.events("bob", "card")], [("w1", True)])
+        self.assertEqual(len(self.events("bob", "cards")), 1)  # that of the first upload
+
 
 if __name__ == "__main__":
     unittest.main()
