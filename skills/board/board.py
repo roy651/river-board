@@ -82,8 +82,8 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 is published (and polledAt, run by the home session)
   push-text --quota <agent>:<window>
                                 the one line for a limit about to be used up, or nothing where the person did not tick it
-  push-text --named             the one line that somebody named the person in a discussion of the team, or nothing when they
-                                have seen it. It says who, and no word of theirs
+  push-text --named             the one line that somebody named the person in a discussion of the team, or that their agent answered them
+                                on one, or nothing when they have seen it. It says who, and no word of it
   restore <snapshot.json>       loads a snapshot into a board that has no cards and no items
   meters-setup [--undo] [--yes] [--hook]
                                 makes the status line feed the board's meters (see "Session meters" in the skill);
@@ -174,6 +174,7 @@ from urllib.parse import quote
 
 import agent
 import board_areas
+import board_ask
 import board_doctor
 import board_hooks
 import board_items
@@ -1385,7 +1386,7 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
     if quota:
         counts.append("A limit is about to be used up.")
     if named:
-        counts.append("The person was named in a discussion of the team.")
+        counts.append("The person was named in a discussion of the team." if any(not line.get("agent") for line in named) else "An agent answered the person on a discussion of the team.")
     print(" ".join(counts) + " echoReplies: " + echo + ".")
     if slot is not None:
         print(json.dumps(dict({"poll": True, "slug": slug, "slot": board_phone.iso_exact(slot)}, **({"helper": helper, "todo": HELPER_TODO} if helper else {}))))
@@ -1408,8 +1409,8 @@ def print_wake(meta, replies, due, compact, copy, versions, attachments, notes=(
         files = reply_files(item, attachments)
         if files:
             fields["files"] = files
-        if item.get("passed"):  # a teammate's words, which the person hands over with this reply (board_team.pass_on)
-            fields["passed"] = item["passed"]
+        if item.get("passed"):  # a teammate's words, which the person hands over with this reply (board_team.pass_on, board_ask.py)
+            fields.update({key: item[key] for key in ("todo", "passedSays") if item.get(key)}, passed=item["passed"])
         if isinstance(item.get("keep"), dict):  # Keep this: the person asks for a title, a sentence and tags
             fields.update(board_keep.wake_fields(item["keep"], "python3 " + shlex.join([str(Path(__file__).resolve()), "--project", str(attachments.parents[2])])))
         if isinstance(item.get("waited"), dict):  # a card that goes on, by itself or because the person said so
@@ -1446,7 +1447,7 @@ def is_stale(card, now):
     never stale: between runs it is parked or paused, and waits on no one. Nor is a tracking card of a team note,
     which waits on teammates, nor a blocked card, which has its own 7-day rule in check."""
     team_role = card.get("team").get("role") if isinstance(card.get("team"), dict) else None
-    if card.get("archived") or card.get("state") in ("done", "parked", "blocked") or is_recurring(card) or team_role == "sender":
+    if card.get("archived") or card.get("state") in ("done", "parked", "blocked") or is_recurring(card) or team_role in ("sender", board_ask.ROLE):
         return False
     updated = parse_time(card.get("updatedAt"))
     return updated is None or now - updated > STALE_AFTER
@@ -1489,7 +1490,7 @@ def status(board, session, home):
             line += ", stale since " + str(card.get("updatedAt") or "no time")
         lines.append(line)
     quiet = len(live) - len(lines)
-    unnumbered = [c["id"] for c in board["streams"] if not has_number(c)]
+    unnumbered = [c["id"] for c in board["streams"] if not has_number(c) and not board_ask.is_ask_card(c)]
 
     iced = sum(1 for card in owned if is_on_ice(card))
     head = ["Board '" + str(meta_board(board).get("title") or "") + "', session " + str(session) + ": " + str(len(live)) + " open cards, " + str(len(owned) - len(live) - iced) + " archived"
@@ -1577,6 +1578,7 @@ def note_findings(card, board, on_team):
 
 
 def check(board, session, home, on_team=False):
+    board = board_ask.without(board)  # the server keeps those cards
     now = utc_now()
     findings = []
     numbers = {}
@@ -1850,7 +1852,7 @@ def print_write_findings(server, writes, results):
     if not long_text and not any(entry.get("collection") in ("streams", "items") for entry in writes):
         return
     try:
-        board = read_board(server)
+        board = board_ask.without(read_board(server))
         cards = written_cards(writes, results, board)
         now, on_team = utc_now(), is_on_team(server)
         findings = [line for card in board["streams"] if card["id"] in cards for line in card_findings(card, board, now) + note_findings(card, board, on_team)]
@@ -2034,7 +2036,7 @@ def overview_input(docs, project, window, now, home, work):
 
 def print_overview_input(server, project, window, home):
     """Prints the overview's input, and marks the request as being written, so the waiter does not wake for it again."""
-    board, now = read_board(server), utc_now()
+    board, now = board_ask.without(read_board(server)), utc_now()
     work = checked(*request(server, "GET", "/api/work"))["work"]
     answer = overview_input(board, project, window, now, home, work)
     write(server, [board_overview.input_write(board_overview.overview_doc(board["meta"]), answer, now)])
@@ -2066,7 +2068,10 @@ def agent_names(server):
 
 
 def write_snapshot(server, project):
-    board = read_board(server)
+    """Without what the person asked on a team's discussion: it holds colleagues' words, which stay in the copy of the discussion (board_ask.py)."""
+    whole = read_board(server)
+    board = board_ask.without(whole)
+    left_out = {name: {doc["id"] for doc in whole[name]} - {doc["id"] for doc in board[name]} for name in whole}
     title = str(meta_board(board).get("title") or "Board")
     taken_at = iso(utc_now())
     folder = board_dir(project)
@@ -2076,7 +2081,7 @@ def write_snapshot(server, project):
     snapshot.write_md(folder / "open.md", title + ": open cards, " + taken_at, open_cards, board["items"], board["talk"], names)
     snapshot.write_md(folder / "archived.md", title + ": archived cards, " + taken_at, archived_cards, board["items"], board["talk"], names)
     # The same shape the claude.ai board's snapshot had, so `restore` reads either.
-    collections = {name: [{"id": doc["id"], "data": doc["data"]} for doc in list_docs(server, name, whole=True)] for name in snapshot.COLLECTIONS}
+    collections = {name: [{"id": doc["id"], "data": doc["data"]} for doc in list_docs(server, name, whole=True) if doc["id"] not in left_out[name]] for name in snapshot.COLLECTIONS}
     saved = {"title": title, "takenAt": taken_at, "collections": collections}
     (folder / "snapshot.json").write_text(json.dumps(saved, indent=2, ensure_ascii=False), encoding="utf-8")
     counts = ", ".join(name + " " + str(len(docs)) for name, docs in collections.items())
@@ -3408,7 +3413,7 @@ def main():
         check(read_board(server), args.session or default_session, home, is_on_team(server))
     elif args.command == "digest":
         import board_digest  # here, not at the top: board_digest imports this file
-        board_docs, now = read_board(server), utc_now()
+        board_docs, now = board_ask.without(read_board(server)), utc_now()
         since = parse_time(args.since) if args.since else board_digest.default_since(board_docs, now)
         if since is None:
             sys.exit("--since is an ISO time, such as 2026-12-17T07:00:00Z.")

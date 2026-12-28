@@ -274,7 +274,8 @@ class PostTest(DiscussionCase):
         link = mock.Mock(board_dir=Path(tempfile.mkdtemp(prefix="landed-")), store=None)
         link.read_outbox.return_value, link.removed.return_value, link.leaving.return_value = [], False, False
         shared = board_shared.SharedCards(link)
-        card = {"id": "card-0123", "owner": None, "stamp": "one"}
+        card = {"id": "card-0123", "title": "Prices", "owner": None, "stamp": "one", "createdBy": {"id": "alice", "name": "Alice"}, "createdAt": "2026-12-01T10:00:00Z",
+                "summary": {"version": 1, "title": "Prices", "blocks": [], "by": {"id": "alice", "name": "Alice"}, "at": "2026-12-01T10:00:00Z"}}
         shared.cards = {"card-0123": {"card": card, "lines": []}}
         line = {"clientId": press(), "card": "card-0123", "text": "On its way", "names": []}
         shared.took({"clientId": line["clientId"], "path": board_shared.LINE, "body": line}, {"stamp": "two"})

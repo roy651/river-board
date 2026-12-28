@@ -25,6 +25,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import board
+import board_ask
 import board_cards
 import board_ice
 import board_items
@@ -504,7 +505,8 @@ def runs_of(card):
 # minute, each with the server's Store. They write through the Store, so the usual checks apply.
 
 def board_docs_of(store, agents=False):
-    return {name: [dict(doc["data"], id=doc["id"]) for doc in (store.for_agents(name) if agents else store.listing(name))] for name in ("meta", "streams", "items", "reads", "talk")}
+    """Without the cards of what the person asked on a discussion (board_ask.py)."""
+    return board_ask.without({name: [dict(doc["data"], id=doc["id"]) for doc in (store.for_agents(name) if agents else store.listing(name))] for name in ("meta", "streams", "items", "reads", "talk")})
 
 
 def schedule_of(repeat):

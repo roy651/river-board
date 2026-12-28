@@ -83,6 +83,7 @@ import board_items
 import board_notes
 import board_platform
 import board_share
+import board_links
 import board_shared
 import board_waits
 import board_work
@@ -1164,7 +1165,9 @@ class TeamLink:
                     continue
                 if entry["path"] == board_shared.LINE and self.shared.goes_without(entry, status, answer):
                     continue
-                if status != 200:
+                if entry["path"] in (board_links.LINK, board_links.UNLINK):
+                    self.shared.work.answered(entry, status)
+                elif status != 200:
                     self.error = "the hub refused a change for good (" + str(status) + "): " + str(answer.get("error"))
                     self.refused(entry, self.error)
                 elif entry["path"] == "/api/send":
@@ -1327,6 +1330,7 @@ class TeamLink:
                 if self.team() is None:
                     self.restore_unasked = False
                     return
+                self.shared.cards_written(card_ids)
                 self.ask_after_restore()
                 with self.share_lock:
                     marked, now = self.with_descendants(card_ids), time.monotonic()
@@ -2741,6 +2745,7 @@ class TeamLink:
         """Called by the store when a card is deleted: a hub track that followed into it (a tracking card, or a card
         blocked by a teammate's card) is dropped."""
         track, blocked_by = tracked_of(doc), doc["data"].get("blockedBy")
+        self.shared.work.deleted(doc)
         if track is not None:
             self.queue_untrack(track["member"], track["card"], doc["id"])
         elif isinstance(blocked_by, dict) and blocked_by.get("member"):
