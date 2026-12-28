@@ -909,6 +909,10 @@ mark.hit { background: var(--warn-soft); color: inherit; }
 .said.mine { border-left: 2px dashed var(--accent); background: var(--accent-soft); padding: 8px 12px; border-radius: 0 4px 4px 0; gap: 6px; }
 .said.mine .onlyyou { font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; padding: 0 7px; border-radius: 10px; background: var(--bg); color: var(--accent); }
 .said.mine .item { background: var(--bg); }
+.said.mine .row .linkbtn { align-self: center; }
+/* What is typed here goes to the agent, not to the team, so it has not the team's colour. */
+.notebar.toperson .foragent textarea { border-color: var(--line); background-color: var(--bg); }
+.foragent .line { width: 100%; box-sizing: border-box; }
 .alongline { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; font-size: 13px; color: var(--muted); }
 .alongline .line { width: auto; max-width: 100%; }
 .parts { display: flex; flex-direction: column; gap: 6px; }
@@ -11111,7 +11115,7 @@ function seenOfCard(isPrivate) { return !sharingShown() || team.link.sharing ===
 async function linkCard(s, work, h) { await window.board.shared("link", { card: s.disc.id, work, press: pressId(h, "link " + work) }); }
 // An ordinary card out of a discussion. Its agent gets what the person types here and nothing else of it.
 function discWorkForm(s) {
-  const key = "work:" + s.id, d = drafts[key] || (drafts[key] = { reply: "", title: s.title.slice(0, 90), files: [], open: true }), form = el("div", "teamform"), title = el("input", "line"), text = el("textarea"), row = el("div", "row"), places = boardTabs();
+  const key = "work:" + s.id, d = drafts[key] || (drafts[key] = { reply: "", title: s.title.slice(0, 90), files: [], open: true }), form = el("div", "teamform foragent"), title = el("input", "line"), text = el("textarea"), row = el("div", "row"), places = boardTabs();
   const place = places.find(p => p.key === d.place) || places[0], session = place ? place.session : listening.home, agent = agentName(session), yes = el("button", "primary", "Send to " + agent), no = el("button", null, "Cancel");
   if (d.private === undefined) d.private = sharingShown() && team.link.visibility === "private";
   form.setAttribute("role", "group"); form.setAttribute("aria-label", "Make a work card");
@@ -11150,7 +11154,7 @@ function discWorkForm(s) {
   return form;
 }
 function discLinkForm(s) {
-  const h = discAskDraft(s, "link"), key = "linkcard:" + s.id, form = el("div", "teamform"), row = el("div", "row"), pick = el("select", "line"), yes = el("button", "primary", "Link it"), no = el("button", null, "Cancel");
+  const h = discAskDraft(s, "link"), key = "linkcard:" + s.id, form = el("div", "teamform foragent"), row = el("div", "row"), pick = el("select", "line"), yes = el("button", "primary", "Link it"), no = el("button", null, "Cancel");
   const cards = state.streams.filter(c => hasNumber(c) && !c.archived && !c.team && !c.teamCard && !isRecurring(c) && !c.run).sort((a, b) => b.no - a.no || (b.sub || 0) - (a.sub || 0)), chosen = cards.find(c => c.id === h.card) || cards[0];
   form.setAttribute("role", "group"); form.setAttribute("aria-label", "Link a card of mine");
   pick.id = "linkcard-" + s.id; pick.setAttribute("aria-label", "Which card"); for (const c of cards) { const o = el("option", null, cardLabel(c) + " " + c.title); o.value = c.id; o.selected = c === chosen; pick.append(o); }
