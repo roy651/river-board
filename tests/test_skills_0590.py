@@ -397,6 +397,14 @@ class ReviewTest(SkillsCase):
         file.write_text(file.read_text().replace('  skill: "yes"\n', ""))
         self.assertEqual(board_knowledge.read(NAME)["skill"], "yes")
 
+    def test_a_file_from_outside_that_became_a_version_sets_no_tick(self):
+        self.save(skill=False)
+        file = self.file(NAME)
+        file.write_text(file.read_text().replace('\n---\n', '\n  skill: "yes"\n---\n', 1))
+        self.ice()                                                                   # keeps what somebody else wrote as a version
+        self.assertEqual([version["skill"] for version in board_knowledge.versions(NAME)], ["yes", ""])
+        self.assertEqual(board_knowledge.read(NAME)["skill"], "")
+
     def test_a_project_that_is_away_is_not_forgotten(self):
         entry, away = self.save(scope="workspace"), self.shop.with_name(self.shop.name + "-away")
         self.shop.rename(away)
@@ -740,6 +748,11 @@ class ServerTest(test_board.BoardTest):
         self.assertEqual((found["list"]["count"], found["skills"]["me"][1]["folder"], found["skills"]["workspace"][0]["folder"]), (0, "~/.agents/skills", ".claude/skills"))
         self.ok("ice", name=NAME, base=entry["hash"])
         self.assertFalse(self.claude.exists() or self.agents.exists())
+
+    def test_the_server_gives_no_recipe_the_name_of_a_command_and_lets_no_command_in(self):
+        self.assertEqual([self.ok("save", fields=recipe(title="Init", kind=kind))["entry"]["name"] for kind in ("recipe", "finding")], ["init-recipe", "init"])
+        status, answer = self.act("save", fields=recipe(text="Look: !`git status`"))
+        self.assertEqual((status, "runs what stands" in answer["error"]), (400, True))
 
     def test_the_change_of_a_copy_is_taken_over_as_a_draft_and_counts_with_the_yes(self):
         entry = self.ok("save", fields=recipe())["entry"]
