@@ -1383,7 +1383,7 @@ console.log(JSON.stringify([
         self.write({"op": "set", "collection": "streams", "doc_id": "s1", "data": {"title": "Times", "summary": "summary " + written, "blocks": blocks}})
         page = self.call("GET", "/", token="")[1].decode()
         card = self.call("GET", "/api/docs/streams/s1")[1]["data"]
-        names = ["richText", "rich", "renderBlocks", "codeBox", "copyButton", "pathAtStart", "trimUrl", "webLink", "pathChip", "blockText", "tableParts"]
+        names = ["richText", "rich", "inlineText", "renderBlocks", "codeBox", "copyButton", "pathAtStart", "trimUrl", "webLink", "pathChip", "blockText", "tableParts"]
         consts = [line for line in page.splitlines() if line.startswith(("const FILE_EXT", "const WORD", "const PATH_START"))]
         script = self.page_helpers(page) + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 const card = """ + json.dumps(card) + """;
