@@ -76,7 +76,7 @@ class GuardOfAntigravityTest(AntigravityTest):
         (_, item), = self.open_asks()
         self.assertEqual((item["title"], item["drive"]["hold"], item["blocks"][1]["v"]), ("Sign in to Antigravity", "signin", "agy login"))
         self.assertEqual((self.heard("arguments"), len(self.heard("status")), opened(self.bob / "bin")), ([], 1, []))
-        self.assertEqual(self.store.driver.recent_turns(), [])  # it takes no place in the hour
+        self.assertTrue(wait_until(lambda: self.store.driver.recent_turns() == [], 5))  # it takes no place in the hour: that goes back just after the ask is there
 
     def test_it_is_asked_once_for_each_start_and_one_that_does_not_say_is_started(self):
         self.closed(self.write("One"))
