@@ -435,7 +435,7 @@ class Browser:
                                         pass_fds=(to_chrome, from_chrome), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, HOME=test_board.REAL_HOME))
         os.close(to_chrome)
         os.close(from_chrome)
-        self.answers, self.count, self.sessions = {}, 0, {}
+        self.answers, self.count, self.sessions, self.events = {}, 0, {}, []
         threading.Thread(target=self.read, daemon=True).start()
 
     def read(self):
@@ -451,6 +451,8 @@ class Browser:
             for message in map(json.loads, messages):
                 if "id" in message:
                     self.answers[message["id"]] = message
+                else:
+                    self.events.append(message)
 
     def send(self, method, session=None, **params):
         self.count += 1
