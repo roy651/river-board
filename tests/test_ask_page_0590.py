@@ -189,6 +189,16 @@ class AskPageTest(PageCase):
         self.reaches(self.blake, card, 2)
         self.assertEqual(self.texts(self.blake, card)[1], ("Alice", "For all of you."))
 
+    def test_the_line_says_what_is_cut_or_left_out(self):
+        card = self.talk(lines=["x" * 3000] * 4)
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        words = 'document.querySelector("#along-disc-%s span").textContent' % card
+        a.until(words + '.endsWith("the 2 newest lines of the chat. 2 lines before them are left out: together they are too long.")')
+        self.ask_board(self.blake, "summary", card=card, version=1, text="y" * 5000, press=press())
+        a.until(words + '.includes("The summary is cut.")')
+        self.assertTrue(next(one for one in self.item(self.asks(card)["asked"])["passed"] if one["what"] == "summary")["text"].endswith(" (cut)"))
+
     def test_the_session_stays_with_the_words(self):
         self.write(self.alice, "streams", "docs", no=20, title="Docs", state="idle", owner="docs")
         card, other = self.talk(), self.talk("Prices")
@@ -419,6 +429,22 @@ return [r.top >= (pane ? pane.getBoundingClientRect().top : headerBottom()) - 1,
                     a.press("Cancel")  # the last button can be reached
                     a.until("!panel")
                     self.close(a)
+
+    def test_the_private_tick_goes_onto_the_new_card(self):
+        card = self.talk()
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.press("Actions")
+        a.press("Make a work card...")
+        a.run('const t = document.querySelector("[id^=worktitle-]"); t.value = "Salary of the cook"; t.dispatchEvent(new Event("input"))')
+        a.click("#workprivate-disc-" + card)
+        a.click("#worktext-disc-" + card)
+        a.type("Look it up.")
+        a.press("Send to Claude")
+        a.until('document.querySelector("#workcards-disc-%s")' % card)
+        made = next(one for one in self.docs(self.alice, "streams").values() if one.get("teamCard"))
+        self.assertEqual((made["title"], made["private"]), ("Salary of the cook", True))
+        self.assertNotIn("Salary", "".join(path.read_text() for path in self.hub.data.rglob("*.json*")))
 
     def test_the_chosen_card_does_not_change_under_the_hand(self):
         self.write(self.alice, "streams", "w40", no=40, title="Shop colours", state="idle")

@@ -81,6 +81,14 @@ class SuggestionTest(TwoBoards):
         self.assertEqual((now["summary"]["version"], now["summary"]["blocks"][0]["v"], now["summary"]["by"]["name"], now["title"]), (4, "Two looks. The calm one.", "Alice", "Look"))
         self.assertEqual([(head["version"], head["by"]["name"], (head.get("takenOverBy") or {}).get("name")) for head in now["versions"]], [(1, "Alice", None), (2, "Alice", None), (3, "Blake", "Alice")])
 
+    def test_a_secret_is_held_in_the_two_texts_put_together(self):
+        one = self.suggested()
+        self.acts(self.alice, "summary", version=1, text="Mine.")
+        for body in ({"text": "Both. Use " + SECRET}, {"text": "Both.", "title": SECRET}):
+            self.assertTrue(self.acts(self.alice, "accept", 409, suggestion=one["id"], version=2, **body)["held"])
+        self.assertEqual((self.whole(self.alice)["summary"]["version"], len(self.whole(self.alice)["suggestions"])), (2, 1))
+        self.assertNotIn(SECRET, "".join(path.read_text() for path in (self.hub.data / "shared").iterdir()))
+
     def test_two_texts_put_together_that_are_too_long_change_nothing(self):
         one = self.suggested()
         self.acts(self.alice, "summary", version=1, text="Mine.")
@@ -281,6 +289,46 @@ class WorkCardTest(TwoBoards):
         self.until(lambda: self.alice.card("w12").get("teamCard") is None)
         self.assertEqual(self.links()[0]["member"]["name"], "Alice")  # as the rest of what she did there
 
+    def test_one_taken_off_leaves_the_others_tied(self):
+        self.write(self.alice, "streams", "other", no=22, title="Other", state="idle")
+        first = self.linked()
+        self.acts(self.alice, "link", work="other")
+        self.until(lambda: len(self.links()) == 2)
+        self.acts(self.alice, "unlink", link=first["id"])
+        self.until(lambda: self.alice.card("w12").get("teamCard") is None)
+        self.assertEqual(self.alice.card("other")["teamCard"]["id"], self.card)
+        self.write(self.alice, "streams", "other", op="update", state="running")
+        self.stands("running", title="Other")
+
+    def test_the_pages_general_address_ties_no_card_either(self):
+        tie = {"id": self.card, "link": "work-0123456789"}
+        for write in ({"op": "update", "collection": "streams", "doc_id": "w12", "data": {"teamCard": tie}}, {"op": "set", "collection": "streams", "doc_id": "new", "data": {"title": "New", "state": "idle", "teamCard": tie}},
+                      {"op": "add", "collection": "streams", "data": {"title": "New", "state": "idle", "teamCard": tie}}):
+            self.assertEqual(self.alice.call("POST", "/api/write", {"writes": [write], "page": True})[0], 403, write)
+        self.assertFalse([one for one in self.docs(self.alice, "streams").values() if one.get("teamCard")])
+
+    def test_a_change_the_hub_refused_for_good_is_not_sent_again(self):
+        store = mock.Mock(docs={"streams": {"w1": {"id": "w1", "data": {"no": 1, "title": "Shop", "state": "running", "teamCard": {"id": "card-1", "link": "work-1"}}}}}, lock=mock.MagicMock())
+        link = mock.Mock(store=store)
+        link.view.return_value, link.read_outbox.return_value = {"cards": {"w1": {}}}, []
+        cards = board_links.WorkCards(mock.Mock(link=link, cards={"card-1": {"card": {"kind": "discussion", "links": [{"id": "work-1", "state": "idle", "private": True}]}}}))
+        with mock.patch.object(cards, "queue") as queue, mock.patch.object(cards, "told", return_value={"state": "running", "private": True}) as told:
+            cards.follow()
+            self.assertEqual(queue.call_count, 1)
+            cards.answered({"path": board_links.LINK, "body": {"card": "card-1", "link": "work-1", "clientId": "p", "state": "running", "private": True}}, 400)
+            cards.follow(), cards.follow()
+            self.assertEqual(queue.call_count, 1)
+            told.return_value = {"state": "done", "private": True}  # another state is another change
+            cards.follow()
+            self.assertEqual(queue.call_count, 2)
+
+    def test_a_card_made_of_a_teammates_note_is_no_work_card(self):
+        note = "note-" + self.team(self.blake, "send", to=["alice"], text="Please look at the prices.")["note"]
+        self.until(lambda: note in self.docs(self.alice, "streams"))
+        self.acts(self.alice, "link", 409, work=note)
+        self.team(self.alice, "take", card=note)
+        self.assertEqual(self.acts(self.alice, "link", 409, work=note)["error"], "a team card is no work card")
+
     def test_what_cannot_be_a_work_card(self):
         self.write(self.alice, "streams", "gone", no=23, title="Old", state="done", archived=True)
         self.write(self.alice, "streams", "repeats", no=24, title="Daily", state="idle", repeat={"every": "daily", "at": "08:00", "tz": "Europe/London", "instructions": "x"})
@@ -330,6 +378,14 @@ class OlderHubTest(TwoBoards):
         self.acts(self.alice, "link", work="w12")
         self.write(self.alice, "streams", "w12", op="update", state="running")
         self.until(lambda: [link["state"] for link in self.whole(self.blake)["links"]] == ["running"])
+
+    def test_who_leaves_takes_the_titles_along_though_this_hub_does_not(self):
+        self.team(self.blake, "share", answer="all")
+        self.write(self.blake, "streams", "b1", no=1, title="Menu for spring", state="idle")
+        self.acts(self.blake, "link", work="b1")
+        self.until(lambda: [link["title"] for link in self.whole(self.alice)["links"]] == ["Menu for spring"])
+        self.team(self.blake, "leave")
+        self.until(lambda: [(link["member"]["name"], link["state"], link["title"], link["label"]) for link in self.whole(self.alice)["links"]] == [("Blake", "idle", None, None)])
 
 
 if __name__ == "__main__":

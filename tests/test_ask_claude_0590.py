@@ -9,6 +9,7 @@ import json
 import os
 import unittest
 from datetime import datetime, timezone
+from unittest import mock
 
 import test_alone_0470
 from test_discussions_link_0580 import WORD, DiscussionCase, press
@@ -16,6 +17,7 @@ from test_notes_clear_0550 import SECRET
 import board
 import board_alone
 import board_ask
+import board_digest
 import board_shared
 import board_waits
 import mirror
@@ -273,6 +275,15 @@ class HiddenTest(AskCase):
         self.assertNotIn(self.stream, json.dumps(mirror.open_cards(mirror.read_data(self.alice.board_dir / "data"))))
         self.until(lambda: self.alice.call("GET", "/api/ping")[1]["team"]["shared"] == 1)  # w12 alone
         self.assertNotIn(self.stream, self.blake.cli("list", "streams").stdout)
+
+    def test_the_boards_own_daily_digest_does_not_read_it(self):
+        self.answers(self.asked)
+        docs = {name: list(self.alice.docs(name).values()) for name in ("meta", "streams", "items", "reads", "talk")}
+        store = mock.Mock(listing=docs.get, for_agents=docs.get)
+        for agents in (False, True):
+            read = board_digest.board_docs_of(store, agents=agents)
+            self.assertIn("w12", [card["id"] for card in read["streams"]])
+            self.assertFalse([one for name in ("streams", "items", "talk", "reads") for one in read[name] if self.stream in (one["id"], one.get("stream"))])
 
     def test_a_question_nobody_took_up_makes_no_card_stale(self):
         old = {"id": "x", "title": "Asked", "state": "idle", "updatedAt": "2026-01-01T00:00:00Z"}
