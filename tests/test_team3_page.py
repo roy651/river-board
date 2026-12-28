@@ -323,7 +323,8 @@ finish(result);
 """)
         as_of = [line for line in result["waits"] if line.startswith("The hub does not answer.")]
         self.assertEqual(len(as_of), 1, result["waits"])
-        self.assertRegex(as_of[0], r"^The hub does not answer\. As of \d\d:\d\d \S+\.$")
+        # With its date when the ten minutes go back over midnight.
+        self.assertRegex(as_of[0], r"^The hub does not answer\. As of (\d\d-\d\d )?\d\d:\d\d \S+\.$")
         self.assertEqual(result["errors"], [])
         # The copy still shows.
         self.assertIn("Ship it", result["today"])

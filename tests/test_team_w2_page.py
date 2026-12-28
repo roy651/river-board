@@ -248,7 +248,7 @@ finish(result);
 
     def test_insights_for_a_member_draw_one_people_row(self):
         result = self.read_insights(self.insights([("bob", "Bob")]))
-        self.assertRegex(result["asOf"], r"^As of \d\d:\d\d \S+, over 2 weeks\.$")
+        self.assertRegex(result["asOf"], r"^As of (\d\d-\d\d )?\d\d:\d\d \S+, over 2 weeks\.$")
         self.assertEqual(result["weeks"], [["2026-12-07", "4", "9", "2"], ["2026-12-14", "3", "5", "4"]])
         self.assertEqual(result["people"], [["Bob", "1", "3", "1", "1.5", "10", "2", "0", "1", "0", "1", "0.5", "3"]])
         self.assertEqual([w[:3] + w[4:] for w in result["waits"]], [["Bob", "W5", "Alice", "Blocked by"]])
