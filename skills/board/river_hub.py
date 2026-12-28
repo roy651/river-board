@@ -1182,7 +1182,8 @@ class Hub:
         """The events a share sends, under the lock. To every other member: `cards` when the owner has just
         reconciled (its list may have changed while its board was away: re-read it whole), else `card` for each card
         whose view changed: its new hash when
-        it is served now, `removed` when it was served before and is not now. To each tracker of a written card: the
+        it is served now, `removed` when it was served before and is not now. `removed` goes out also before the owner has
+        reconciled, which waits for the owner's answer to the sharing question. To each tracker of a written card: the
         match of its filter (`tracked`), or `ended` when the card was dropped or made private. A card put under the
         old visibility, before its board followed a team switch, is hidden only until it is put again: that ends no
         track and is not matched. The next served put is matched against the form the track saw last, so a change
@@ -1194,16 +1195,15 @@ class Hub:
                 self.emit(viewer["id"], {"type": "cards", "member": owner_id})
         visibility, switched = self.team_view()
         for card_id, old, new in written:
-            if was_reconciled:
-                seen_before = old is not None and self.serves(old, visibility, switched)
-                seen_now = new is not None and self.serves(new, visibility, switched)
-                for viewer in viewers:
-                    if seen_now:
-                        digest = shown_hash(new, viewer)
-                        if not seen_before or shown_hash(old, viewer) != digest:  # equal: only counts this member may not see changed
-                            self.emit(viewer["id"], {"type": "card", "member": owner_id, "card": card_id, "hash": digest})
-                    elif seen_before:
-                        self.emit(viewer["id"], {"type": "card", "member": owner_id, "card": card_id, "removed": True})
+            seen_before = old is not None and self.serves(old, visibility, switched)
+            seen_now = new is not None and self.serves(new, visibility, switched)
+            for viewer in viewers:
+                if seen_now and was_reconciled:
+                    digest = shown_hash(new, viewer)
+                    if not seen_before or shown_hash(old, viewer) != digest:  # equal: only counts this member may not see changed
+                        self.emit(viewer["id"], {"type": "card", "member": owner_id, "card": card_id, "hash": digest})
+                elif seen_before and not seen_now:
+                    self.emit(viewer["id"], {"type": "card", "member": owner_id, "card": card_id, "removed": True})
             if new is None or new["card"]["private"] is True:
                 self.end_tracks(owner_id, card_id)
             elif self.serves(new, visibility, switched):

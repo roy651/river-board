@@ -371,6 +371,93 @@ class ShareLinkTest(unittest.TestCase):
             self.link.sync_cards(self.link.team())
         self.assertIn(("/api/cards", {"put": [], "drop": ["w1"], "seed": True}), posted)  # a full compare's batch is a seed
 
+    def restores(self, **data):
+        """A snapshot is restored, which opens the sharing question. With `data`, those fields of w1 come back."""
+        write = {"op": "update", "doc_id": "w1", "data": data} if data else {"op": "set", "doc_id": "w9", "data": {"no": 9, "title": "Nine", "private": True}}
+        self.store.write([dict(write, collection="streams")], restore=True)
+        self.assertEqual((self.link.read_state()["ask"], self.link.sharing_on()), ("restore", False))
+
+    def test_a_restore_does_not_undo_a_removal_while_the_put_is_on_its_way(self):
+        """The team was just switched, so the hub lists w1 with no hash. While w1 is put again the person ticks it private, and a
+        restore brings the public tick back: that waits for the answer, so w1 leaves the hub."""
+        self.store.write([{"op": "set", "collection": "streams", "doc_id": "w1", "data": {"no": 1, "title": "One", "private": False}}])
+        self.link.dirty, on_hub = {}, {"w1"}
+
+        def hub(hub_url, token, method, path, body=None, timeout=10):
+            if path == "/api/cards/mine":
+                return 200, {"cards": {"w1": None}}
+            if body.get("put"):
+                self.store.write([{"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": True}}])
+                self.restores(private=False)
+            on_hub.difference_update(body.get("drop", []))
+            on_hub.update(entry["id"] for entry in body.get("put", []))
+            return 200, {"hashes": {entry["id"]: "h1" for entry in body.get("put", [])}, "dropped": [], "refused": {}}
+        with mock.patch.object(board_team, "hub_request", hub):
+            self.link.send_cards(self.link.team(), True, {})
+            self.assertEqual(on_hub, {"w1"})
+            self.link.send_removals(self.link.team())
+        self.assertEqual(on_hub, set())
+
+    def test_an_open_question_holds_no_removal_back_after_a_lost_answer(self):
+        """The hub took w1 and its answer was lost, so the board does not know that w1 is there. Then a restore asks the sharing
+        question. The private tick comes before the restore, right after it, or once the board has asked the hub."""
+        for when in ("before", "after", "later"):
+            with self.subTest(when):
+                self.setUp()
+                self.store.write([{"op": "set", "collection": "streams", "doc_id": "w1", "data": {"no": 1, "title": "One"}}])
+                self.link.dirty, self.link.reconcile_due, on_hub, team = {}, True, set(), self.link.team()
+
+                def hub(hub_url, token, method, path, body=None, timeout=10):
+                    if path == "/api/members":
+                        return 200, {"team": {"visibility": "public"}}
+                    if path == "/api/cards/mine":
+                        return 200, {"cards": {card_id: "h1" for card_id in on_hub}}
+                    if (body or {}).get("put"):
+                        on_hub.add("w1")
+                        raise TimeoutError("timed out")
+                    on_hub.difference_update((body or {}).get("drop", []))
+                    return 200, {}
+
+                def cycle():
+                    self.link.send_removals(team)
+                    self.link.sync_cards(team)
+
+                def tick():
+                    self.store.write([{"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": True}}])
+                with mock.patch.object(board_team, "hub_request", hub):
+                    with self.assertRaises(OSError):
+                        cycle()
+                    self.assertEqual(on_hub, {"w1"})
+                    if when == "before":
+                        tick()
+                    self.restores()
+                    if when == "after":
+                        tick()
+                    cycle()
+                    if when == "later":
+                        self.assertEqual(on_hub, {"w1"})  # shared before the question: it stays until the person takes it away
+                        tick()
+                    cycle()
+                self.assertEqual(on_hub, set())
+                self.assertFalse(self.link.sharing_on())
+
+    def test_a_compare_with_the_question_open_only_takes_away(self):
+        """As after a restart: the hub holds a card that is private by now, and one put before the team's last switch that is private too."""
+        self.store.write([{"op": "set", "collection": "streams", "doc_id": card_id, "data": {"no": n, "title": card_id, "private": private}}
+                          for n, (card_id, private) in enumerate((("w1", True), ("w2", True), ("w3", False), ("w4", False)), 1)])
+        self.link.update_state(sharing=None, ask="restore")
+        self.link.reconcile_due, posted = True, []
+
+        def hub(hub_url, token, method, path, body=None, timeout=10):
+            if path == "/api/cards":
+                posted.append(body)
+            return 200, {"cards": {"w1": "h1", "w2": None, "w3": "h3"}} if path == "/api/cards/mine" else {"team": {"visibility": "public"}}
+        with mock.patch.object(board_team, "hub_request", hub):
+            for _ in range(2):
+                self.link.send_removals(self.link.team())
+                self.link.sync_cards(self.link.team())
+        self.assertEqual([dict(body, drop=sorted(body["drop"])) for body in posted], [{"drop": ["w1", "w2"]}])
+
     def test_a_body_the_hub_finds_too_large_is_split_never_sent_again_as_is(self):
         for n in range(4):
             self.store.write([{"op": "set", "collection": "streams", "doc_id": "w" + str(n), "data": {"no": n + 1, "title": "Card " + str(n)}}])

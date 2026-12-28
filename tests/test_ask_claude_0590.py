@@ -116,6 +116,7 @@ class HandOverTest(AskCase):
 
     def test_a_line_taken_back_does_not_go_along(self):
         card = self.talk(lines=("One.", WORD))
+        self.reaches(self.blake, card, 2)  # the page offers it on a line that its own board has
         self.ask_board(self.blake, "withdraw", card=card, line=2, press=press())
         self.until(lambda: self.texts(self.alice, card)[1][1] is None)
         self.assertEqual([one["text"] for one in self.item(self.asks(card)["asked"])["passed"]][1:], ["One."])
@@ -124,6 +125,7 @@ class HandOverTest(AskCase):
         card = self.talk(lines=("One.", "Two, " + WORD))
         read, unread = self.asks(card, chat=True)["asked"], self.asks(card, text="And this?")["asked"]
         self.alice.cli("update", "items", read, "--data", json.dumps({"seenAt": self.item(read)["repliedAt"]}))
+        self.reaches(self.blake, card, 2)
         self.ask_board(self.blake, "withdraw", card=card, line=2, press=press())
         self.until(lambda: self.item(unread).get("takenBack"))
         self.assertEqual(([one["text"] for one in self.item(unread)["passed"]][1:], self.item(unread)["takenBack"]), (["One."], ["Blake"]))

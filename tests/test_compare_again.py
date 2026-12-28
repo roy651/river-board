@@ -131,7 +131,7 @@ class CompareAgainTest(unittest.TestCase):
                 for _ in range(10):
                     self.cycle()
                 self.assertEqual(self.link.next_wait(), 5)  # nothing is due: the sender sleeps
-            self.assertEqual(asked, ["/api/members", "/api/hello"])  # once for the connect: a switch it missed, and what the hub takes
+            self.assertEqual(asked, ["/api/members", "/api/hello", "/api/cards/mine"])  # once for the connect: a switch it missed, what the hub takes, and what has to go
             # The answer brings a compare of every card, also of those that changed meanwhile.
             self.link.share({"answer": "all"})
             self.cycle()
