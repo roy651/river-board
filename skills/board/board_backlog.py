@@ -27,6 +27,7 @@ TODO = ("The person took this card from the backlog of their team and hands it t
 class Backlog:
     def __init__(self, shared):
         self.shared, self.link = shared, shared.link
+        self.making = set()  # the cards the person takes just now, whose work card is not there yet: no window asks "Give it back?" for it
 
     @property
     def store(self):
@@ -103,11 +104,16 @@ class Backlog:
             return self.there_already(there[0], text)
         if there:  # a tie from before, as after a restored snapshot: the team has the card as nobody's or another's
             self.shared.work.gone(card["id"])
-        self.shared.to_hub("take", press, card=card["id"])
+        self.making.add(card["id"])
         try:
-            work, made = self.make(card, press, title, text, give, {key: value for key, value in (("owner", owner), ("area", area), ("private", body.get("private") if isinstance(body.get("private"), bool) else None)) if value is not None})
-        except (Refused, OSError) as error:
-            raise Refused(500, "the card is yours now, but the work card was not made: " + str(error))
+            self.shared.to_hub("take", press, card=card["id"])
+            try:
+                work, made = self.make(card, press, title, text, give, {key: value for key, value in (("owner", owner), ("area", area), ("private", body.get("private") if isinstance(body.get("private"), bool) else None)) if value is not None})
+            except (Refused, OSError) as error:
+                raise Refused(500, "the card is yours now, but the work card was not made: " + str(error))
+        finally:
+            self.making.discard(card["id"])
+            self.shared.said_changed()
         return {"work": work} if made else self.there_already(self.store.get("streams", work), text)
 
     def there_already(self, doc, text):

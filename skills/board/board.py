@@ -3443,7 +3443,7 @@ def main():
         since = parse_time(args.since) if args.since else board_digest.default_since(board_docs, now)
         if since is None:
             sys.exit("--since is an ISO time, such as 2026-12-17T07:00:00Z.")
-        digest = board_digest.build(board_docs, now, since, checked(*request(server, "GET", "/api/meters")), board_digest.without_titles(team_cache_file(project)), checked(*request(server, "GET", "/api/knowledge")).get("toConfirm", 0))
+        digest = board_digest.build(board_docs, now, since, checked(*request(server, "GET", "/api/meters")), board_digest.without_titles(None if removed_from_team(project) else team_cache_file(project)), checked(*request(server, "GET", "/api/knowledge")).get("toConfirm", 0))
         print(json.dumps(digest, ensure_ascii=False) if args.format == "json" else board_digest.render_md(digest))
     elif args.command == "work":
         work_command(server, args)

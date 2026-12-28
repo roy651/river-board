@@ -41,6 +41,8 @@ SECONDS = {
     "test_team_knowledge_0590": 170,
     "test_discussions_page_0580": 300,
     "test_discussions_link_0580": 90,
+    "test_members_0591": 75,
+    "test_members_page_0591": 65,
     "test_install_0460": 210,
     "test_team_change_0480": 205,
     "test_aside_0480": 144,

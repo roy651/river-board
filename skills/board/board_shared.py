@@ -183,7 +183,7 @@ class SharedCards:
             self.wake.wait(timeout=pause if self.all_due else None)
             self.wake.clear()
             try:
-                if self.link.removed() is True:
+                if self.link.removed() is True and self.link.unsettled() is not True:
                     self.clear_copy()
                 self.look_at_own()
                 if self.link.state != "connected" or self.link.team() is None:
@@ -364,6 +364,11 @@ class SharedCards:
             shutil.rmtree(self.data() / FOLDER, ignore_errors=True)
         self.said_changed()
 
+    def settle_removal(self, said):
+        """The person's agent answers no more about a discussion, and their work cards are like any other: the first part of forget."""
+        self.lose(self.asks.end(None, "", said))
+        self.work.gone(None)
+
     def forget(self):
         """The board left the team: its copy goes, and the marks, whose cards are gone with it. The person's lines that were never posted stay,
         to be copied."""
@@ -444,7 +449,7 @@ class SharedCards:
             marks, me, admin = self.marks(), self.me(), on and self.link.permissions()["admin"]
             cards = [self.readable_row(held, marks["cards"].get(card_id) or {}, pending.get(card_id, []), me, admin, entries) for card_id, held in self.cards.items()] if on and self.can else []
             return {"can": on and self.can, "declines": self.declines, "cards": sorted(cards, key=lambda card: card["updatedAt"], reverse=True), "hubOk": self.link.state == "connected",
-                    "fetchedAt": self.fetched_at, "refused": marks["refused"] if on else [], "left": marks["left"] + ([] if on else marks["refused"]), "gone": self.gone if on else {},
+                    "removed": self.link.removed(), "fetchedAt": self.fetched_at, "refused": marks["refused"] if on else [], "left": marks["left"] + ([] if on else marks["refused"]), "gone": self.gone if on else {},
                     "kept": self.knowledge.kept(entries, marks["cards"])}
 
     def on_team(self):
@@ -469,7 +474,7 @@ class SharedCards:
         know = self.knowledge.row(held, mark, me, entries) if card.get("kind") == board_team_knowledge.KIND else None
         follows, new, named = self.news(held, mark, me)
         return dict({key: card.get(key) for key in ("id", "title", "state", "owner", "createdBy", "createdAt", "updatedAt", "outcome")},
-                    kind=card.get("kind") or "discussion", taker=card.get("taker"), work=self.stands(card),
+                    kind=card.get("kind") or "discussion", taker=card.get("taker"), work=self.stands(card), making=card["id"] in self.backlog.making,
                     key=" ".join([str(card.get("stamp"))] + [line["id"] for line in pending] + [entry["hash"] + entry["teamVersion"] for entry in entries if know and card["id"] in (entry["teamCard"], entry["teamKept"])]), summary=bool(know or card["summary"]["blocks"]),
                     lines=len(lines), writers=sorted({line["by"]["name"] for line in lines}, key=str.casefold), pending=len(pending), follows=follows, muted=mark.get("mute") is True,
                     new=len(new), named=[line["n"] for line in named], read=mark.get("read") or 0, leads=leads,
@@ -706,7 +711,7 @@ class SharedCards:
         except (OSError, http.client.HTTPException):
             raise Refused(502, AWAY)
         if status == 401:
-            self.link.mark_removed(401)
+            self.link.mark_removed(401, answer, team)
         if status == 409 and isinstance(answer.get("present"), dict):
             raise Changed(str(answer.get("error")), answer["present"])
         if status == 409 and isinstance(answer.get("taker"), dict):

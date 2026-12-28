@@ -80,10 +80,11 @@ def is_result(card, cards):
 
 def card_kind(card, cards):
     """results for a run's result card (`cards`: every card by its id), done for a card done, due for a parked card,
-    unblocked for a card an event woke from blocked (a tracking card or a card blocked by a card, now you), else
-    None."""
+    unblocked for a card an event woke from blocked (a tracking card or a card the person blocked by a card, now you), else
+    None. A card its session blocked is never woken to `you`: it asks something, and keeps its wait beside that."""
     tracking = isinstance(card.get("team"), dict) and isinstance(card["team"].get("track"), dict)
-    if card.get("state") == "you" and (tracking or isinstance(card.get("blockedBy"), dict)):
+    blocked_by = card.get("blockedBy")
+    if card.get("state") == "you" and (tracking or isinstance(blocked_by, dict) and blocked_by.get("by") != "session"):
         return "unblocked"
     if is_result(card, cards):
         return "results"

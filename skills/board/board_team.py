@@ -18,7 +18,8 @@ Files in .claude/board/, all readable by the owner only, and kept out of git by 
 
 team_state.json also keeps the team's visibility as last seen, the person's answer to the sharing question (sharing:
 {answer, at}, or null while the question is open, with ask saying why it is asked), leaving while a leave waits for
-the hub, and skipped, the number of hub events of a kind this version does not know.
+the hub, and skipped, the number of hub events of a kind this version does not know. When the hub says who took the member
+out, or closed the team: gone, as the hub said it ({why, by, at, until}), and settled once the cards say so (settle_removal).
 
 The board's server runs one TeamLink, with its two threads once the board is on a team. Its receiver keeps one event
 stream open to the hub and applies each event to the board; an event that fails (twice, when a file of the board could
@@ -147,11 +148,12 @@ def now_text():
 
 
 def parse_utc(text):
-    """An ISO UTC time ("...Z") as a datetime, or None."""
+    """An ISO UTC time ("...Z") as a datetime, or None: also for a day alone, which Python reads as a time without a zone, and that compares with none of ours."""
     try:
-        return datetime.fromisoformat(text.replace("Z", "+00:00")) if isinstance(text, str) else None
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00")) if isinstance(text, str) else None
     except ValueError:
         return None
+    return moment if moment is not None and moment.tzinfo is not None else None
 
 
 def touched(at):
@@ -574,17 +576,82 @@ class TeamLink:
             return False
         return isinstance(state.get("sharing"), dict) or self.visibility() == "private"
 
-    def mark_removed(self, status):
-        """The hub refused the token: the member was removed. Nothing more is sent or queued until a new join."""
-        self.update_state(removed=True)
-        self.state, self.error = REMOVED, "the hub refused this board's token (" + str(status) + "): leave, then join with a new invite"
+    def mark_removed(self, status, answer=None, team=None):
+        """The hub refused the token of `team`: the member was removed. Nothing more is sent or queued until a new join. A hub since
+        0.59.1 says in its answer who did it, or who closed the team. Then the cards that wait for the team end too (settle_removal).
+        An answer that comes when the board is on another team already says nothing of that one: `forget` and this take one lock."""
+        gone = gone_of(answer)
+        with self.state_lock:
+            if team is not None and not self.still_on(team):
+                return
+            self.update_state(removed=True, **({"gone": gone} if gone else {}))
+            self.state, self.error = REMOVED, "" if self.gone() else "the hub refused this board's token (" + str(status) + "): leave, then join with a new invite"
         self.shared.wake.set()  # its copy goes
+        self.wake.set()
+        if self.store is not None:
+            self.store.tell_pages(board_shared.FEATURE, {})  # an open page drops what it shows of the team
+
+    def gone(self):
+        """How this board's member was taken off the team, as the hub said it, or None: also while the board leaves by itself."""
+        state = self.read_state()
+        return state.get("gone") if state.get("removed") is True and state.get("leaving") is not True else None
+
+    def how_it_ended(self):
+        """"Blake removed you from Platform", "Blake closed Platform" or "you left Platform", for the cards that end with it."""
+        gone, name = self.gone(), str(self.team_name())
+        if gone is None:
+            return "you left " + name
+        by = gone.get("by")
+        mine = by is not None and by["id"] == (self.team() or {}).get("memberId")
+        if gone["why"] == "closed":
+            return ("you" if mine else by["name"] if by else "the owner of the server") + " closed " + name
+        return ("you" if mine else by["name"] if by else "somebody at the server's machine") + " removed you from " + name
+
+    def removed_words(self):
+        """What the page and board.py say on a board whose member was removed, or whose team was closed."""
+        gone, how = self.gone(), sentence(self.how_it_ended())
+        if gone is None:
+            return roster_error(Refused(401, REMOVED))
+        back = "To come back you need a new invite from an admin, and are somebody new there." if gone["why"] == "removed" else \
+            "Its files stay on the server" + (" until " + gone["until"] if gone.get("until") else " for 30 days") + ". Until then the owner of the server can bring the team back, and everybody needs a new invite then."
+        return how + ". The cards on your own board stay. " + back + " Leave, on the team's page, makes this board free for another team."
+
+    def unsettled(self):
+        """Whether settle_removal has still to run: the copy of the discussions stays that long, for the titles in what is said."""
+        return self.gone() is not None and not self.read_state().get("settled")
+
+    def settle_removal(self):
+        """The hub said who took this member out, or closed the team, so nothing comes from there any more: what waited to go out says
+        that it did not, and the cards that wait for the team end with a line, as when the person leaves (forget). The board stays
+        on the team, with these words, until its person leaves. A stop in the middle: the next start does the rest."""
+        with self.link_lock:
+            if self.store is None or self.team() is None or not self.unsettled():
+                return
+            self.not_sent()
+            self.end_followers(self.team_name())
+            self.shared.settle_removal(sentence(self.how_it_ended()) + ".")
+            self.nobody_tracks()
+            self.update_state(settled=True)
+        self.shared.wake.set()
+
+    def drop_colleagues(self, team):
+        """Nothing of the colleagues stays in the copy of a team the board was taken off, in memory or on the disk: their cards, the roster, the
+        day's overview and the numbers. Its name stays, for the page. A pass of the cache that is under way keeps nothing (keep_pass)."""
+        with self.link_lock, self.cache_lock:
+            emptied = dict(self.cache, members=None, overview=None, cards={}, areas=[], insights=None, insightsAt=None, fetchedAt=None, server=None)
+            if emptied == self.cache or not self.still_on(team):
+                return
+            self.cache_generation += 1
+            self.cache_tasks, self.full_due = [], True
+            private_write(self.cache_path(), emptied)  # first: when the file is in use, the next cycle does it
+            self.cache = emptied
 
     def require_link(self):
         if self.team() is None:
             raise Refused(409, "this board is not on a team: join one first")
         if self.removed():
-            raise Refused(409, "this board was " + REMOVED + ": leave, then join with a new invite")
+            closed = (self.gone() or {}).get("why") == "closed"
+            raise Refused(409, "this team was closed: leave, then join another" if closed else "this board was " + REMOVED + ": leave, then join with a new invite")
         if self.leaving():
             raise Refused(409, "this board is leaving the team: it waits for the hub to confirm")
 
@@ -778,6 +845,9 @@ class TeamLink:
             team = read_file(self.board_dir / TEAM_FILE, None)
             if not isinstance(team, dict):
                 raise Refused(409, "this board is not on a team")
+            if self.gone() is not None:  # the hub has said it, and need not be there again
+                self.forget()
+                return {"left": team.get("team") or team["hub"], "hubTold": False}
             status = None
             try:
                 status = hub_request(team["hub"], team["token"], "POST", "/api/leave", {})[0]
@@ -796,7 +866,8 @@ class TeamLink:
         (end_followers), first: when the server stops in between, the board is still on the team, and leaving again does the
         rest. Called with link_lock held."""
         if self.store is not None:
-            self.update_state(leaving=True)  # nothing more is taken for this team
+            if self.gone() is None:
+                self.update_state(leaving=True)  # nothing more is taken for this team
             self.not_sent()
             self.end_followers(self.team_name())
             with self.store.lock:
@@ -813,7 +884,11 @@ class TeamLink:
         self.shared.forget()
         self.names = {}  # the next team may have others with these ids
         self.insights_read_at = float("-inf")
-        if self.store is not None:  # who tracked the person's cards was this team's
+        self.nobody_tracks()
+
+    def nobody_tracks(self):
+        """Who tracked the person's cards was of the team that the board is off."""
+        if self.store is not None:
             with self.store.lock:
                 tracked = [doc for doc in self.store.docs["streams"].values() if "trackedBy" in doc["data"]]
                 if tracked:
@@ -828,10 +903,11 @@ class TeamLink:
         with that; the words stay in its chat. The ask a note went out from is open again (refused). What went to the hub without
         an answer may have arrived, and is told apart (not_confirmed)."""
         outbox = self.change_outbox(lambda outbox: [])
-        why = "the hub did not take it before you left " + str(self.team_name())
+        how = self.how_it_ended()
+        why = "the hub did not take it before " + how
         for entry in outbox:
             if entry["path"] == board_shared.LINE:
-                self.shared.refused(entry, "it may have arrived: the team's server did not answer before you left" if entry.get("tried") else why)
+                self.shared.refused(entry, "it may have arrived: the team's server did not answer before " + how if entry.get("tried") else why)
             if self.store is None or not carries_words(entry):
                 continue
             if entry.get("tried"):
@@ -876,11 +952,11 @@ class TeamLink:
                 self.store.write(writes)
 
     def end_followers(self, team_name):
-        """The board left the team, so no word comes from it any more. A card that waited for one ends with a line: a note's
+        """The board left the team, or was taken off it, so no word comes from it any more. A card that waited for one ends with a line: a note's
         tracking card and a tracked teammate's card are done, but one with something not read yet stays until Got it. Received
         notes stay. A card of the person's that waits on a teammate's card waits no more, and comes to them (end_wait). A
         draft for a teammate loses its receiver. First every team card gets its mark, so that nothing goes out from one."""
-        said = "You left " + str(team_name) + ". "
+        said, reply = sentence(self.how_it_ended()) + ". ", "Left the team" if self.gone() is None else "Not on the team any more"
         with self.store.lock:
             of_the_team = [doc for doc in self.store.docs["streams"].values() if isinstance(doc["data"].get("team"), dict) and not doc["data"]["team"].get("teamLeft")]
             marks = [{"op": "update", "collection": "streams", "doc_id": doc["id"], "data": {"team": {"teamLeft": True}}} for doc in of_the_team]
@@ -892,7 +968,7 @@ class TeamLink:
                 note, waits = dict(wait["data"]["note"], teamLeft=True), wait["data"].get("status") == board_notes.WAITING or wait["data"]["note"].get("quiet")
                 at, line = now_text(), talk(wait["data"]["stream"], "you", "click", said + "No more answers come to this note.", now_text())
                 if waits:
-                    wait = dict(wait, data=self.closed_wait(wait["data"], note, "Left the team", at))
+                    wait = dict(wait, data=self.closed_wait(wait["data"], note, reply, at))
                 self.write_wait(wait, note, line if waits else None)
             for doc in [doc for doc in self.store.docs["streams"].values() if isinstance(doc["data"].get("blockedBy"), dict) and doc["data"]["blockedBy"].get("member")]:
                 self.end_wait(doc, said)
@@ -911,10 +987,10 @@ class TeamLink:
         """Whom a draft was for, in words, on a board that leaves the team."""
         with self.cache_lock:
             strangers = board_notes.receivers(to, self.cache["members"] or [], (self.team() or {}).get("memberId"))[1]
-        people = [name for name in (to if isinstance(to, list) else [to]) if isinstance(name, str) and name.strip() not in strangers]
+        people, left = [name for name in (to if isinstance(to, list) else [to]) if isinstance(name, str) and name.strip() not in strangers], self.gone() is None
         if not people:
-            return "This note was for " + named(strangers) + ". You have left " + team_name + " since."
-        return "This note was for " + named(people, self.names) + " of " + team_name + ", a team you have left" + (", and for " + named(strangers) if strangers else "") + "."
+            return "This note was for " + named(strangers) + ". You " + ("have left " + team_name + " since." if left else "are not on " + team_name + " any more.")
+        return "This note was for " + named(people, self.names) + " of " + team_name + ", a team you " + ("have left" if left else "are not on any more") + (", and for " + named(strangers) if strangers else "") + "."
 
     def end_wait(self, doc, said):
         """A card that waits on a teammate's card, when the team is left: it waits no more and is the person's, with an open
@@ -923,7 +999,7 @@ class TeamLink:
         name = self.names.get(blocked_by["member"], blocked_by["member"])
         what = "This card waited on " + name + "'s " + str(blocked_by.get("label") or "card")
         kept = {key: value for key, value in doc["data"].items() if key not in ("blocked", "blockedBy", "due")}
-        woken = close_note(UNBLOCK_PREFIX + card_id, "You left the team", at) if is_open(self.store.get("items", UNBLOCK_PREFIX + card_id)) else []
+        woken = close_note(UNBLOCK_PREFIX + card_id, "You left the team" if self.gone() is None else "Not on the team any more", at) if is_open(self.store.get("items", UNBLOCK_PREFIX + card_id)) else []
         line = talk(card_id, "you", "click", said + what + ".", at)  # without the card's title: an agent reads the chat (board_passed.py)
         title = ", " + str(blocked_by["title"]) if blocked_by.get("title") else ""
         # Like an answer to a note on this card (answer_item), so that Got it closes it and gives the card back.
@@ -951,6 +1027,8 @@ class TeamLink:
             status, answer = hub_request(team["hub"], team["token"], method, path, body)
         except (OSError, http.client.HTTPException) as error:
             raise HubDown(error)
+        if status == 401:
+            self.mark_removed(401, answer, team)
         if status != 200:
             raise Refused(status, str(answer.get("error")))
         return answer
@@ -1000,7 +1078,7 @@ class TeamLink:
             connection.request("GET", "/events", headers={"X-River-Token": team["token"], "Last-Event-ID": str(last), "X-River-Features": FEATURES})
             response = connection.getresponse()
             if response.status == 401:
-                self.mark_removed(401)
+                self.mark_removed(401, read_answer(response), team)
                 return
             if response.status != 200:
                 self.error = "the hub refused the stream (" + str(response.status) + "): " + str(read_error(response))
@@ -1113,7 +1191,14 @@ class TeamLink:
             self.wake.clear()
             try:
                 team = self.team()
-                if team is None or self.removed():
+                if team is None:
+                    continue
+                if self.removed():
+                    if self.leaving():
+                        self.finish_leave(team)  # the leave had arrived, or an admin was quicker
+                    else:
+                        self.settle_removal()
+                        self.drop_colleagues(team)
                     continue
                 self.catch_up()
                 if self.state != "connected":
@@ -1175,7 +1260,7 @@ class TeamLink:
                         self.note_tried(entry)
                     raise
                 if status == 401:
-                    self.mark_removed(401)
+                    self.mark_removed(401, answer, team)
                     return
                 if status >= 500 or status == 429:  # 429: too many for now; it stays and goes at the next flush
                     self.error = "the hub refused a change (" + str(status) + "): " + str(answer.get("error"))
@@ -1478,7 +1563,7 @@ class TeamLink:
                 self.compare_later = time.monotonic() + COMPARE_LATER_SECONDS
             raise
         if status == 401:
-            self.mark_removed(401)
+            self.mark_removed(401, answer, team)
             return None
         if status == 413:  # the hub took nothing, and send_cards handles it: no reason to compare again
             raise BodyTooLarge(str(answer.get("error")))
@@ -1544,6 +1629,8 @@ class TeamLink:
     def finish_leave(self, team):
         """The pending leave: the hub confirms (or says the member is gone), then the board forgets the team."""
         with self.link_lock:
+            if self.team() != team:
+                return  # the person pressed Leave again meanwhile, and may be on another team
             status, answer = hub_request(team["hub"], team["token"], "POST", "/api/leave", {})
             if status not in (200, 401):
                 raise OSError("the hub did not confirm the leave (" + str(status) + "): " + str(answer.get("error")))
@@ -1553,8 +1640,11 @@ class TeamLink:
         """Reads the team's visibility from the roster, so a board that missed the team event catches up."""
         status, answer = hub_request(team["hub"], team["token"], "GET", "/api/members")
         if status == 200 and isinstance(answer.get("team"), dict):
-            files_tried(lambda: self.visibility_changed(answer["team"].get("visibility")))
-            files_tried(lambda: self.asked_since_switch(answer["team"]))
+            with self.link_lock:  # which a leave and a join take
+                if self.team() != team:
+                    return
+                files_tried(lambda: self.visibility_changed(answer["team"].get("visibility")))
+                files_tried(lambda: self.asked_since_switch(answer["team"]))
 
     def asked_since_switch(self, hub_team):
         """A switch there and back while the board was stopped leaves the visibility as it was, but the team went
@@ -1650,7 +1740,7 @@ class TeamLink:
         ledger follows it. None when the hub cannot say."""
         status, answer = hub_request(team["hub"], team["token"], "GET", "/api/cards/mine")
         if status == 401:
-            self.mark_removed(401)
+            self.mark_removed(401, answer, team)
             return None
         if status == 404:
             self.error = "the hub does not take shared cards yet: update river_hub.py on the hub"
@@ -1987,8 +2077,6 @@ class TeamLink:
             if insights:
                 self.refresh_insights()
         except Refused as refusal:
-            if refusal.status == 401:
-                self.mark_removed(401)
             self.full_due, self.hub_ok, self.hub_error = True, False, roster_error(refusal)
         except CacheDropped:
             pass
@@ -2149,7 +2237,7 @@ class TeamLink:
         fetchedAt and hubOk. A board removed from the team shows none of it. The call also wakes the cache's thread,
         which reads the hub when its last poll is older than 15 s: the page's own refresh keeps the copy fresh."""
         if self.info()["state"] == REMOVED:
-            return {"members": None, "rosterError": roster_error(Refused(401, REMOVED)), "overview": None, "fetchedAt": None, "hubOk": False, "areas": []}
+            return {"members": None, "rosterError": self.removed_words(), "overview": None, "fetchedAt": None, "hubOk": False, "areas": []}
         self.wake_poll()
         with self.cache_lock:
             return {"members": self.cache["members"], "rosterError": "" if self.hub_ok else self.hub_error,
@@ -2434,13 +2522,30 @@ class TeamLink:
         return Refused(409, name + " changed this note, look at it again")
 
     def settled_card(self, item, at):
-        """The write that ends the person's move on the ask's card when nothing else there is open for them: idle."""
+        """The write that ends the person's move on the ask's card when nothing else there is open for them: back to its own wait, or idle."""
         card = self.store.get("streams", item["data"].get("stream"))
         others = [doc for doc in self.store.docs["items"].values() if doc["id"] != item["id"] and doc["data"].get("stream") == item["data"].get("stream")
                   and doc["data"].get("status") == "open" and doc["data"].get("askedBy") != "you"]
         if card is None or card["data"].get("state") != "you" or others:
             return []
-        return [{"op": "update", "collection": "streams", "doc_id": card["id"], "data": dict({"state": "idle", "readAt": at}, **touched(at))}]
+        return [{"op": "update", "collection": "streams", "doc_id": card["id"], "data": dict({"state": self.at_rest(card), "readAt": at}, **touched(at))}]
+
+    def at_rest(self, card):
+        """The state of a card that is the person's no more: the wait it had beside its ask, blocked by a card or parked until a date, as
+        far as that wait still stands, else idle. Nobody would wake a card that waits on one that is done or archived, on one that waits on this one by now, or on a day that is past."""
+        data, blocked_by = card["data"], card["data"].get("blockedBy")
+        if isinstance(blocked_by, dict) and str(data.get("blocked") or "").strip():
+            if blocked_by.get("member"):
+                form = self.cached_form(blocked_by["member"], blocked_by.get("card"))
+                over = form.get("state") == "done" if form else self.cache["members"] is not None
+            else:
+                other, ask = self.store.get("streams", blocked_by.get("card")), blocked_by.get("item")
+                over = other is None or bool(other["data"].get("archived")) or board_waits.is_finished(other, self.store.docs["items"].values()) \
+                    or board_waits.waits_in_a_loop(self.store.docs["streams"], self.store.docs["items"], card["id"], other["id"]) or bool(ask) and board_waits.is_settled(self.store.get("items", ask) or {"data": {"status": "closed"}})
+            return "idle" if over else "blocked"
+        due = parse_utc(data.get("due")) if str(data.get("due")).endswith("Z") else None
+        waits = str(data.get("waitingOn") or "").strip() and data.get("atDue") in ("check", "ask")  # what the store asks of a parked card
+        return "parked" if waits and due and due > datetime.now(timezone.utc) else "idle"
 
     def number(self, card, parent):
         """Gives a new card its number, in place: under `parent` when it has one (W<n>.<k>), else the next number.
@@ -2600,7 +2705,7 @@ class TeamLink:
 
     def read_answers(self, card, answers, seen=None, word=THAT_IS_ALL, say=True):
         """That is all, on the answers that came to a card: they close, and a wait goes on while others owe an answer. A card they brought to the person goes back to what it was when
-        nothing else there is open for them: done when its session had finished it and the person pressed Read, else idle."""
+        nothing else there is open for them: done when its session had finished it and the person pressed Read, else at_rest."""
         at, writes, left = now_text(), [], 0
         for item in answers:
             note = item["data"].get("note")
@@ -2615,7 +2720,7 @@ class TeamLink:
             asks = [doc["data"] for doc in mine if not board_items.is_teammates(doc["data"])]
             last = max(asks, key=lambda item: item.get("n") or 0, default={})
             finished = board_items.is_finish_ask(last) and last.get("choice") == board_items.READ
-            writes.append({"op": "update", "collection": "streams", "doc_id": card["id"], "data": dict({"state": "done"}, readAt=at) if finished else {"state": "idle"}})
+            writes.append({"op": "update", "collection": "streams", "doc_id": card["id"], "data": dict({"state": "done"}, readAt=at) if finished else {"state": self.at_rest(card)}})
         if word == THAT_IS_ALL and not left and not any(write["op"] == "set" for write in writes):  # a "set" is a wait that goes on
             writes = one_update_each(writes + self.ask_is_over(card, ids))
         self.store.write(writes + ([talk(card["id"], "you", "done", word + ".", at)] if say else []))
@@ -2852,12 +2957,11 @@ class TeamLink:
         """A blocked-by card that left blocked through a write other than Unblock (a session set it running, it was
         parked or done) is no longer blocked by its card: blockedBy goes, an open wake item closes, and the hub track
         of a teammate's card is dropped. A card the person blocked and an event woke (you) still waits on Unblock or Keep
-        waiting."""
+        waiting. One a session blocked, and that is the person's for an ask, keeps its wait too, and goes back to it after (at_rest)."""
         for card_id in card_ids:
             doc = self.store.get("streams", card_id)
             blocked_by = doc["data"].get("blockedBy") if doc else None
-            waits = ("blocked",) if isinstance(blocked_by, dict) and blocked_by.get("by") == board_waits.SESSION else ("blocked", "you")
-            if not isinstance(blocked_by, dict) or doc["data"].get("state") in waits:
+            if not isinstance(blocked_by, dict) or doc["data"].get("state") in ("blocked", "you"):
                 continue
             woken = close_note(UNBLOCK_PREFIX + card_id, "No longer blocked", now_text()) if is_open(self.store.get("items", UNBLOCK_PREFIX + card_id)) else []
             self.store.write(woken + [{"op": "set", "collection": "streams", "doc_id": card_id,
@@ -3556,6 +3660,20 @@ def change_words(why, head, wanted):
     return "changed"
 
 
+def gone_of(answer):
+    """What a hub says beside its 401 to a board that was removed or whose team was closed: {why, by, at, until}, else None."""
+    gone = answer.get("gone") if isinstance(answer, dict) else None
+    if not isinstance(gone, dict) or gone.get("why") not in ("removed", "closed"):
+        return None
+    by, until = gone.get("by"), gone.get("until")
+    by = {"id": str(by["id"]), "name": str(by["name"])[:60]} if isinstance(by, dict) and by.get("id") and by.get("name") else None
+    return {"why": gone["why"], "by": by, "at": str(gone.get("at") or ""), "until": until if board_share.is_date(until) else None}
+
+
+def sentence(text):
+    return text[:1].upper() + text[1:]
+
+
 def close_note(card_id, reply, at):
     """Closes the note item of a card, when it is still open."""
     return [{"op": "update", "collection": "items", "doc_id": card_id, "data": {"status": "closed", "reply": reply, "repliedAt": at}}]
@@ -3612,8 +3730,13 @@ def new_id():
     return "".join(secrets.choice(ID_LETTERS) for _ in range(20))
 
 
-def read_error(response):
+def read_answer(response):
     try:
-        return json.loads(response.read() or b"{}").get("error")
+        answer = json.loads(response.read() or b"{}")
     except ValueError:
-        return None
+        return {}
+    return answer if isinstance(answer, dict) else {}
+
+
+def read_error(response):
+    return read_answer(response).get("error")

@@ -325,7 +325,10 @@ STAND_IN = """
       rename: (body) => call("POST", "/api/team/rename", body),
       server: () => call("GET", "/api/team/server"),
       pass: () => call("POST", "/api/team/pass", {}),
-      close: (body) => call("POST", "/api/team/close", body),
+      close: (body) => call("POST", "/api/team/close", Object.assign({ page: true }, body)),
+      // An admin takes a member out ({member}), and closes the team this board is on ({name}).
+      remove: (body) => call("POST", "/api/team/remove", Object.assign({ page: true }, body)),
+      closeOwn: (body) => call("POST", "/api/team/closeown", Object.assign({ page: true }, body)),
     },
     moveUnder: (card, parent) => call("POST", "/api/move-under", { card, parent }),
     // "Move to area...": {card, area (an entry's id) or session (its own area), subs} -> {moved, item}. A card that
@@ -1876,6 +1879,10 @@ class Handler(BaseHTTPRequestHandler):
             return team.set_role(body)
         if action in board_teams.ACTIONS:
             return board_teams.ACTIONS[action](team, body)
+        if action in board_teams.BY_THE_PERSON:
+            if body.get("page") is not True or self.headers.get("Origin") is None:
+                raise Refused(403, "only the person takes a member out or closes a team, on the board's page")
+            return board_teams.BY_THE_PERSON[action](team, body)
         raise Refused(404, "no such address")
 
     def content_length(self):
@@ -2151,10 +2158,10 @@ def sync_work(store):
 
 
 def team_cache(link):
-    """A copy of the team cache for the morning digest, taken under its lock, or None when the board is on no team.
+    """A copy of the team cache for the morning digest, taken under its lock, or None when the board is on no team, or was taken off it.
     A cache from before 0.37.0 has no memberId until the first roster poll: team.json's stands in."""
     team = link.team()
-    if team is None:
+    if team is None or link.removed():
         return None
     with link.cache_lock:
         cache = json.loads(json.dumps(link.cache))

@@ -822,6 +822,10 @@ change for 7 days (team cards, which wait on the hub, are left out of that last 
 Next waits on another open card, an ask, a date, or something "once", "after" or "when" it comes, and a running card whose
 text only waits for a run, a person or a time: idle means that nothing is planned, running that a session works on it now.
 
+A card that has such a wait of its own, `blockedBy` or a date with what it waits for, and comes to you for an ask goes back to blocked or parked when its last ask closes with a note
+sent, Got it or That is all, whether you or its session blocked it. While it is with you it counts as yours and not as blocked: in `status`, `check`, the digest, for the waiter and for teammates. When the wait is over
+meanwhile, since the other card is done, archived or waits on this one, or the date has passed, it is idle, and nobody wakes its session.
+
 ## Finished cards
 
 "Mark this card done" in the Actions menu closes a card yourself, whatever its session thinks of it. When something ends with it, the page
@@ -1780,10 +1784,14 @@ Team > Settings has a section "This server":
 
 - the teams, each with its number of members, its size and its last use. The owner sees no member's name and no card of a team they are not on.
 - "Let someone open a team": a link that opens one team, once, within 7 days. The server keeps only its hash.
-- "Close...", which asks for the team's name. The team's tokens stop at once, and its boards say they were removed from
-  the team. Its folder is renamed to `closed/<id>.<date>` and deleted 30 days later. To bring a team back before that, stop the hub,
-  move the folder to `teams/<id>` and start it. Boards that said they were removed need a new invite:
-  `river_hub.py invite --team <id> --role admin --name <name>`. The owner's own team cannot be closed.
+- "Close...", which asks for the team's name. The team's tokens stop at once, and its boards say that the owner of the server closed it.
+  Its folder is renamed to `closed/<id>.<date>` and deleted 30 days later. To bring a team back before that, stop the hub,
+  move the folder to `teams/<id>` and start it. Everybody needs a new invite then, since their boards have ended with the team:
+  `river_hub.py invite --team <id> --role admin --name <name>`. They are somebody new there, and an admin removes the member they were. The owner's own team cannot be closed.
+
+**An admin closes their own team** since 0.59.1: "Close this team..." under Team > Settings, with the same question for the name and the same 30 days. Every
+admin sees the button, a manager and a member do not. For the team that the server's owner is on it is off, and says what to do instead:
+the members leave, or a member of another team is made the owner first. Once the owner has left the team it can be closed like any other. A server before 0.59.1 cannot, and the page says so. What the others see, see [Removed, or the team was closed](#removed-or-the-team-was-closed).
 
 An admin cannot remove the member who owns the server. The owner may leave, and the page says first that nobody can then open
 or close a team, until the command names another owner.
@@ -1799,7 +1807,7 @@ The data folder:
 | | |
 |---|---|
 | `teams/<id>/` | One team: `team.json`, `members/`, `invites/`, `notes/`, `events/`, `clients/`, `cards/`, `changes/`, `tracks/`, `features/`, `removed/`, `shared/` (see "Team cards"). The first team's id is `first` |
-| `closed/<id>.<date>/` | A closed team, for 30 days |
+| `closed/<id>.<date>/` | A closed team, for 30 days. Its `closing.json` says when, and which admin closed it (`by` is null for the owner of the server) |
 | `passes/<id>.json` | The links that open a team, as hashes |
 | `server.json`, `hub.json` | The owner; the port, address and pid of the hub that runs |
 | `hub.lock` | Held while a hub runs here, so that a second one does not start (not on Windows) |
@@ -1811,9 +1819,15 @@ is `/join/<secret>.open`. The check for secrets knows all of them, also on board
 
 API: `ROUTES` in `river_hub.py` lists every address and who may use it. `POST /api/teams {pass, team, name, timeZone}` answers as a join
 does; the owner's own token makes a pass unnecessary. For the owner: `GET /api/teams`, `POST /api/passes` (`{link, expiresAt}`),
-`POST /api/teams/close {team, name}`. For an admin: `POST /api/team {name}`. `/api/members` carries `server: {owner}`.
+`POST /api/teams/close {team, name}`. For an admin: `POST /api/team {name}`, and since 0.59.1 `POST /api/close {name}`, which closes the team of the token it came with and no other.
+`/api/members` carries `server: {owner, ownerHere}`: whether you own the server, and since 0.59.1 the id of the member of this team who does, or null.
 `GET /api/hello` no longer names the team. On your board's server: `POST /api/team/open {link, team, name}`, `/rename {name}`, `/pass`,
-`/close {team, name}` and `GET /api/team/server`.
+`/close {team, name}` and `GET /api/team/server`. `POST /api/team/remove {member}`, `/closeown {name}` and `/close` answer the page alone: a guard against an agent that does it by mistake,
+not against a program on your machine that means to.
+
+A 401 for a token that was a member's once has `gone: {why, by, at}` since 0.59.1: `why` is `removed`, `left` or `closed`, `by` the admin as `{id, name}` or null, and
+`closed` has `until`, the last day the team can be brought back. A token nobody ever had is told nothing. For this the tombstone of a removed member keeps the hash of its token.
+Such a 401 does not count among the 30 unknown tokens of an address.
 
 ### Team cards
 
@@ -1922,7 +1936,16 @@ A member has two permissions, admin and manager, in place of the single role of 
 |---|---|---|---|
 | Teammates' shared cards, the team's totals, your own row, waits you are part of | yes | yes | yes |
 | Other people's rows in Insights, waits of others, work counts on teammates' cards | no | yes | no |
-| Invites, removals, the team's default, areas, people's permissions | no | no | yes |
+| Invites, removals, the team's default, areas, people's permissions, closing the team | no | no | yes |
+
+**Removing somebody**: "Remove..." beside the name on Team > Settings, since 0.59.1. It asks first and says what happens: their board leaves the team at once, their shared
+cards and the notes to them go from the team, what they wrote on the team's cards stays with their name, and a backlog card they had is ready again. Their own cards stay on their board. It is not
+beside your own name (Leave is there) nor beside the owner of the server. Two admins who remove each other at the same moment: one of them stays. Without the server's answer nothing is
+done, and nothing waits to go out later. They can come back with a new invite, as somebody new: a rule they said yes to keeps that yes.
+
+**An invite link works as long as the admin who made it is one** (since 0.59.1). When they are removed, leave, or lose the permission, the links they made and nobody used are refused, also those for other people, and whoever
+opens one reads that they should ask an admin for a new link. A link made on the server's machine has no maker and goes on. One made before the server was updated carries no maker either: it goes on until it expires, 7 days at most.
+A link that another admin made for somebody you removed still works, and the page takes no link back.
 
 A person may hold both. On Team > Settings an admin has two boxes per person, and the invite form offers the four combinations. On the hub's machine, `river_hub.py role --data ~/river-hub --name Avery --manager on [--admin off]` does the same.
 
@@ -2489,11 +2512,23 @@ The page says before you leave what stops, what stays and how many cards end. On
   (`team.teamLeft` on the card): the other team may have a member with the same id.
 - When you join the next team, the cards you ticked public before are not shared with it until you answer the question how to share.
 
+#### Removed, or the team was closed
+
+Since 0.59.1 your board says who did it, on the team's tab, which has the mark "ended", and on the team's page: "Blake removed you from Platform", or "Blake closed Platform", with the day until which
+the owner of the server can bring the team back. Your own cards stay as they are. What waited for the team ends as when you leave, with that line in place of "You left": your notes that wait, cards that
+follow or wait on a colleague's card, drafts for teammates, and what was still on its way. A work card is like any other again, and an entry from the team's knowledge asks whether you keep it.
+Nothing of your colleagues' cards stays: an open page drops them when the board hears of it, and so do the copy on your disk and the digest. The team's page has these words, what you had begun to write, to be copied, and
+Leave, which needs no server any more. After it the board can join another team.
+
+A server before 0.59.1, and `river_hub.py remove` of one, name nobody: the board says that it was removed, drops the colleagues' cards as well, and ends what waited when you press Leave.
+
 A board before 0.48.0 that changes its team keeps such notes. An answer it sends to one: from 0.45.0 the board names the note, and the hub
 refuses it with a sentence. A board of 0.44 or older does not name it, and the answer goes to the member of the new team who has that id. A
 session's draft keeps its receivers there too, and is ticked for the people of the new team with those ids. Update a board before it changes its team.
 
 ### Upgrading the hub
+
+0.59.1 needs no order. An admin closes a team only with a hub of 0.59.1, and only then do the boards of those removed say who did it. An older board says that it was removed.
 
 **0.48.0 moves the data folder** at its first start, so that one server can hold several teams. Boards need nothing: today's tokens
 and invites go on, and boards of 0.44.0 and later work with the new hub. A new board with an older hub works too, without the new parts.
@@ -2586,15 +2621,15 @@ seen.
 - Phase 1 speaks plain HTTP inside the VPN. Put the hub behind TLS before anyone from outside that network joins.
 - A member token is sent as a header on every request to the hub. Anyone with `team.json` can act as you: it is
   written readable by you only, and the page never receives it.
-- Invites are one-time and expire after 7 days. An admin's `remove` revokes a member at once, and closes its open stream within 15 seconds.
+- Invites are one-time and expire after 7 days. Removing a member revokes the token at once, and closes its open stream within 15 seconds.
 - The hub checks the token before it reads a request's body, closes a connection idle for 30 seconds, serves at most
   256 connections at once, and closes a stream that falls 1000 events behind (the board reconnects for the rest). It
   keeps the answer to each client id for 30 days.
 - Teams on one server are apart on its disk and in every answer, but whoever has that machine can read them all. Only the owner of the
-  server lists, opens and closes teams (see "Several teams on one server").
+  server lists teams, opens them and closes one they are not on. An admin closes their own (see "Several teams on one server").
 - The hub does not look for secrets in a team card: it is one file and does not have the boards' rules. A line or a suggestion can be withdrawn,
   an old version erased, the present one replaced and erased, and a card deleted. The text is then gone from the hub's disk, not from a backup or a board that read it.
-- Only admins list invites, make links, change permissions and remove members. Only managers get other people's Insights rows, waits and work counts.
+- Only admins list invites, make links, change permissions, remove members and close their team. Whatever a member or the owner of the server changes, the hub looks again who asks at the moment it does it: a request begun before a removal does nothing after it. Only managers get other people's Insights rows, waits and work counts.
 
 ## Files
 
@@ -2616,7 +2651,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_ask.py` | Asking one's own agent on a discussion: the card behind it, what goes along, and what is left at the end |
 | `skills/board/board_backlog.py` | The team's backlog on this board: new cards, taking one with a work card, giving it back |
 | `skills/board/board_links.py` | Work cards of a team card: the tie, and what the hub is told of how each stands |
-| `skills/board/board_teams.py` | Several teams on one server, from a board: opening a team, the owner's list, and the team's name |
+| `skills/board/board_teams.py` | Several teams on one server, from a board: opening a team, the owner's list, the team's name, removing a member and closing the team |
 | `skills/board/board_cards.py` | Card numbers: the next sub under a number, moving a card under another card, and moving a card to another session |
 | `skills/board/board_areas.py` | Areas: the entries of `meta/areas`, the rule that keeps a card's area and owner in step, and moving a card to an area |
 | `skills/board/board_waits.py` | Cards blocked by a card or an ask of this board, cards a session finished, opening them again, and who may set a card to done |

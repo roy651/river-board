@@ -94,6 +94,17 @@ class Board:
         return self.call("GET", "/api/ping")[1]["team"]["state"]
 
 
+def of_the_page(whose, action, **body):
+    """(status, answer) for a press on the page of this member's board, for what it alone may ask (board_teams.BY_THE_PERSON)."""
+    connection = http.client.HTTPConnection("127.0.0.1", whose.info["port"], timeout=30)
+    connection.request("POST", "/api/team/" + action, body=json.dumps(dict({"page": True}, **body)),
+                       headers={"Content-Type": "application/json", "X-Board-Token": whose.info["token"], "Origin": "http://127.0.0.1:" + str(whose.info["port"])})
+    response = connection.getresponse()
+    answer = json.loads(response.read() or b"{}")
+    connection.close()
+    return response.status, answer
+
+
 def older(member, sent, expects=None, fyi=False, to=None):
     """What a board before 0.55.0 made for a note sent from no card, in place of what one of today makes: a blocked card that follows
     the note. Such cards go on as they were. `sent` is what the send answered, and the same comes back with that card's id."""
@@ -584,7 +595,7 @@ class TeamTest(unittest.TestCase):
         self.assertEqual(bob.call("GET", "/api/ping")[1]["team"]["outbox"], 0)
 
     def test_a_removed_board_hears_so_in_the_team_view(self):
-        """The hub answers a removed member's roster request with 401: the Team view says the board was removed, not
+        """The hub answers a removed member's roster request with 401 and with who did it: the Team view says that, not
         that the hub did not answer."""
         self.joined("Alice")
         bob = self.joined("Bob")
@@ -593,7 +604,8 @@ class TeamTest(unittest.TestCase):
         self.hub.call("GET", "/api/hello")
         self.assertTrue(wait_until(lambda: bob.team_state() == "removed from the team", 20))
         status, team = bob.call("GET", "/api/team")
-        self.assertEqual((status, team["members"], team["rosterError"]), (200, None, "This board was removed from the team."))
+        self.assertEqual((status, team["members"], team["rosterError"]), (200, None, "Somebody at the server's machine removed you from Team. The cards on your own board stay. "
+                         "To come back you need a new invite from an admin, and are somebody new there. Leave, on the team's page, makes this board free for another team."))
 
     def test_second_join_is_refused(self):
         alice = self.joined("Alice")
