@@ -388,7 +388,7 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
         b.click("#know-" + name)
         b.until('document.getElementById("knowEnded")')
         self.assertIn("Alice deleted this for the team. Do you keep Alice's words as your own? Until you say, your agents have them.", self.text(b, "#knowEnded"))
-        b.press("Keep it as mine")
+        b.press("Save as my own")
         self.until(lambda: self.entry(self.blake, name)["teamCard"] == "")
         b.until('!document.getElementById("knowEnded")')
         self.assertEqual(self.entry(self.blake, name)["text"], FINDING["text"])

@@ -13,6 +13,7 @@ import subprocess
 import tarfile
 import tempfile
 import threading
+import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -157,18 +158,22 @@ class MoveTest(BacklogCase):
         self.assertEqual(self.ask_board(self.blake, "list")["moved"][card], {"id": "alice", "name": "Alice"})
         mine = self.alice.card(work)
         self.assertEqual((mine["state"], mine["title"], mine["summary"], mine.get("teamCard")), ("idle", TITLE, "Moved from the team backlog. Waiting for your agent to pick it up.", None))
-        self.assertEqual([(block["v"], block["theirs"]) for block in mine["blocks"]], [(ABOUT, True)])
+        self.assertEqual(([block["v"] for block in mine["fromTeam"]["text"]], mine["fromTeam"]["theirs"], mine.get("blocks")), ([ABOUT], True, None))
         self.assertEqual([(line["by"], line["text"]) for line in mine["fromTeam"]["lines"]], [("Alice", "In colour?")])
         self.assertIn("Moved here from the team backlog: a card of Blake's.", [line["text"] for line in self.docs(self.alice, "talk").values()])
-        # Whatever becomes of it, the team server hears nothing of it any more.
+        # The team server hears once that it is done, and nothing else of it.
+        self.sets(self.alice, work, state="running")
+        self.assertEqual((self.on_hub(card)["state"], self.on_hub(card)["links"]), ("taken", []))
+        self.sets(self.alice, work, state="done")
+        self.until(lambda: self.on_hub(card)["state"] == "done")
         before = self.on_hub(card)
-        self.assertEqual((before["state"], before["links"]), ("taken", []))
-        for fields in ({"state": "running"}, {"state": "done"}, {"archived": True}):
+        for fields in ({"state": "idle"}, {"state": "done"}, {"archived": True}):
             self.sets(self.alice, work, **fields)
         self.alice.call("POST", "/api/write", {"writes": [{"op": "delete", "collection": "streams", "doc_id": work}], "page": True})
         talk = self.opened(self.alice)
         self.reaches(self.blake, talk)
-        self.assertEqual((self.on_hub(card)["stamp"], json.loads((self.alice.board_dir / "outbox.json").read_text())), (before["stamp"], []))
+        self.until(lambda: json.loads((self.alice.board_dir / "outbox.json").read_text()) == [])  # the discussion's own line leaves it a moment after the others have it
+        self.assertEqual(self.on_hub(card)["stamp"], before["stamp"])
         self.assertFalse((self.alice.board_dir / "data" / "team_cards" / (card + ".json")).exists())
 
     def test_without_words_and_without_the_text_it_lies_idle_and_no_agent_wakes(self):
@@ -276,7 +281,7 @@ class MoveTest(BacklogCase):
         self.assertLess(said.index('"passedSays"'), said.index(WORD))
         self.assertEqual(self.alone(self.alice), {work: "this card has a text from Blake"})
         seen = self.seen_by_agent(self.alice, work)
-        self.assertIn(WORD, json.dumps(seen["blocks"] if "blocks" in seen else seen["data"]["blocks"]))
+        self.assertIn(WORD, json.dumps(seen["data"]["fromTeam"]["text"]))
         self.assertNotIn(WORD.lower() + "chat", json.dumps(seen))  # the chat never goes along
 
     def test_without_the_tick_no_agent_gets_any_of_it_until_the_person_lets_it(self):
@@ -294,11 +299,9 @@ class MoveTest(BacklogCase):
             self.assertNotIn("passed", self.note(self.alice, work))
             self.assertEqual(work in self.alone(self.alice), asks)  # a colleague's title makes an agent ask that works without asking
         self.assertIn("The text of this card is Blake's, from the team backlog. Not passed on to you.", self.alice.cli("get", "streams", work).stdout)
-        # No agent opens it for itself, and one that writes the card does not lose the text.
+        # No agent opens it for itself.
         refused = self.alice.cli("update", "streams", work, "--data", json.dumps({"fromTeam": {"passedOn": "2026-12-28T10:00:00Z"}}))
         self.assertNotEqual(refused.returncode, 0)
-        self.assertEqual(self.alice.cli("update", "streams", work, "--data", json.dumps({"state": "running"})).returncode, 0)
-        self.assertIn(WORD, json.dumps(self.alice.card(work)["blocks"]))
         self.alice.call("POST", "/api/write", {"page": True, "writes": [{"op": "update", "collection": "streams", "doc_id": work, "data": {"fromTeam": {"passedOn": "2026-12-28T10:00:00Z"}}}]})
         self.assertIn(WORD, self.alice.cli("get", "streams", work).stdout)
         self.assertIn(work, self.alone(self.alice))
@@ -314,7 +317,7 @@ class MoveTest(BacklogCase):
         card = self.put(self.alice)
         work = self.take(self.alice, card)["work"]
         self.assertEqual((self.note(self.alice, work)["passedSays"], self.alone(self.alice)), (board_backlog.OWN, {}))
-        self.assertNotIn("theirs", json.dumps(self.alice.card(work)["blocks"]))
+        self.assertIn(WORD, self.alice.cli("get", "streams", work).stdout)  # her own words need no yes
 
     def test_the_place_and_private(self):
         self.write(self.alice, "streams", "docs", no=20, title="Docs", state="idle", owner="docs")
@@ -322,6 +325,71 @@ class MoveTest(BacklogCase):
         self.assertEqual((self.alice.card(work)["owner"], self.alice.card(work)["private"]), ("docs", True))
         self.take(self.alice, self.put(title="Prices"), 409, owner="nobody")
         self.take(self.alice, self.put(title="Costs"), 409, area="No such board")
+
+    def test_what_an_agent_writes_on_the_card_leaves_the_colleagues_text_there(self):
+        for give in (False, True):
+            with self.subTest(give=give):
+                work = self.take(self.alice, self.put(title="Card " + str(give)), give=give, title="Mine")["work"]
+                before = self.alice.card(work)["fromTeam"]
+                for command in (["update", "streams", work, "--data", json.dumps({"state": "running", "blocks": [{"t": "p", "v": "Six of twelve are done."}]})],
+                                ["set", "streams", work, "--data", json.dumps({"no": self.alice.card(work)["no"], "title": "Mine", "state": "running", "blocks": [{"t": "p", "v": "Seven."}]})]):
+                    done = self.alice.cli(*command)
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    self.assertEqual(self.alice.card(work).get("fromTeam"), before)
+                self.assertEqual(self.alice.card(work)["blocks"], [{"t": "p", "v": "Seven."}])
+                # Nor does it change whose words these are, or that they are a colleague's.
+                self.alice.cli("update", "streams", work, "--data", json.dumps({"fromTeam": {"theirs": False, "titleBy": None, "by": {"name": "Nobody"}}}))
+                self.assertEqual(self.alice.card(work)["fromTeam"], before)
+        self.write(self.alice, "streams", "bare", no=50, title="Bare", state="idle")
+        self.alice.cli("update", "streams", "bare", "--data", json.dumps({"fromTeam": {"id": "card-0001"}}))
+        self.assertNotIn("fromTeam", self.alice.card("bare"))
+
+    def test_a_long_title_comes_whole_and_stays_a_colleagues_however_it_is_cut(self):
+        title = "Photos of all the shoes and of all the hats that stand in the window of the web shop, " + "and of the bags too " * 5
+        title = title.strip()
+        for mine, theirs in ((title, True), (title[:90].strip(), True), (title + " soon", True), ("Take pictures", False)):
+            with self.subTest(mine=mine):
+                work = self.take(self.alice, self.put(title=title), title=mine, give=False)["work"]
+                self.assertEqual((self.alice.card(work)["title"], self.alice.card(work)["fromTeam"].get("titleBy"), work in self.alone(self.alice)), (mine, "Blake" if theirs else None, theirs))
+
+    def test_a_line_that_comes_later_shows_on_the_card_and_is_unread(self):
+        card = self.put()
+        self.says(self.blake, card, "First.")
+        self.reaches(self.alice, card)
+        work = self.take(self.alice, card, text="", give=False)["work"]
+        lines = lambda: [line["text"] for line in self.alice.card(work)["fromTeam"]["lines"]]
+        moved_at = self.alice.card(work)["updatedAt"]
+        token = json.loads((self.blake.board_dir / "team.json").read_text())["token"]
+        late = lambda text: self.hub.call("POST", "/api/shared/line", {"card": card, "text": text, "names": [], "clientId": press()}, token)
+        time.sleep(1.1)  # the stamps have seconds
+        sent = late("Only until May. " + WORD)
+        self.assertEqual(sent[0], 200, sent)
+        self.until(lambda: lines() == ["First.", "Only until May. " + WORD])
+        self.assertGreater(self.alice.card(work)["updatedAt"], moved_at)
+        self.assertEqual([bool(line.get("came")) for line in self.alice.card(work)["fromTeam"]["lines"]], [False, True])
+        for args in (["get", "streams", work], ["list", "streams"], ["list", "talk"], ["status"], ["wait", "--session", "home", "--timeout", "1"]):
+            self.assertNotIn(WORD, self.alice.cli(*args).stdout, args)
+        # Also one from while her board was off, and one that was taken back goes here too.
+        self.alice.stop()
+        late("Or June.")
+        self.hub.call("POST", "/api/shared/withdraw", {"card": card, "line": 1, "clientId": press()}, token)
+        self.alice.start()
+        self.until(lambda: lines() == ["Only until May. " + WORD, "Or June."])
+
+    def test_a_chat_without_room_says_how_many_lines_were_left(self):
+        shared = mock.Mock()
+        lines = [{"id": str(n), "by": {"name": "Blake"}, "at": "x", "text": "a" * 30000} for n in range(4)]
+        chat = board_backlog.Backlog(shared).chat(lines + [{"id": "9", "by": {"name": "Blake"}, "at": "x", "withdrawn": {}}])
+        self.assertEqual(([line["id"] for line in chat["lines"]], chat["earlier"]), (["2", "3"], 2))
+
+    def test_who_leaves_brings_no_finished_card_back(self):
+        done, open_ = self.put(title="Done"), self.put(title="Open")
+        works = [self.take(self.alice, one)["work"] for one in (done, open_)]
+        self.sets(self.alice, works[0], state="done")
+        self.until(lambda: self.on_hub(done)["state"] == "done")
+        self.team(self.alice, "leave")
+        self.stands(self.blake, open_, "ready")
+        self.assertNotIn(done, self.rows(self.blake))
 
     def test_a_question_on_it_goes_with_it_and_its_words_are_kept(self):
         card = self.put()
@@ -376,9 +444,8 @@ class ToTeamTest(BacklogCase):
     def test_the_press_again_makes_no_second_card_and_loses_nothing(self):
         once = press()
         first = self.move(press=once)["card"]
-        self.assertEqual(self.move(press=once, text="Other words.", state="ready"), {"card": first, "again": True})
-        self.stands(self.blake, first, "ready")
-        self.assertEqual(self.ask_board(self.alice, "read", card=first)["card"]["summary"]["blocks"][0]["v"], "Other words.")
+        for one in (once, press()):
+            self.assertEqual(self.move(press=one), {"card": first, "again": True})
         self.assertEqual(sum(row["kind"] == "backlog" for row in self.rows(self.alice).values()), 1)
         # The hub has it, and its answer never came: the card is on her board still, and the same press ends it.
         self.write(self.alice, "streams", "prices", no=33, title="Prices", state="idle")
@@ -387,6 +454,33 @@ class ToTeamTest(BacklogCase):
         self.assertFalse(self.alice.card("prices").get("archived"))
         self.assertEqual(self.move(work="prices", press=once[::-1], title="Prices", text="")["card"], there)
         self.assertTrue(self.alice.card("prices")["archived"])
+
+    def test_two_windows_and_a_form_that_was_closed_make_one_card(self):
+        found = []
+        both = [threading.Thread(target=lambda: found.append(self.move()["card"])) for _ in range(2)]
+        [one.start() for one in both], [one.join() for one in both]
+        self.assertEqual(len(set(found)), 1)
+        # The hub has it and the answer was lost. Closed and opened again, the form has another id.
+        self.write(self.alice, "streams", "prices", no=33, title="Prices", state="idle")
+        self.hub.stop()
+        self.until(lambda: not self.ask_board(self.alice, "list")["hubOk"], 30)
+        first = press()
+        self.move(502, work="prices", press=first, title="Prices", text="")
+        self.hub.restart()
+        self.until(lambda: self.ask_board(self.alice, "list")["hubOk"], 40)
+        token = json.loads((self.alice.board_dir / "team.json").read_text())["token"]
+        there = self.hub.call("POST", "/api/shared/create", {"clientId": first, "kind": "backlog", "state": "idea", "title": "Prices", "blocks": []}, token)[1]["card"]
+        self.assertEqual(self.move(work="prices", title="Prices", text="A year old.")["card"], there)
+        self.assertEqual(self.ask_board(self.alice, "read", card=there)["card"]["summary"]["blocks"][0]["v"], "A year old.")
+        # Brought back to the board, it goes again as another card.
+        self.sets(self.alice, "prices", archived=False)
+        self.assertNotEqual(self.move(work="prices", title="Prices", text="")["card"], there)
+
+    def test_a_text_without_end_is_refused_at_once(self):
+        began = time.monotonic()
+        self.move(413, text="a" * 300000)
+        self.assertLess(time.monotonic() - began, 5)
+        self.assertFalse(self.alice.card("photos").get("archived"))
 
     def test_while_the_hub_is_away_the_card_stays(self):
         self.hub.stop()
@@ -463,10 +557,42 @@ class FromBeforeTest(BacklogCase):
         self.until(lambda: self.on_hub(open_)["links"] == self.on_hub(done)["links"] == [])
         self.assertEqual([self.on_hub(one)["state"] for one in (open_, done)], ["taken", "done"])
         self.leaves(open_, cara)
-        stamp = self.on_hub(open_)["stamp"]
+        self.assertEqual(self.ask_board(cara, "list")["back"], {})
         self.write(cara, "streams", works[0], op="update", state="done")
+        self.until(lambda: self.on_hub(open_)["state"] == "done")
+
+    def test_a_card_that_0591_took_and_that_has_none_here_comes_back_once(self):
+        """Its work card was deleted, or never made: 0.59.1 asked "Give it back?" and offered to make it."""
+        old = before_the_backlog(self, TAKEN_SHOWN)
+        with mock.patch.object(test_team, "SERVER", old / "board_server.py"), mock.patch.object(test_team, "CLI", old / "board.py"):
+            cara = self.joined("Cara")
+            self.team(cara, "share", answer="all")
+            deleted, never, kept, others = [self.put(title=title) for title in ("Deleted", "Never made", "Kept", "Blake's")]
+            for one in (deleted, never, kept, others):
+                self.reaches(cara, one, 0)
+            work = self.take(cara, deleted)["work"]
+            self.take(cara, kept)
+            cara.call("POST", "/api/write", {"writes": [{"op": "delete", "collection": "streams", "doc_id": work}], "page": True})
+            token = json.loads((cara.board_dir / "team.json").read_text())["token"]
+            self.hub.call("POST", "/api/shared/take", {"card": never, "clientId": press()}, token)
+            self.take(self.blake, others)
+            self.until(lambda: self.rows(cara)[never]["state"] == self.rows(cara)[others]["state"] == "taken")
+            cara.stop()
+        self.leaves(deleted), self.leaves(never)
+        cara.start()
+        for member in (cara, self.blake):
+            for one in (deleted, never):
+                self.stands(member, one, "ready")
+        self.leaves(kept, cara), self.leaves(others, cara)
+        self.assertEqual(self.ask_board(cara, "list")["back"], {deleted: "Deleted", never: "Never made"})
+        self.ask_board(cara, "closeback", card=deleted)
+        # Once: a card that she takes now and deletes stays deleted, also over a start.
+        work = self.take(cara, deleted)["work"]
+        cara.call("POST", "/api/write", {"writes": [{"op": "delete", "collection": "streams", "doc_id": work}], "page": True})
+        cara.stop(), cara.start()
+        self.until(lambda: self.ask_board(cara, "list")["hubOk"])
         self.reaches(cara, self.opened(self.alice))
-        self.assertEqual(self.on_hub(open_)["stamp"], stamp)
+        self.assertEqual((self.on_hub(deleted)["state"], self.ask_board(cara, "list")["back"]), ("taken", {never: "Never made"}))
 
     def test_a_board_of_0591_beside_it_is_asked_nothing(self):
         old = before_the_backlog(self, TAKEN_SHOWN)

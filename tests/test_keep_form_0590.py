@@ -164,9 +164,9 @@ class SessionTest(ServerCase):
         self.assertEqual((first["name"], len(self.drawer()["entries"])), (again["name"], 1))
         for fields in (dict(draft["fields"], description="By bank."), dict(draft["fields"], kind="rule")):
             status, answer = self.act("save", begun=True, draft=draft["id"], fields=fields)
-            self.assertEqual((status, "This is kept already, as \u201cCard\u201d" in answer["error"], "with other words" in answer["error"]), (409, True, True))
+            self.assertEqual((status, "This is saved already, as \u201cCard\u201d" in answer["error"], "with other words" in answer["error"]), (409, True, True))
         status, answer = self.act("begin", draft=draft["id"], fields={"title": "Card", "description": "Pay by card first."})       # Back and Next after an answer that was lost
-        self.assertEqual((status, "This is kept already" in answer["error"], len(self.drawer()["entries"])), (409, True, 1))
+        self.assertEqual((status, "This is saved already" in answer["error"], len(self.drawer()["entries"])), (409, True, 1))
 
     def test_save_keeps_the_words_also_when_the_draft_is_gone(self):
         draft = self.next(card="w1", item="d1")
@@ -228,7 +228,7 @@ class SessionTest(ServerCase):
         self.assertEqual([held["fields"]["tags"] for held in sorted(self.drawer()["begun"], key=lambda held: held["id"] != one["id"])], [["shop"], []])
         self.ok("save", begun=True, card="w1", item="d1", draft=one["id"], fields=one["fields"])
         status, answer = self.act("save", begun=True, card="w1", item="d1", draft=two["id"], fields=two["fields"])
-        self.assertEqual((status, "This is kept already, as “Which page first?”" in answer["error"], len(self.drawer()["entries"])), (409, True, 1))
+        self.assertEqual((status, "This is saved already, as “Which page first?”" in answer["error"], len(self.drawer()["entries"])), (409, True, 1))
         self.assertEqual(self.act("begin", card="w1", item="d1", fields={"title": "", "description": "x"})[0], 409)
 
     def test_a_proposal_of_a_session_lies_in_the_drawer_and_next_changes_nothing_of_it(self):
@@ -264,7 +264,7 @@ class ScreensTest(PageCase):
 byId("tab-needs-w1").click(); await wait(40); await click("keep-w1-d1"); const result = { title: words("knowTitle"), first: [names(), val("knowName"), val("knowSentence"), byId("knowBody").querySelectorAll("input, textarea, button").length, news(), document.activeElement.id, byId("knowNext").disabled] };
 await toRest("The card page, since most pay so.", { fields: { text: "Decided: Card", tags: ["shop"], kind: "decision" } }); result.second = [names(), words("knowWords"), rest(), news(), by(), dialog.contains(document.activeElement)]; const beside = () => [...byId("knowDo").querySelectorAll(".knowalways > span")].filter(e => e.style.visibility === "visible").map(e => e.textContent); result.rule = beside();
 await click("knowkind-recipe"); result.recipe = beside(); byId("knowSkillTick").click(); await wait(40); result.untick = beside(); await click("knowkind-rule"); result.always = [beside(), document.activeElement.id]; await click("knowBackTo"); result.back = [names(), val("knowSentence")]; await click("knowNext"); result.kept = rest(); await click("knowChange"); result.change = document.activeElement.id; await click("knowNext");
-answerKnow = () => ({ entry: whole["%s"].entry }); await saves(); result.after = [words("knowTitle"), inside().startsWith("Kept."), sessionStorage.getItem(KNOW_TYPED)]; finish(Object.assign(result, { sent: sentKnow }));
+answerKnow = () => ({ entry: whole["%s"].entry }); await saves(); result.after = [words("knowTitle"), inside().startsWith("Saved."), sessionStorage.getItem(KNOW_TYPED)]; finish(Object.assign(result, { sent: sentKnow }));
 """ % entry["name"])
         self.assertEqual((result["title"], result["first"]), ("Save a knowledge item", [["Next", "Cancel"], "Which page first?", "", 2, "What you save, your agents know in later sessions.", "knowSentence", True]))
         self.assertEqual(result["second"], [["Save", "Back", "Cancel"], "Which page first?The card page, since most pay so.", ["Decision", "This workspace", "Decided: Card", "shop"], "No session listens: these are the board’s guesses", {}, True])
@@ -276,8 +276,8 @@ answerKnow = () => ({ entry: whole["%s"].entry }); await saves(); result.after =
 
     def test_a_refusal_at_next_stays_on_the_first_screen(self):
         result = self.one("""
-await click("knowNew"); type(byId("knowSentence"), "Key"); refuseKnow = new Error("Not kept: the sentence looks like it holds a GitHub token. Take it out first"); await click("knowNext"); finish({ wrong: wrong(), names: names(), words: val("knowSentence") });""")
-        self.assertEqual((result["wrong"], result["names"], result["words"]), ("Not kept: the sentence looks like it holds a GitHub token. Take it out first.", ["Next", "Cancel"], "Key"))
+await click("knowNew"); type(byId("knowSentence"), "Key"); refuseKnow = new Error("Not saved: the sentence looks like it holds a GitHub token. Take it out first"); await click("knowNext"); finish({ wrong: wrong(), names: names(), words: val("knowSentence") });""")
+        self.assertEqual((result["wrong"], result["names"], result["words"]), ("Not saved: the sentence looks like it holds a GitHub token. Take it out first.", ["Next", "Cancel"], "Key"))
 
     def test_the_drawers_filter_goes_along_and_a_draft_that_is_gone_is_begun_again(self):
         self.save(title="Another")
@@ -386,7 +386,7 @@ drawer.begun = [Object.assign({}, draft, { written: true, by: "Bob", filled: ["k
 
     def test_nobody_writes_while_save_is_on_its_way(self):
         result = self.one("""
-await click("knowNew"); await toRest("Plain."); await wait(750); let refuse; answerKnow = () => new Promise((_, no) => { refuse = () => no(new Error("Not kept: no room")); }); byId("knowSave").click(); await wait(30);
+await click("knowNew"); await toRest("Plain."); await wait(750); let refuse; answerKnow = () => new Promise((_, no) => { refuse = () => no(new Error("Not saved: no room")); }); byId("knowSave").click(); await wait(30);
 const how = () => [byId("knowText").readOnly, byId("knowTags").readOnly, byId("knowkind-rule").disabled], result = { during: how() }; refuse(); await wait(60); result.after = how(); type(byId("knowText"), "More."); await click("knowCancel"); await click("knowDropNo"); result.goes_on = how(); finish(result);""")
         self.assertEqual((result["during"], result["after"], result["goes_on"]), ([True] * 3, [False] * 3, [False] * 3))
 
@@ -425,7 +425,7 @@ const row = byId("knowproposal-%s"), result = { sum: words("knowSum"), buttons: 
 await cancel(); result.cancel = [dialog.open, sentKnow.length, !!byId("knowproposal-%s"), document.activeElement.id]; await click("knowdraft-%s"); await click("knowBackTo"); type(byId("knowName"), "Ask Alice first"); answerKnow = (body) => body.action === "begin" ? { draft: drawer.drafts[0] } : { entry: { name: "x" } }; await click("knowNext"); result.changed = words("knowWords"); await saves(); result.sent = sentKnow.slice();
 closeKnow(); answerKnow = () => { drawer.drafts = []; return {}; }; await click("knowdelete-%s"); await wait(40); result.gone = [!!byId("knowproposal-%s"), sentKnow.pop()]; finish(result);
 """ % ((id_,) * 6))
-        self.assertEqual((result["sum"], result["buttons"]), ("Knowledge, 1 proposal to look at", ["Look at it", "Delete"]))
+        self.assertEqual((result["sum"], result["buttons"]), ("Your knowledge, 1 proposal to look at", ["Look at it", "Delete"]))
         self.assertEqual(result["shows"], [["Save", "Back", "Cancel"], "Ask firstAsk before a release.", ["Rule", "This workspace", "Why: Alice asked.", "release"], "A session proposes this. Change what you like.", {}])
         self.assertEqual((result["cancel"], result["changed"]), ([False, 0, True, "knowdraft-" + id_], "Ask Alice firstAsk before a release."))
         self.assertEqual([(sent["action"], sent.get("draft"), sent.get("version")) for sent in result["sent"]], [("begin", id_, None), ("save", id_, draft["version"])])

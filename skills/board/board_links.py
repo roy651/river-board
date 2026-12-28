@@ -18,7 +18,8 @@ import board_team
 from board_cards import Refused, is_on_ice, label_of, recurring
 
 LINK, UNLINK = "/api/shared/link", "/api/shared/unlink"  # their paths in the outbox
-PATHS = (LINK, UNLINK, "/api/shared/take", "/api/shared/done")  # the last two may wait there from a board before 0.59.2
+FINISH = "/api/shared/done"  # of a backlog card, once the card that came of it is done (board_backlog.tell_done)
+PATHS = (LINK, UNLINK, FINISH, "/api/shared/take")  # the last one may wait there from a board before 0.59.2
 UNTIED = "The team backlog does not follow this card any more. It is a card of your board like any other."
 DONE, ON_ICE = "done", "on ice"
 LABEL_MOST, TITLE_MOST = 20, 500  # as the hub has them
@@ -167,9 +168,11 @@ class WorkCards:
         self.follow()
 
     def untie(self, doc):
-        """A card taken from the backlog before 0.59.2 stays, its tie goes, and its chat says so. The team keeps nothing of it."""
-        self.queue(UNLINK, link_of(doc["data"]))
-        self.store.write([{"op": "update", "collection": "streams", "doc_id": doc["id"], "data": {"teamCard": None}}, board_team.talk(doc["id"], "board", "update", UNTIED, board_team.now_text())])
+        """A card taken from the backlog before 0.59.2 stays, its tie goes, and its chat says so. The team keeps nothing of it, and hears once that it is done (tell_done)."""
+        ref = link_of(doc["data"])
+        self.shared.keep_moving(ref["id"], None)  # it has its card here
+        self.queue(UNLINK, ref)
+        self.store.write([{"op": "update", "collection": "streams", "doc_id": doc["id"], "data": {"teamCard": None, "fromTeam": {"id": ref["id"]}}}, board_team.talk(doc["id"], "board", "update", UNTIED, board_team.now_text())], by_page=True)
 
     def queue(self, path, ref, **told):
         """One change of a link waits at most: this one takes the place of an earlier one."""

@@ -41,6 +41,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import agent
 import board_areas
+import board_backlog
 import board_close
 import board_connect
 import board_doctor
@@ -1027,6 +1028,8 @@ class Store:
             raise Refused(400, "unknown op: " + str(op))
         if collection == "streams" and not by_page:
             data = board_share.with_tick(current["data"] if current else self.private_gone.get(doc_id, {}), data)
+            if current or not restore:
+                data = board_backlog.keep_from_team(current["data"] if current else {}, data)
         # meta/order is the page's manual order of the cards: one field, `ids`, the card ids top first.
         if collection == "meta" and doc_id == "order" and not is_card_order(data):
             raise Refused(400, "meta/order holds only ids, a list of card ids")

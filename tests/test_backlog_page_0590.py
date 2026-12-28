@@ -7,12 +7,13 @@ Run from the plugin folder:
 
 import json
 import os
+import time
 import unittest
 
 from disc_people import PeopleCase
 from test_backlog_0590 import ABOUT, TITLE, BacklogCase
 from test_board import CHROME
-from test_discussions_link_0580 import WORD
+from test_discussions_link_0580 import WORD, press
 from test_notes_clear_0550 import SECRET
 from test_discussions_page_0580 import GROUP
 
@@ -70,6 +71,7 @@ class BacklogPageTest(BacklogCase, PeopleCase):
                 b.until("document.activeElement.id === 'markready-disc-%s'" % card)
                 b.press("Mark as ready")
                 b.click("#tomyboard-disc-%s:enabled" % card)
+                self.assertEqual(b.run('return [document.querySelector("#workgive-disc-%s").checked, document.querySelector("#workgo-disc-%s").textContent]' % (card, card)), [False, "Move to my board"])
                 b.type("Go on with it.")
                 b.press("Move and send to Claude")
                 self.until(lambda: self.work(self.blake, card))
@@ -78,7 +80,7 @@ class BacklogPageTest(BacklogCase, PeopleCase):
                 a.until('!discCard("disc-%s")' % card)
                 self.assertEqual(b.run('return !!discCard("disc-%s")' % card), False)
                 self.assertIn("Blake has moved it to their board.", self.note(a))
-                self.assertIn("Claude has it", self.note(b))
+                self.assertEqual("It is on your board, and goes to Claude.", self.note(b))
                 self.close(a, b)
 
     def test_the_group_has_two_headings_and_nothing_that_somebody_took(self):
@@ -103,25 +105,47 @@ class BacklogPageTest(BacklogCase, PeopleCase):
                 a.click("#draftLine")
                 a.type("Shoes, " + view)
                 a.key("Enter")
-                a.until('document.querySelector("#group-backlog").textContent.includes("Shoes, %s") && draftLine.value === ""' % view)
+                a.until('document.querySelector("#group-backlog").textContent.includes("Shoes, %s") && document.getElementById("draftLine").value === ""' % view)
                 self.assertEqual(a.run("return document.activeElement.id"), "draftLine")
                 card, = [card for card, row in self.rows(self.alice).items() if row["title"] == "Shoes, " + view]
                 self.stands(self.blake, card, "idea")
-                # No answer: the words stay with the reason, and a second Enter makes no second card.
-                self.lose_one_answer(a, "put")
+                # It is empty at the press, so the next title is a card of its own, however slow the server is.
+                a.run("window.go = []; window.slow = window.board.shared; window.board.shared = async (act, body) => { if (act === 'put') await new Promise(done => go.push(done)); return slow(act, body); };")
                 a.type("Hats, " + view)
                 a.key("Enter")
+                self.assertEqual(a.run("return document.getElementById('draftLine').value"), "")
+                a.type("Gloves, " + view)
+                a.key("Enter")
+                a.until("go.length === 2")
+                self.assertIn("Hats, " + view, a.run('return document.getElementById("draftForm").textContent'))
+                a.run("go.forEach(done => done()); window.board.shared = slow;")
+                titles = lambda: [row["title"] for row in self.rows(self.alice).values()]
+                self.until(lambda: {"Hats, " + view, "Gloves, " + view} <= set(titles()))
+                # No answer: the words are back with the reason, and a second Enter makes no second card.
+                self.lose_one_answer(a, "put")
+                a.type("Bags, " + view)
+                a.key("Enter")
                 a.until('window.once && document.querySelector("#draftForm .notechanged")')
-                self.assertEqual(a.run("return draftLine.value"), "Hats, " + view)
+                self.assertEqual(a.run("return document.getElementById('draftLine').value"), "Bags, " + view)
                 a.click("#draftLine")
                 a.key("Enter")
-                a.until('draftLine.value === "" && !document.querySelector("#draftForm .notechanged")')
-                self.assertEqual([row["title"] for row in self.rows(self.alice).values()].count("Hats, " + view), 1)
+                a.until('document.getElementById("draftLine").value === "" && !document.querySelector("#draftForm .notechanged")')
+                # The same, but she sees that it is there, and writes the next title over it: that is another card, and the first keeps its name.
+                self.lose_one_answer(a, "put")
+                a.type("Coats, " + view)
+                a.key("Enter")
+                a.until('window.once && document.querySelector("#draftForm .notechanged")')
+                a.run('const line = document.getElementById("draftLine"); line.focus(); line.select();')
+                a.type("Prices, " + view)
+                a.key("Enter")
+                self.until(lambda: "Prices, " + view in titles())
+                self.assertEqual([titles().count(name + ", " + view) for name in ("Hats", "Gloves", "Bags", "Coats", "Prices")], [1] * 5)
+                a.until('document.getElementById("draftLine").value === ""')
                 a.type(SECRET)
                 a.key("Enter")
                 a.until('document.querySelector("#draftForm .heldline")')
-                self.assertEqual(a.run("return draftLine.value"), SECRET)
-                self.assertFalse([row for row in self.rows(self.alice).values() if SECRET in row["title"]])
+                self.assertEqual(a.run("return document.getElementById('draftLine').value"), SECRET)
+                self.assertFalse([title for title in titles() if SECRET in title])
                 a.run('delete drafts[TEAM_DRAFT]')
                 self.close(a)
 
@@ -143,12 +167,12 @@ class BacklogPageTest(BacklogCase, PeopleCase):
                 a = self.page(self.alice, "alice")
                 self.open(card, a, view)
                 a.press("Move to my board...")
-                self.assertEqual(a.run('return [document.activeElement.id, document.querySelector("#workgive-disc-%s").checked, document.querySelector("#workquote-disc-%s").textContent.includes("%s"), document.querySelector("#workgo-disc-%s").textContent]' % (card, card, WORD, card)), ["worktext-disc-" + card, True, True, "Move and send to Claude"])
+                self.assertEqual(a.run('return [document.activeElement.id, document.querySelector("#workgive-disc-%s").checked, document.querySelector("#workquote-disc-%s").textContent.includes("%s"), document.querySelector("#workgo-disc-%s").textContent]' % (card, card, WORD, card)), ["worktext-disc-" + card, False, True, "Move to my board"])
                 self.assertIn("Written by Blake", a.run('return document.querySelector("#workquote-disc-%s").textContent' % card))
-                if not tick:
+                self.assertIn("It waits there. Claude is not told of it, but sees its title. The chat comes along for you alone.", self.panel(a, card))
+                if tick:
                     a.click("#workgive-disc-" + card)
-                    self.assertIn("Claude hears nothing of it", self.panel(a, card))
-                    self.assertEqual(a.run('return document.querySelector("#workgo-disc-%s").textContent' % card), "Move to my board")
+                    self.assertEqual(a.run('return document.querySelector("#workgo-disc-%s").textContent' % card), "Move and send to Claude")
                     a.click("#worktext-disc-" + card)
                 a.type("Begin with the first.")
                 self.assertEqual(a.run('return document.querySelector("#workgo-disc-%s").textContent' % card), "Move and send to Claude")
@@ -166,7 +190,6 @@ class BacklogPageTest(BacklogCase, PeopleCase):
         a = self.page(self.alice, "alice")
         self.open(card, a)
         a.press("Move to my board...")
-        a.click("#workgive-disc-" + card)
         a.press("Move to my board")
         self.until(lambda: self.work(self.alice, card))
         work = self.work(self.alice, card)
@@ -178,6 +201,11 @@ class BacklogPageTest(BacklogCase, PeopleCase):
         self.assertRegex(a.run('return document.querySelector("#fromteam-%s").textContent' % work), r"Written by Blake in the team backlog, .*Claude has not seen it\.")
         self.assertEqual(a.run("const f = [...%s.querySelectorAll('details.fold')].find(f => f.textContent.includes('From the team backlog')); return [f.open, f.querySelector('summary').textContent, f.textContent.includes('Ask the printer.')]" % face), [False, "From the team backlog: 1 line of its chat", True])
         self.assertNotIn(WORD, self.alice.cli("get", "streams", work).stdout)
+        # An agent that writes its own Summary folds the text, and she can still give it.
+        self.assertEqual(self.alice.cli("update", "streams", work, "--data", json.dumps({"blocks": [{"t": "p", "v": "Six are done."}]})).returncode, 0)
+        a.until("[...%s.querySelectorAll('details.fold > summary')].some(f => f.textContent === 'From the team backlog, by Blake')" % face)
+        self.assertTrue(a.run("return %s.textContent.includes('Six are done.') && %s.textContent.includes(%s)" % (face, face, json.dumps(ABOUT))))
+        a.run("openFolds.add('fromteamtext-%s'); render()" % work)
         a.press("Let Claude read it")
         a.until('!document.querySelector("#fromteamgive-%s")' % work)
         self.assertIn(WORD, self.alice.cli("get", "streams", work).stdout)
@@ -194,6 +222,7 @@ class BacklogPageTest(BacklogCase, PeopleCase):
         self.take(self.blake, card)
         a.run("goOn()")
         a.until('document.querySelector("#goneoff-disc-%s")' % card)
+        self.assertEqual(a.run('return [...document.querySelector("#goneoff-disc-%s").parentNode.children].map(b => b.textContent)' % card), ["Copy my words", "Discard"])  # no second card of the same title
         self.assertEqual(self.note(a), "Blake has moved it to their board. Your words are kept.")
         self.assertRegex(a.run('return document.querySelector(".stream.disc .notechanged").textContent'), "^Blake has moved it to their board. Your words are kept.$")
         self.assertIn("I begin today.", a.run('return document.querySelector(".stream.disc").textContent'))
@@ -227,6 +256,8 @@ class BacklogPageTest(BacklogCase, PeopleCase):
         a = self.page(self.alice, "alice")
         self.open(card, a)
         a.press("Move to my board...")
+        a.click("#workgive-disc-" + card)
+        a.click("#worktext-disc-" + card)
         a.type("Go on.")
         # Where she reads in the text stays over a redraw.
         a.run('document.querySelector("#workquote-disc-%s").scrollTop = 120; await new Promise(done => setTimeout(done, 100)); render(); await new Promise(done => setTimeout(done, 50));' % card)
@@ -246,7 +277,7 @@ class BacklogPageTest(BacklogCase, PeopleCase):
         self.open(first, a)
         a.press("Move to my board...")
         a.click("#workprivate-disc-" + first)
-        a.press("Move and send to Claude")
+        a.press("Move to my board")
         self.until(lambda: self.work(self.alice, first))
         self.assertIs(self.alice.card(self.work(self.alice, first))["private"], True)
         self.open(second, a)
@@ -257,7 +288,7 @@ class BacklogPageTest(BacklogCase, PeopleCase):
         a.until('team.link.visibility === "private"')
         a.press("Move to my board...")
         self.assertTrue(a.run('return document.querySelector("#workprivate-disc-%s").checked' % second))
-        a.press("Move and send to Claude")
+        a.press("Move to my board")
         self.until(lambda: self.work(self.alice, second))
         self.assertNotIn("private", self.alice.card(self.work(self.alice, second)))  # it follows the default from now on, as any card
 
@@ -299,6 +330,47 @@ class BacklogPageTest(BacklogCase, PeopleCase):
                 self.assertIn("Until May.", self.ask_board(self.blake, "read", card=found[0])["card"]["summary"]["blocks"][0]["v"])
                 self.assertEqual((self.alice.card(work)["archived"], self.alice.card(work).get("onIce")), (True, None))
                 self.close(a)
+
+    def test_a_card_that_becomes_private_under_the_form_does_not_go_without_the_warning(self):
+        self.write(self.alice, "streams", "photos", no=30, title="Photos", state="idle", summary="Twelve pictures.")
+        a = self.page(self.alice, "alice")
+        a.run("openCard(state.streams.find(c => c.id === 'photos'))")
+        a.click("#actions-photos")
+        a.press("Move to the team backlog...")
+        # The page does not draw while the button is down, so she presses a form without the warning.
+        a.click("#toteamgo-photos", during=lambda: (self.sets(self.alice, "photos", private=True), a.run("await new Promise(done => setTimeout(done, 400))")))
+        a.until('(document.querySelector("#panel-photos") || {}).textContent.includes("is private now. Look at it again")')
+        self.assertEqual((self.alice.card("photos").get("archived"), [row for row in self.rows(self.alice).values() if row["title"] == "Photos"]), (None, []))
+        self.assertIn("This card is private.", a.run('return document.querySelector("#toteamprivate-photos").textContent'))
+        a.press("Move to the team backlog")
+        self.until(lambda: self.alice.card("photos").get("archived"))
+
+    def test_a_late_line_stands_as_new_on_the_card(self):
+        card = self.put()
+        work = self.take(self.alice, card, text="", give=False)["work"]
+        a = self.page(self.alice, "alice")
+        time.sleep(1.1)  # the stamps have seconds
+        token = json.loads((self.blake.board_dir / "team.json").read_text())["token"]
+        self.hub.call("POST", "/api/shared/line", {"card": card, "text": "Only until May.", "names": [], "clientId": press()}, token)
+        a.until("facts(state.streams.find(c => c.id === '%s')).unread" % work)
+        a.run("openCard(state.streams.find(c => c.id === '%s'))" % work)
+        a.until('document.querySelector(".newbox") && document.querySelector(".newbox").textContent.includes("Only until May.")')
+        a.press("Mark read")
+        a.until('!document.querySelector(".newbox")')
+        self.assertTrue(a.run("return document.querySelector('#head-%s').parentNode.textContent.includes('From the team backlog: 1 line of its chat')" % work))
+
+    def test_a_card_that_came_back_by_itself_says_so_until_the_line_is_closed(self):
+        card = self.put()
+        self.alice.stop()
+        marks = self.alice.board_dir / "team_marks.json"
+        marks.write_text(json.dumps(dict(json.loads(marks.read_text()) if marks.exists() else {}, back={card: TITLE})))
+        self.alice.start()
+        a = self.page(self.alice, "alice")
+        a.click('[id^="tab-t:"]')
+        a.until('document.querySelector("#back-%s")' % card)
+        self.assertIn("is in the team backlog again. You had it, and there was no card of it on your board.", a.run('return document.querySelector("#back-%s").textContent' % card))
+        a.click("#back-%s button" % card)
+        a.until('!document.querySelector("#back-%s")' % card)
 
     def test_what_cannot_go_to_the_team_backlog_says_why(self):
         self.write(self.alice, "streams", "runs", no=30, title="Runs", state="running")
