@@ -84,6 +84,8 @@ for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplain
   if (!(name in globalThis)) globalThis[name] = plain;
 // Nor of the team's discussions, which test_discussions_page_0580.py shows.
 Object.assign(globalThis, { discCard: () => undefined, discCards: () => [], shownDiscs: () => [], withDiscs: (live) => live, discsDrawn() {}, showNewDisc() {}, drawAt() {}, unpostedWords: () => "", discs: { can: false, refused: [], left: [] } });
+// Nor of the files a card names, which test_open_file_0590.py shows.
+Object.assign(globalThis, { offerFiles: () => [], askForFiles() {}, forgetAsked() {}, loadOpenFolders() {} });
 // Nor of a team, whose tab test_team_tab_0560.py shows, nor of finished and waiting cards, notes to teammates, and where the person was (test_page_0430.py shows them).
 Object.assign(globalThis, { teamTab: () => null, onTeamTab: () => false, boxPeople: () => [], knowsPeople: () => false, rosterUnread: () => false, placePickList() {}, drawPickList() {}, placeMoved() {}, unseenWords: () => [], exchangesOf: () => [], heldLine: () => [], takenNote: () => null, followsQuietly: () => false, teamOn: false, finishedUnread: () => false, blockerOf: () => null, waitLines: () => [], waitsOf: () => [], notPassed: () => false, waitersLines: () => [], noteArea: () => [], heldNotes: () => null, noteBegun: (d) => d.note !== undefined, canReopen: () => false, panel: null, checkPanel() {},
   onlyRead: () => null, comeBack() {}, settlePlace() {}, keepPlaceSoon() {}, goToTab: (key) => { chooseTab(key); render(); }, drawnTab: {}, listed: [],
@@ -141,7 +143,7 @@ class BoardTest(unittest.TestCase):
         # server_script would start a newer installed copy). Headless Chrome gets REAL_HOME back.
         empty_home = Path(tempfile.mkdtemp(prefix="board-test-home-"))
         environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.board_home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false", "RIVER_BOARD_DIGEST_CARD": "off", "RIVER_BOARD_SIGN_IN_CHECK": "off", "RIVER_BOARD_RESULT_WAKE_SECONDS": "0", "RIVER_BOARD_RUN_AGENTS": "off",
-                                                   "CLAUDE_CODE_SESSION_ID": "", "HOME": str(empty_home)})
+                                                   "CLAUDE_CODE_SESSION_ID": "", "HOME": str(empty_home), "CLAUDE_CONFIG_DIR": ""})
         environment.start()
         self.addCleanup(environment.stop)
 
@@ -3882,6 +3884,7 @@ document.createTextNode = (text) => String(text);
 applyZone("UTC");
 const all = (n) => n.children.filter(c => c instanceof FakeNode).flatMap(c => [c, ...all(c)]);
 const state = { streams: [], db: null, items: [], talk: [] };
+const attachButton = () => el("button", null, "Attach files");
 let fullOn = false;
 const turnOf = () => null, fullTextBox = () => el("div"), cardTurns = () => [];
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};
@@ -4058,7 +4061,8 @@ const entries = () => nodes.explainBody.children.map(e => e.children.map(c => c.
         base = {"stream": "a", "text": "The canary veto trips on one flake.", "by": "claude"}  # whom the dialog named
         self.assertEqual(result["sent"], [base, dict(base, question="Why one flake?"), dict(base, question="Why one flake?"), dict(base, question="A third?"),
                                           {"stream": "a", "text": "one flake", "block": "The canary veto trips on one flake.", "by": "claude"}])
-        self.assertNotIn("Ask again", page)
+        dialog = page[page.index('<dialog class="explain" id="explainDialog"'):]
+        self.assertNotIn("Ask again", dialog[:dialog.index("</dialog>")] + "".join(page_function(name, page) for name in names))  # a failed question has Try again
         self.assertIn('placeholder="Or ask your question about this"', page)
         self.assertIn('id="explainQuestion" type="text" maxlength="300"', page)
         # The Explain this button, the box with Ask, and Cancel, in that order after the quote.
@@ -4285,6 +4289,7 @@ FakeNode.prototype.addEventListener = function (name, fn) { (this.handlers = thi
 document.createTextNode = (text) => String(text);
 applyZone("UTC");
 globalThis.window = globalThis;
+const attachButton = () => el("button", null, "Attach files");
 // Each upload waits until the test releases it.
 const release = [];
 window.board = { attach: (f) => new Promise(done => release.push(() => done({ id: "abcdefghij0123456789.png", name: f.name, type: f.type, size: f.size }))),
@@ -4336,8 +4341,8 @@ const button = (node, label) => all(node).find(n => n.tag === "button" && textOf
 
     def test_page_send_banner_clears_after_the_server_comes_back(self):
         page = PAGE.read_text()
-        consts = [line for line in page.splitlines() if line.startswith(("const FILE_MAX_BYTES", "const SERVER_DOWN", "const COLLECTIONS"))]
-        names = ["timed", "unseen", "fail", "clearSendFailure", "sendItem", "talkLine", "replyPatch", "acceptFiles", "isImageFile", "fileSize",
+        consts = [line for line in page.splitlines() if line.startswith(("const FILE_MAX_BYTES", "const SERVER_DOWN", "const COLLECTIONS", "const ASKED"))]
+        names = ["apartFromAsked", "timed", "unseen", "fail", "clearSendFailure", "sendItem", "talkLine", "replyPatch", "acceptFiles", "isImageFile", "fileSize",
                  "fileLink", "fileLinks", "pendingFiles", "noteBox", "actionsMenu", "menuKeys", "remindOffered", "whyNoReminder", "isRecurring", "enterSends", "draftInReach", "dropSettledChoices", "start", "jumpToHash", "askNamed"]
         script = self.structure_script() + "\n".join(consts) + "\n" + "\n".join(page_function(name, page) for name in names) + """
 let actionsOpen = "";
@@ -4357,7 +4362,7 @@ const write = async () => {
 // The store's snapshot and error callbacks. The test calls them as the stand-in's event stream does: the error when
 // the connection drops (and on each failed retry), the snapshot once the server is back.
 const snapshots = [], streamErrors = [];
-const state = { canWrite: true, error: "", loaded: 0, items: [], talk: [], db: {
+const state = { canWrite: true, error: "", loaded: 0, items: [], talk: [], asked: { streams: [], items: [], talk: [] }, db: {
   batch: write,
   collection: () => ({ onSnapshot: (callback, onError) => { snapshots.push(callback); streamErrors.push(onError); } }) } };
 const drafts = {}, editing = new Set(), reminding = {}, scheduling = {};

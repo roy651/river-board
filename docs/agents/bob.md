@@ -93,7 +93,7 @@ Known limits:
 
 | Fact | Source |
 |---|---|
-| User skills are read from `~/.bob/skills/<name>/SKILL.md`, workspace skills from `<ws>/.bob/skills`. Bob also reads `~/.agents/skills` and `~/.claude/skills`. | B |
+| User skills are read from `~/.bob/skills/<name>/SKILL.md`, workspace skills from `<ws>/.bob/skills`. Bob also reads `~/.agents/skills` and `~/.claude/skills`, and `.agents/skills` and `.claude/skills` in the workspace. A name counts once: the workspace's first, then the home folder's, each time `.bob`, `.agents`, `.claude`. It watches these folders and reads a new, changed or removed skill without a restart. | B (2.2.0, `WorkspaceSkillsManager`) |
 | `~/.bob/trustedFolders.json` rates folders `TRUST_FOLDER`, `TRUST_PARENT` (trusts the entry's parent) or `DONT_TRUST`. In an untrusted folder Bob skips every hook and the workspace skills without a word. There is no hook approval prompt. | B |
 
 ## The board runs Bob (`bob acp`, Bob Shell 2.2.0)

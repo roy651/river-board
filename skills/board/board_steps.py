@@ -28,8 +28,9 @@ def in_folder(project, command):
     return "cd " + shlex.quote(str(project)) + " && " + command
 
 
-def step(text, tick, command="", note=""):
-    return {"text": text, "tick": tick, "command": command, "note": note}
+def step(text, tick, command="", note="", sign_in=""):
+    """`sign_in`: the agent whose button Sign in stands there, with the command beside it (board_login.py)."""
+    return {"text": text, "tick": tick, "command": command, "note": note, "signIn": sign_in}
 
 
 def claude_steps(project):
@@ -42,7 +43,7 @@ def driven_steps(adapter, at_home):
     name = adapter.SHORT_NAME
     where = "in the form below" if at_home else "on the tab " + adapter.SESSION_NAME
     return [step("Write your first card " + where + ". " + name + " starts as soon as you send it.", "card"),
-            step("Signed out of " + name + ", or not sure? Run this in a terminal first, and sign in when it asks.", "", adapter.DRIVE_SIGN_IN)]
+            step("Signed out of " + name + ", or not sure? Sign in first.", "", adapter.DRIVE_SIGN_IN, sign_in=adapter.NAME)]
 
 
 def codex_steps(adapter, at_home):

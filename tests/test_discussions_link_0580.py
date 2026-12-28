@@ -239,10 +239,14 @@ class CopyTest(DiscussionCase):
 
     def test_backlog_and_knowledge_are_not_taken_for_discussions(self):
         token = json.loads((self.alice.board_dir / "team.json").read_text())["token"]
-        status, answer = self.hub.call("POST", "/api/shared/create", {"clientId": press(), "kind": "backlog", "title": "Faster search", "blocks": []}, token)
-        self.assertEqual(status, 200, answer)
+        made = {}
+        for kind, body in (("backlog", {"blocks": []}), ("knowledge", {"sort": "finding", "text": "Searches are slow."})):
+            status, made[kind] = self.hub.call("POST", "/api/shared/create", dict({"clientId": press(), "kind": kind, "title": "Faster search"}, **body), token)
+            self.assertEqual(status, 200, made[kind])
         card = self.opened(self.alice)
-        self.assertEqual(set(self.rows(self.alice)), {card})
+        self.until(lambda: made["backlog"]["card"] in self.rows(self.alice))
+        # A card of the backlog says what it is, and knowledge is not here at all.
+        self.assertEqual({card_id: row["kind"] for card_id, row in self.rows(self.alice).items()}, {card: "discussion", made["backlog"]["card"]: "backlog"})
 
 
 class PostTest(DiscussionCase):
@@ -274,7 +278,8 @@ class PostTest(DiscussionCase):
         link = mock.Mock(board_dir=Path(tempfile.mkdtemp(prefix="landed-")), store=None)
         link.read_outbox.return_value, link.removed.return_value, link.leaving.return_value = [], False, False
         shared = board_shared.SharedCards(link)
-        card = {"id": "card-0123", "owner": None, "stamp": "one"}
+        card = {"id": "card-0123", "title": "Prices", "owner": None, "stamp": "one", "createdBy": {"id": "alice", "name": "Alice"}, "createdAt": "2026-12-01T10:00:00Z",
+                "summary": {"version": 1, "title": "Prices", "blocks": [], "by": {"id": "alice", "name": "Alice"}, "at": "2026-12-01T10:00:00Z"}}
         shared.cards = {"card-0123": {"card": card, "lines": []}}
         line = {"clientId": press(), "card": "card-0123", "text": "On its way", "names": []}
         shared.took({"clientId": line["clientId"], "path": board_shared.LINE, "body": line}, {"stamp": "two"})

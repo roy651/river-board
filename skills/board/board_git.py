@@ -59,16 +59,43 @@ def ignore_all(path):
 
 
 def exclude(project, inside):
-    """Adds a path in the project to .git/info/exclude, unless git ignores it already."""
-    place, prefix = git(project, "rev-parse", "--git-path", "info/exclude"), git(project, "rev-parse", "--show-prefix")
-    if place is None or prefix is None or git(project, "check-ignore", inside) is not None:
-        return
-    path = Path(project) / place.rstrip("\n")
+    """Adds a path in the project to .git/info/exclude, unless git ignores it already. Whether it added it."""
+    path, line = exclude_line(project, inside)
+    if path is None or git(project, "check-ignore", inside) is not None:
+        return False
     path.parent.mkdir(parents=True, exist_ok=True)
     before = path.read_bytes() if path.exists() else b""
-    line = "/" + re.sub(r"([\\*?\[\]])", r"\\\1", prefix.rstrip("\n")) + inside
     with open(path, "ab") as file:
-        file.write((b"" if before.endswith(b"\n") or not before else b"\n") + line.encode("utf-8") + b"\n")
+        file.write((b"" if before.endswith(b"\n") or not before else b"\n") + line + b"\n")
+    return True
+
+
+def exclude_line(project, inside):
+    """(the repository's .git/info/exclude, the line in it for this path in the project), or (None, b"") when git does not say."""
+    place, prefix = git(project, "rev-parse", "--git-path", "info/exclude"), git(project, "rev-parse", "--show-prefix")
+    if place is None or prefix is None:
+        return None, b""
+    return Path(project) / place.rstrip("\n"), ("/" + re.sub(r"([\\*?\[\]])", r"\\\1", prefix.rstrip("\n")) + inside).encode("utf-8")
+
+
+def stays_out(project, inside):
+    """Whether git leaves this path alone, with a line of its own when nothing else keeps it out. Without a repository nothing has to. A line that did not help goes again."""
+    if not in_repository(project):
+        return True
+    added = exclude(project, inside)
+    if git(project, "check-ignore", inside) is not None:
+        return True
+    if added:
+        let_in(project, inside)
+    return False
+
+
+def let_in(project, inside):
+    """Takes the line of `exclude` for this path out again."""
+    path, line = exclude_line(project, inside) if in_repository(project) else (None, b"")
+    lines = path.read_bytes().splitlines(keepends=True) if path and path.exists() else []
+    if line in [one.rstrip(b"\r\n") for one in lines]:
+        path.write_bytes(b"".join(one for one in lines if one.rstrip(b"\r\n") != line))
 
 
 def tracked_line(project):

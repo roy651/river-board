@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en" data-theme="__THEME__" data-palette="__PALETTE__">
+<head>
+<meta charset="utf-8">
+<title>The file's text</title>
+<style nonce="__NONCE__">
+/* The text of a file that the person opened, in the frame of file.html (board_files.py). It has no access to the board. */
+:root {
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  zoom: __ZOOM__;
+}
+__COLOURS__
+body { margin: 0; padding: 16px 20px 40px; background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 15px; line-height: 1.5; }
+pre { margin: 0; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cut { margin: 0 0 14px; padding: 6px 12px; border-radius: 4px; background: var(--warn-soft); color: var(--warn); }
+a { color: var(--accent); overflow-wrap: anywhere; }
+#text { max-width: 80ch; white-space: pre-wrap; overflow-wrap: break-word; }
+#text p, #text ul, #text ol, #text .tablebox, #text .codebox { margin: 0 0 12px; }
+#text ul, #text ol { padding-left: 24px; }
+h4.texthead, h5.texthead { margin: 18px 0 6px; font-weight: 600; }
+h4.texthead { font-size: 19px; }
+h5.texthead { font-size: 16px; }
+.codebox { border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
+.codebox pre { padding: 10px 12px; overflow-x: auto; white-space: pre; overflow-wrap: normal; }
+.tablebox { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 14px; }
+th, td { padding: 5px 10px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { background: var(--surface); font-weight: 600; }
+code.inline { padding: 0 3px; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); font-family: var(--mono); font-size: 12.5px; }
+</style>
+</head>
+<body>
+__CUT__
+__BODY__
+__SCRIPT__
+</body>
+</html>

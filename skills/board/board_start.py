@@ -18,7 +18,7 @@ start.lock, which a server holds while it runs, is looked at first, and then the
 board's token goes out under the same first condition.
 
 What the page can do. It names a board by its id in this machine's list, an agent by its name, and for a new board a folder in the
-person's home and a title. It never names a command. Nothing is started, connected or written without a press, and what an agent's
+person's home and a title. It never names a command: Sign in runs the one of the agent's adapter, in a terminal window (board_login.py). Nothing is started, connected or written without a press, and what an agent's
 settings get is shown first: the second press sends back the mark of what was shown, and is refused when that has changed.
 
 The boards' numbers are read from their files, so a board that sleeps stays asleep.
@@ -50,6 +50,7 @@ import board_hooks
 import board_init
 import board_install
 import board_launcher
+import board_login
 import board_platform
 import board_server
 import board_updates
@@ -476,7 +477,9 @@ class Handler(board_server.Handler):
         elif url.path == "/api/boards":
             self.send_json(200, {"boards": boards()})
         elif url.path == "/api/agents":
-            self.send_json(200, {"agents": agents()})
+            self.send_json(200, {"agents": agents(), "signIns": self.server.sign_ins.view()})
+        elif url.path == "/api/sign-in":
+            self.send_json(200, {"signIns": self.server.sign_ins.view()})
         elif url.path == "/api/sessions":
             self.send_json(200, {"groups": sessions()})
         elif url.path == "/api/new":
@@ -491,6 +494,11 @@ class Handler(board_server.Handler):
             return
         if url.path == "/api/connect/look":
             self.send_json(200, connect_preview(body.get("agent"), body.get("board")))
+            return
+        if url.path == "/api/sign-in":
+            if self.headers.get("Origin") is None:  # which only a browser sends, and check_caller compared
+                raise Refused(403, "Only the person signs in to an agent, on this page.")
+            self.send_json(200, self.server.sign_ins.press(body.get("agent"), body.get("again") is True))
             return
         with self.server.acting:  # one change at a time, so that two presses never make one board twice
             if url.path == "/api/open":
@@ -518,6 +526,7 @@ class StartServer(board_server.BoardHTTPServer):
         super().__init__(("127.0.0.1", port), Handler)
         self.token, self.version = token, board_server.plugin_version()
         self.acting, self.asked = threading.Lock(), time.monotonic()
+        self.sign_ins = board_login.SignIns()
         self.keys, self.keys_lock = {}, threading.Lock()   # key -> (time.monotonic() until which it works, the file that leads there or None)
 
     def new_key(self, with_file=False):
@@ -584,8 +593,8 @@ def serve(idle_seconds):
 # The command.
 
 def files():
-    """What the start page keeps beside the list of boards."""
-    return [folder() / name for name in (STATE, LOCK, LOG)] + list(folder().glob(OPENERS))
+    """What the start page keeps beside the list of boards, and the files of the windows to sign in."""
+    return [folder() / name for name in (STATE, LOCK, LOG)] + list(folder().glob(OPENERS)) + board_login.files()
 
 
 def proof(token, question):

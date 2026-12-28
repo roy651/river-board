@@ -30,6 +30,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import agent_claude
+import agent_codex
 import board_platform
 
 NAME = "bob"
@@ -575,3 +576,8 @@ SHELL_NAMES = ()     # variables that say where its folders are, which an icon's
 def signed_in():
     """None: Bob has no command that says it. A Bob that is signed out says so at its first turn."""
     return None
+
+
+def skills_folder(project=None):
+    """Bob reads the folders of Codex and of Claude Code too, and a name in both once. The board writes to the first, so one copy serves both."""
+    return agent_codex.skills_folder(project)

@@ -47,6 +47,7 @@ import board_connect
 import board_doctor
 import board_driver
 import board_explain
+import board_files
 import board_git
 import board_hooks
 import board_ice
@@ -63,6 +64,8 @@ import board_sign_in
 import board_steps
 import board_stops
 import board_tabs
+import board_ask
+import board_links
 import board_shared
 import board_team
 import board_trust
@@ -127,7 +130,7 @@ STAND_IN = """
 
   // What a person's press waits for ends after WAIT_MS without an answer, so that their button comes back. A press has an id,
   // so the same one again writes nothing twice. Explain, and what asks the hub first, may take longer.
-  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "close", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/done", "team/writeback", "team/passon", "shared/list", "shared/read", "shared/mark", "shared/line"].map(name => "/api/" + name);
+  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "close", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/done", "team/writeback", "team/passon", "shared/list", "shared/read", "shared/mark", "shared/line", "shared/ask", "shared/putaway"].map(name => "/api/" + name);
   async function ask(path, options) {
     if (!SENDS.includes(path) && !path.startsWith("/api/docs/")) return fetch(path, options);
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), WAIT_MS);
@@ -139,7 +142,7 @@ STAND_IN = """
     const response = await ask(path, { method, headers: HEADERS, body: body ? JSON.stringify(body) : undefined });
     const answer = await response.json().catch(() => ({}));
     // `held`: what looks like a secret in a note, which Send anyway names (board_team.refuse_secret).
-    if (!response.ok) throw Object.assign(new Error(answer.error || "the board's server answered " + response.status), answer.held ? { held: answer.held } : {}, answer.present ? { present: answer.present } : {});
+    if (!response.ok) throw Object.assign(new Error(answer.error || "the board's server answered " + response.status), answer.held ? { held: answer.held } : {}, answer.present ? { present: answer.present } : {}, answer.taker ? { taker: answer.taker } : {});
     return answer;
   }
   // `page`: the person wrote it (board_waits.note_writer).
@@ -262,6 +265,8 @@ STAND_IN = """
     doctor: () => call("GET", "/api/doctor"),
     // The answer to an ask of an agent the board runs, {item, choice, reply} -> {passedOn}, with its line in the chat.
     answer: (body) => call("POST", "/api/answer", body),
+    // Opens a terminal window that signs the person in to an agent, {agent, again} -> {state} (see board_login.py).
+    signIn: (body) => call("POST", "/api/sign-in", Object.assign({ page: true }, body)),
     // Ends the waiter of the session whose tab the person closed, when one is connected.
     endWaiter: (session) => call("POST", "/api/end-waiter", { session }),
     // The sessions that are not on the board (board_connect.py), which come as `offers` with onListening.
@@ -331,10 +336,21 @@ STAND_IN = """
     // The person marks a card done (board_close.py), {card, sure}: {card, stay}, or {card, asks, sure, pause} with what closes with
     // it, and nothing written until that `sure` comes back.
     closeCard: (body) => call("POST", "/api/close", Object.assign({ page: true }, body)),
+    // The files a card names (board_files.py): which of these paths may be opened, the address that shows one, and Show in Finder.
+    files: {
+      look: (paths) => call("POST", "/api/files/look", { page: true, paths }),
+      open: (path) => call("POST", "/api/files/open", { page: true, path }),
+      show: (path) => call("POST", "/api/files/show", { page: true, path }),
+      // The folders of sessions that the person said yes to: the yes for the folder of a file, all of them, and one taken away.
+      allow: (path, folder) => call("POST", "/api/files/allow", { page: true, path, folder }),
+      folders: () => call("POST", "/api/files/folders", { page: true }),
+      takeAway: (folder) => call("POST", "/api/files/takeaway", { page: true, folder }),
+    },
     // The ice box (board_ice.py): {action: "put", card}, or {action: "add", text, owner, area, press} for an idea. Take off
     // ice is `reopen` without a text.
     ice: (body) => call("POST", "/api/ice", body),
-    // The team's discussions (board_shared.py), one address per act: list, read, mark, create, line, withdraw, summary, close, open, delete, drop, people.
+    // The team's discussions (board_shared.py), one address per act: list, read, mark, create, line, withdraw, summary, close, open, delete, drop, people, ask, putaway
+    // (board_ask.py), suggest, accept, decline, takeback, link, unlink (board_links.py), put, ready, take, giveback, finish (board_backlog.py).
     shared: (act, body) => call("POST", "/api/shared/" + act, Object.assign({ page: true }, body)),
     onShared(callback) { sharedListeners.push(callback); },
     // What the person keeps (board_keep.py): the drawer, or one entry whole by its name, and {action: keep, draft, save, drop, ice, unice}.
@@ -907,6 +923,8 @@ class Store:
                         touched.add(doc_id)
                     elif collection == "items":
                         touched |= {version["data"]["stream"] for version in (before, doc) if version and isinstance(version["data"].get("stream"), str)}
+                    elif collection == "talk" and doc and str(doc["data"].get("stream")).startswith(board_ask.ID):
+                        touched.add(doc["data"]["stream"])  # an answer on a discussion, which the pages and the phone hear of
                 if touched:
                     try:
                         self.on_write(touched, restore)
@@ -1344,7 +1362,7 @@ class Store:
 
     def announce_listening(self):
         """Tells every stream which sessions listen, the home session, the session record (records_for_page), what the
-        sessions the board runs are doing (`drive`, board_driver.Driver.view), the agent this server was started by (`agent`),
+        sessions the board runs are doing (`drive`, board_driver.Driver.view), what became of a press on Sign in (`signIns`, board_login.py), the agent this server was started by (`agent`),
         whose name an unrecorded session gets, and how it can run a session no conversation is recorded for, by its name
         (`drivable`, with `problem`: why it cannot run that agent, "" when it can, null when it did not look, `about`: what
         the person must know of it, and `since`: replies from before it start no turn, Driver.starts_a_turn)."""
@@ -1353,6 +1371,7 @@ class Store:
             self.broadcast(event_text("listening", {"sessions": self.waiting_sessions(), "home": self.home_session(), "records": self.records_for_page(),
                                                     "agent": dict(agent.abilities(own), name=own.SHORT_NAME, repliesThroughHooks=own.REPLIES_THROUGH_HOOKS),
                                                     "drive": self.driver.view() if self.driver else {},
+                                                    "signIns": self.driver.sign_ins.view() if self.driver else {},
                                                     "offers": self.connect.for_page() if self.connect else [],
                                                     "drivable": {adapter.SESSION_NAME: dict(drive_fields(adapter), problem=self.driver.problem(adapter) if self.driver else None, about=adapter.DRIVE_INFO, since=self.driver.since_of(adapter) if self.driver else None)
                                                                  for adapter in board_driver.driven_adapters()},
@@ -1459,6 +1478,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(refusal.status, {"error": str(refusal), "given": True})
         except board_shared.Changed as refusal:
             self.send_json(refusal.status, {"error": str(refusal), "present": refusal.present})
+        except board_shared.Taken as refusal:
+            self.send_json(refusal.status, {"error": str(refusal), "taker": refusal.taker})
         except board_team.Held as refusal:
             self.send_json(refusal.status, {"error": str(refusal), "held": refusal.held})
         except Refused as refusal:
@@ -1484,6 +1505,11 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
                 raise Refused(403, "wrong site")
             return
+        if url.path.startswith(board_files.PREFIX):
+            # The address of one file, whose own ticket stands for the token (board_files.Files.of_ticket). Only the board's page opens it.
+            if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
+                raise Refused(403, "wrong site")
+            return
         given = self.headers.get("X-Board-Token") or parse_qs(url.query).get("token", [""])[0]
         if not hmac.compare_digest(given.encode("utf-8"), self.server.token.encode("utf-8")):
             raise Refused(403, "wrong token")
@@ -1498,6 +1524,8 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == board_watch.NEWS_PATH:
             query = parse_qs(url.query)
             self.send_json(200, board_watch.news(store.driver, *(query.get(key, [""])[0] for key in ("session", "started", "after"))))
+        elif url.path.startswith(board_files.PREFIX):
+            self.send_file_page(url)
         elif url.path == MANIFEST_PATH:
             self.send_manifest()
         elif url.path in APP_FILES:
@@ -1609,6 +1637,9 @@ class Handler(BaseHTTPRequestHandler):
                     board_waits.note_writer(store, writes, person)
                 if not person and not restore:
                     board_passed.check_writes(store, writes, merge)
+                if not restore:  # not the page's either: it has its own address for both (/api/shared/ask and link)
+                    board_ask.check_writes(store, writes)
+                    board_links.check_writes(store, writes, merge)
                 notes = [] if person or restore else board_close.check_writes(store, writes)
                 results = store.write(writes, restore=restore, by_session=not person and not restore)
                 if store.driver:
@@ -1618,6 +1649,22 @@ class Handler(BaseHTTPRequestHandler):
             # The page's answer to an ask of an agent the board runs: {item, choice, reply}. No other address of the page or
             # of board.py writes such an ask, but for the import from the phone page (`phone` on /api/write).
             self.send_json(200, self.server.store.driver.answer(body))
+        elif url.path.startswith("/api/files/"):
+            # Open and Show in Finder, by a press on the page alone: a browser names its page in Origin, which `check_caller` compared.
+            if body.get("page") is not True or self.headers.get("Origin") is None:
+                raise Refused(403, "only the person opens a file, on the board's page")
+            self.send_json(200, self.server.files.act(url.path[len("/api/files/"):], body))
+        elif url.path.startswith(board_files.PREFIX):
+            if self.headers.get("Origin") is None:
+                raise Refused(403, "only the person opens a file, on the board's page")
+            self.send_json(200, self.server.files.post(url.path))
+        elif url.path == "/api/sign-in":
+            # Sign in, on the page alone: a browser names its page in Origin, which `check_caller` compared. Of the body only the agent's name counts.
+            if body.get("page") is not True or self.headers.get("Origin") is None:
+                raise Refused(403, "only the person signs in to an agent, on the board's page")
+            if board_driver.switched_off():
+                raise Refused(409, "This board runs no agents: " + board_driver.OFF_VARIABLE + " is off.")
+            self.send_json(200, self.server.store.driver.sign_ins.press(body.get("agent"), body.get("again") is True))
         elif url.path in ("/api/block", "/api/unblock", "/api/finish"):
             # board.py's commands of the same names, for sessions.
             self.send_json(200, getattr(board_waits, url.path[len("/api/"):])(self.server.store, body))
@@ -1862,6 +1909,20 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_file_page(self, url):
+        """What stands behind the address of a file that the person opened (board_files.py)."""
+        status, look = 200, parse_qs(url.query).get("look", [""])[0]
+        try:
+            headers, body = self.server.files.get(url.path, look, "http://127.0.0.1:" + str(self.server.server_port))
+        except Refused as refusal:
+            status, (headers, body) = refusal.status, board_files.trouble(str(refusal))
+        self.send_response(status)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def send_json(self, status, payload):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -2063,10 +2124,20 @@ def team_cache(link):
     with link.cache_lock:
         cache = json.loads(json.dumps(link.cache))
     cache["memberId"] = cache.get("memberId") or team.get("memberId")
+    cache["backlogReady"] = link.shared.backlog.ready()
     return cache
 
 
-def run_server_cards(store, link):
+def old_entries(store, project):
+    """How many entries of what the person keeps ask whether they are still true. The digest comes also when that cannot be read."""
+    try:
+        return board_uses.count_to_confirm(store, project)
+    except Exception as error:
+        print("The old entries were not looked at: " + repr(error), file=sys.stderr, flush=True)
+        return 0
+
+
+def run_server_cards(store, link, project):
     """Makes the board's morning digest card once, then runs the cards the server runs itself (repeat.by "server")
     at the start and once a minute. See board_digest.py. A run that fails is tried again at the next minute. The
     digest's Team section reads the link's cache."""
@@ -2078,7 +2149,7 @@ def run_server_cards(store, link):
         print("The morning digest card was not made: " + repr(error), file=sys.stderr, flush=True)
     while True:
         try:
-            board_digest.run_due(store, meters=meters, team=lambda: team_cache(link))
+            board_digest.run_due(store, meters=meters, team=lambda: team_cache(link), to_confirm=lambda: old_entries(store, project))
         except Exception as error:
             print("The morning digest did not run: " + repr(error), file=sys.stderr, flush=True)
         try:
@@ -2137,6 +2208,7 @@ def main():
     server.project = project
     server.explaining = threading.Lock()  # one Explain call at a time on this board
     server.store.driver = board_driver.Driver(server.store, board_dir, project)
+    server.files = board_files.Files(server.store, project, server.store.driver.trust)
     server.store.connect = board_connect.Connect(server.store, project)
     server.store.unseen = board_uses.Unseen(server.store, project)
     server.store.unseen.start()
@@ -2150,7 +2222,7 @@ def main():
     server.team = board_team.TeamLink(server.store, board_dir, lambda: server.store.count("page"))
     server.team.own_tokens = [server.token]
     threading.Thread(target=stop_when_idle, args=(server.store, args.idle_seconds), daemon=True).start()
-    threading.Thread(target=run_server_cards, args=(server.store, server.team), daemon=True).start()
+    threading.Thread(target=run_server_cards, args=(server.store, server.team, project), daemon=True).start()
     threading.Thread(target=sync_work, args=(server.store,), daemon=True).start()
     threading.Thread(target=watch_presence, args=(server.store,), daemon=True).start()
     server.team.start()

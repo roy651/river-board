@@ -55,7 +55,7 @@ RULES_LEFT = "({count} more of the person's rules did not fit here. Read them wi
 # The fields of the head's metadata, in this order, and the entry's own name for each.
 METADATA = (("title", "title"), ("kind", "kind"), ("scope", "scope"), ("workspace", "workspace"), ("tags", "tags"), ("from-card", "fromCard"), ("from-stream", "fromStream"),
             ("from-item", "fromItem"), ("from-workspace", "fromWorkspace"), ("from-by", "fromBy"), ("from-date", "fromDate"), ("from-words", "fromWords"), ("kept", "kept"), ("updated", "updated"), ("version", "version"),
-            ("on-ice", "onIce"))
+            ("on-ice", "onIce"), ("still-true", "trueOn"), ("skill", "skill"))
 FROM = tuple(field for _, field in METADATA if field.startswith("from"))
 WRITTEN = ("title", "description", "text", "tags", "kind", "scope")   # what the person or their agent writes
 
@@ -113,9 +113,9 @@ def locked(seconds=LOCK_SECONDS):
         yield
 
 
-def write_files(files):
-    """All of these files, [(path, text)], or none: they take their places only once every one of them is on the disk. Readable by the person only. The caller
-    holds the lock."""
+def write_files(files, check=None):
+    """All of these files, [(path, text)], or none: they take their places only once every one of them is on the disk. Readable by the person only. `check` runs right before that, and
+    may refuse. The caller holds the lock."""
     made, folders = [], []
     try:
         for path, text in files:
@@ -126,7 +126,9 @@ def write_files(files):
             made.append(temporary)
             with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8", errors="surrogateescape", newline="\n") as file:
                 file.write(text)
-    except OSError:
+        if check:
+            check()
+    except (OSError, Refused):
         with contextlib.suppress(OSError):
             for temporary in made:
                 temporary.unlink(missing_ok=True)
@@ -236,7 +238,19 @@ def entry_of(name, text, yes):
     confirmed = yes.get(name) == now
     newest = None if confirmed else next(iter(versions(name)), None)
     why = "" if confirmed else "unreadable" if readable(text) != text else "lost" if newest and name not in yes and damaged() and same_words(newest, entry) else "changed"
-    return dict(entry, hash=now, confirmed=confirmed, why=why, words=hash_of(json.dumps([entry["title"], entry["description"], entry["text"]]))[:16])
+    if not confirmed:
+        entry["skill"] = ticked(name)
+    return dict(entry, hash=now, confirmed=confirmed, why=why, words=words_of(entry))
+
+
+def words_of(entry):
+    return hash_of(json.dumps([entry["title"], entry["description"], entry["text"]]))[:16]
+
+
+def ticked(name):
+    """The tick of a recipe (board_skills.py) in the last version that the person said yes to: what somebody else wrote in the file sets none. A version that was only put away here
+    has the number of another in it."""
+    return next((version["skill"] for version in versions(name) if version["version"] == str(version["n"])), "")
 
 
 def same_words(one, other):
@@ -338,14 +352,15 @@ def refuse_secret(fields, own_tokens=()):
             raise Refused(409, "Not kept: " + where + (" look like they hold " if where == "the tags" else " looks like it holds ") + kind + ". Take it out first")
 
 
-def new_name(title):
-    """A name from the title, with a number when another entry has it. A title without a Latin letter gets the day."""
+def new_name(title, avoid=(), never=()):
+    """A name from the title, with a number when another entry has it, or it is one of `avoid`, and with "-recipe" when it is one of `never`. A title without a Latin letter gets the day."""
     letters = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower()
     parts = re.findall(r"[a-z0-9]+", letters)
     while len(parts) > 1 and len("-".join(parts)) > NAME_MAX - 4:
         parts.pop()
     name = "-".join(parts)[:NAME_MAX - 4] or "entry-" + now_text()[:10]
-    taken, number = {path.name for path in place().iterdir()}, 1
+    name += "-recipe" if name in never else ""
+    taken, number = {path.name for path in place().iterdir()} | set(avoid), 1
     while (name if number == 1 else name + "-" + str(number)) in taken:
         number += 1
     return name if number == 1 else name + "-" + str(number)
@@ -396,20 +411,39 @@ def delete(name, base):
                 draft_file(draft["id"]).unlink(missing_ok=True)
 
 
-def save(fields, project, name=None, base=None, source=None, own_tokens=(), elsewhere=False):
+def save(fields, project, name=None, base=None, source=None, own_tokens=(), elsewhere=False, avoid=(), never=(), check=None):
     """The person's yes to these words: a new entry, or those of `name` in place of the ones with the hash `base`. `source`: where a new one comes from (FROM).
-    `elsewhere`: an entry of another workspace stays there."""
-    fields = checked(fields, own_tokens)
+    `elsewhere`: an entry of another workspace stays there. `avoid`, `never`: see new_name. `check`: may refuse the entry as it is about to be kept. The field `skill` is the
+    tick of a recipe (board_skills.py): without a word about it, it stays as the person said it last."""
+    tick, fields = fields.get("skill"), checked(fields, own_tokens)
     with locked():
         before = unchanged(name, base) if name else None
-        kept = parsed(name, before) if name else {}
+        kept = entry_of(name, before, approved()) if name else {}
         entry = dict({field: (kept if name else source or {}).get(field) or "" for field in FROM}, **fields)
         project = kept["workspace"] if elsewhere and kept.get("workspace") else project
         entry["workspace"] = workspace_of(project) if entry["scope"] == "workspace" else ""
-        entry.update(onIce=kept.get("onIce", ""), kept=kept.get("kept") or now_text())
+        entry.update(onIce=kept.get("onIce", ""), kept=kept.get("kept") or now_text(), trueOn=now_text())
+        entry["skill"] = "yes" if entry["kind"] == "recipe" and (kept.get("skill") if tick is None else tick) else ""
+        entry["name"] = name or new_name(fields["title"] or fields["description"], avoid, never)
+        if check:
+            check(entry)
         if entry["kind"] == "rule" and not entry["onIce"]:
             refuse_full(entry, project, name, before)
-        return put(name or new_name(fields["title"] or fields["description"]), entry, before)
+        return put(entry["name"], entry, before)
+
+
+def last_yes(entry):
+    """When the person last said that these words are right: with their yes, or with "Still true". An entry from before 0.59.0 has the time of its last change."""
+    return entry["trueOn"] or entry["updated"]
+
+
+def still_true(name, base):
+    """The person says that the entry is still true. Its words stay, so this makes no version, and is no yes to words they did not say yes to."""
+    with locked():
+        before = unchanged(name, base)
+        if approved().get(name) != hash_of(before):
+            raise Refused(409, "The words of this entry are not those you said yes to: look at them first")
+        return put(name, dict(parsed(name, before), trueOn=now_text()), before, new_words=False)
 
 
 def lay_on_ice(name, base, on, project):
@@ -420,7 +454,7 @@ def lay_on_ice(name, base, on, project):
         yes, entry = approved().get(name) == hash_of(before), parsed(name, before)
         if not on and yes and entry["kind"] == "rule":
             refuse_full(entry, entry["workspace"] or project, name)
-        return put(name, dict(entry, onIce=now_text() if on else ""), before, yes, new_words=False)
+        return put(name, dict(entry, onIce=now_text() if on else "", trueOn=last_yes(entry)), before, yes, new_words=False)
 
 
 # Rules, as a session is given them.
@@ -537,7 +571,7 @@ def read_draft(draft_id):
     try:
         found = json.loads(board_platform.read_text(draft_file(draft_id)))
     except (OSError, ValueError):
-        raise Refused(404, "This draft is not there any more: the person kept it or threw it away. Nothing is left to do for it")
+        raise Refused(404, "This is not there any more: the person saved it, cancelled it or deleted it. Nothing is left to do for it")
     return found
 
 

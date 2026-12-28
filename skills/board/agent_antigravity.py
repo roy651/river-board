@@ -29,6 +29,7 @@ import subprocess
 from pathlib import Path
 
 import agent_claude
+import agent_codex
 import board_platform
 
 NAME = "antigravity"
@@ -357,10 +358,16 @@ explain_environment = agent_claude.explain_environment
 # River Board's start page (board_start.py).
 
 SIGN_IN_COMMAND = DRIVE_SIGN_IN
+OPENS_LOGIN_PAGE = True     # signed out, it opens one in the browser by itself, also when a program started it (board_login.signed_out)
 SHELL_NAMES = ()     # variables that say where its folders are, which an icon's program has to ask the login shell for
 
 
 def signed_in():
-    """True or False, or None when Antigravity does not say: the exit code of `agy login --status`, whose words are not read."""
-    done = agent_claude.quiet_run([cli_executable() or "agy", "login", "--status"])
-    return {0: True, 1: False}.get(done.returncode) if done else None
+    """True or False by `agy login --status`, or None when Antigravity does not say. It ends with 1 both for "not signed in" and when it could
+    not check, as without a network, so only those words mean False. They are looked for and not kept."""
+    return agent_claude.signed_in_by([cli_executable() or "agy", "login", "--status"], "not signed in", DRIVE_HIDES)
+
+
+def skills_folder(project=None):
+    """Antigravity reads the same folders as Codex, since 1.5.16 (docs/agents/antigravity.md)."""
+    return agent_codex.skills_folder(project)

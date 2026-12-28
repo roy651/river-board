@@ -34,6 +34,7 @@ HEAD = ("river-board: what the person you work for kept from earlier work: decis
 SINCE = "river-board: news of what the person you work for kept. This holds now, whatever you were told of these entries before. When a line touches what you work on, read it whole first: "
 OWED = "These stood in your list by title only, or not at all:"
 CHANGED = "Changed: {title}, read it again ({name})"
+BACK = "Kept again: {title} ({name}). It is among your skills. Go by it again."
 GONE = "No longer kept: {title} ({name}). Do not go by it."
 SAY = " . When one helped you, or was wrong, say so: {command} used <name> --helped, or --wrong --why \"<what is wrong>\" . Both take --card <card>."
 FILES = "the file {place} . Never write in it."
@@ -53,7 +54,8 @@ def listed(project, entries=None):
 # The lines.
 
 def full_line(entry):
-    return "- " + entry["name"] + " | " + entry["kind"] + ", " + entry["updated"][:10] + " | " + (entry["title"] + ": " if entry["title"] else "") + entry["description"]
+    """With the day on which the person last said that it is right."""
+    return "- " + entry["name"] + " | " + entry["kind"] + ", " + board_knowledge.last_yes(entry)[:10] + " | " + (entry["title"] + ": " if entry["title"] else "") + entry["description"]
 
 
 def title_line(entry):
@@ -66,7 +68,7 @@ def called(entry):
 
 
 def mark(entry, stands, owes=False):
-    """What a conversation was told of this entry. `stands`: "sentence", "title", or "" when it was only counted. `owes`: its sentence had room in the list, but not beside
+    """What a conversation was told of this entry. `stands`: "sentence", "title", "skill" when its agent has it as a skill (board_skills.py), "gone" when it was told that it is kept no more, or "" when it was only counted. `owes`: its sentence had room in the list, but not beside
     what else went out. Other tags are no news, so nothing is said of them here."""
     return {"line": board_knowledge.hash_of(entry["title"] + "\n" + entry["description"])[:16], "text": board_knowledge.hash_of(entry["text"])[:16], "title": called(entry), "stands": stands, "owes": owes}
 
@@ -88,10 +90,10 @@ def head_of(words, project, commands):
 
 # The texts.
 
-def whole(project, room=ROOM, commands=True, entries=None):
+def whole(project, room=ROOM, commands=True, entries=None, skills=frozenset()):
     """(the text for a session that has no list yet, {the name of each entry in it: "sentence" or "title"}). ("", {}) when nothing is kept, ("", None) when
-    there is no room for a word about it: it waits then."""
-    entries = listed(project, entries)
+    there is no room for a word about it: it waits then. `skills`: the recipes that this session's agent has as skills, so they do not stand here again."""
+    entries = without(skills, listed(project, entries))
     if not entries:
         return "", {}
     lines, with_sentence = fitting(entries, room - around(project, commands, len(entries)))
@@ -107,15 +109,21 @@ def whole(project, room=ROOM, commands=True, entries=None):
     return "\n".join(parts), stands(entries, lines, with_sentence)
 
 
+def without(skills, entries):
+    return [entry for entry in entries if entry["name"] not in skills]
+
+
 def stands(entries, lines, with_sentence):
     return {entry["name"]: "sentence" if n < with_sentence else "title" for n, entry in enumerate(entries[:len(lines)])}
 
 
-def first_record(project, given):
+def first_record(project, given, skills=frozenset()):
     """What a conversation was told with its first list. `given`: what stood in it."""
-    entries = listed(project)
+    everything = listed(project)
+    entries = without(skills, everything)
     room = stands(entries, *fitting(entries, ROOM - around(project, True, len(entries))))
-    return {entry["name"]: mark(entry, given.get(entry["name"], ""), given.get(entry["name"], "") != room.get(entry["name"], "")) for entry in entries}
+    told = {entry["name"]: mark(entry, given.get(entry["name"], ""), given.get(entry["name"], "") != room.get(entry["name"], "")) for entry in entries}
+    return dict(told, **{entry["name"]: mark(entry, "skill") for entry in everything if entry["name"] in skills})
 
 
 def around(project, commands, count):
@@ -151,9 +159,9 @@ def fitting(entries, free):
     return lines, with_sentence
 
 
-def news(project, known, room=ROOM, commands=True):
+def news(project, known, room=ROOM, commands=True, skills=frozenset()):
     """(the text with what is new to a conversation, its record after that). `known`: the record of before. Only what stands in the text whole is told. The rest comes the
-    next time."""
+    next time. A new skill says nothing here, since its agent shows it by itself. That one changed or is gone is said, since not every agent takes it back."""
     everything = board_knowledge.listing()
     entries, record = {entry["name"]: entry for entry in listed(project, everything)}, dict(known)
     rules = {entry["name"] for entry in board_knowledge.rules_of(everything, project)}
@@ -168,11 +176,20 @@ def news(project, known, room=ROOM, commands=True):
         return True
 
     for name, had in known.items():
-        if name not in entries and (not had["stands"] or name in rules or add(GONE.format(title=had["title"], name=name))):   # one that became a rule comes with the rules
+        if name in entries or name in skills or had["stands"] == "gone":   # a skill whose changed file waits for the person's yes has the words of the last one
+            continue
+        if not had["stands"] or name in rules:   # one that became a rule comes with the rules
             del record[name]
+        elif add(GONE.format(title=had["title"], name=name)):
+            record[name] = dict(had, stands="gone", owes=False)
     for name, entry in entries.items():
         had, now = known.get(name), mark(entry, "sentence")
-        if had is None or had["line"] != now["line"]:
+        if name in skills:
+            same = not had or not had["stands"] or (had["line"], had["text"]) == (now["line"], now["text"])
+            line = BACK if had and had["stands"] == "gone" else "" if same else CHANGED
+            if not line or add(line.format(title=called(entry), name=name)):
+                record[name] = mark(entry, "skill")
+        elif had is None or had["line"] != now["line"] or had["stands"] in ("skill", "gone"):
             if add(full_line(entry)):
                 record[name] = now
         elif had["text"] != now["text"]:
@@ -185,9 +202,10 @@ def news(project, known, room=ROOM, commands=True):
     return ("\n".join([head] + parts) if parts else ""), record
 
 
-def numbers(project, entries):
-    """What the drawer says of it: how many entries there are, and how many of them a session is given with their sentence and by title, at most."""
-    entries = listed(project, entries)
+def numbers(project, entries, skills=frozenset()):
+    """What the drawer says of it: how many entries there are, and how many of them a session is given with their sentence and by title, at most. `skills`: those that every agent
+    has as skills, which stand in no list."""
+    entries = without(skills, listed(project, entries))
     lines, with_sentence = fitting(entries, ROOM - around(project, True, len(entries))) if entries else ([], 0)
     return {"count": len(entries), "sentences": with_sentence, "titles": len(lines) - with_sentence}
 

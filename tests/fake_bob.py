@@ -5,6 +5,8 @@ recorded from the real one, and no model. Its folder is $FAKE_BOB:
                  "byPrompt": {the start of a prompt: [step, ...]} goes before them
                  "replay": [update, ...] is what it sends of the earlier conversation when it opens one
                  "anyMode": true is a Bob that opens every conversation in its own mode
+  no_answer      while it is there, the command that asks whether someone is signed in (Antigravity's and Codex's) could not check it, as without a network
+  status_out     while it is there, that command says that nobody is, though a turn runs, as with a key or a provider of the person's own
   busy, signed_out   while such a file is there, a prompt, or a new conversation, is refused
   log.jsonl      what it got: starts, conversations, prompts with their context, answers to its requests
 """
@@ -38,6 +40,21 @@ def kept(name, change=None):
         values[name] = change(values.get(name))
         path.write_text(json.dumps(values))
     return values.get(name)
+
+
+def sign_in(asks):
+    """The two sign-in commands of Antigravity and Codex: whether someone is signed in, which with the file no_answer there it could
+    not check, and with `asks` false the one that signs the person in."""
+    if asks:
+        log("status")
+        if (HOME / "no_answer").exists():
+            sys.exit('Error: could not verify saved credentials: Post "https://login.example.com/token": connection refused')
+        if (HOME / "signed_out").exists() or (HOME / "status_out").exists():
+            sys.exit("Error: not signed in; run 'agy login' to sign in" if "--status" in sys.argv else "Not logged in")
+        sys.exit(0)
+    log("login", folder=os.getcwd(), given=sys.argv[1:], codex_home=os.environ.get("CODEX_HOME"))
+    (HOME / "signed_out").unlink()
+    sys.exit(0)
 
 
 def send(**message):

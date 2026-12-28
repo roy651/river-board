@@ -107,9 +107,9 @@ def hooks_path():
     return codex_home() / "hooks.json"
 
 
-def skills_folder():
-    """The folder Codex reads the person's skills from."""
-    return Path.home() / ".agents" / "skills"
+def skills_folder(project=None):
+    """The folder Codex reads the person's skills from, or those of a project."""
+    return (Path.home() if project is None else Path(project)) / ".agents" / "skills"
 
 
 def settings_path():
@@ -549,6 +549,7 @@ SHELL_NAMES = ("CODEX_HOME",)     # variables that say where its folders are, wh
 
 
 def signed_in():
-    """True or False, or None when Codex does not say: the exit code of `codex login status`, whose words are not read."""
-    done = agent_claude.quiet_run([cli_executable() or "codex", "login", "status"])
-    return {0: True, 1: False}.get(done.returncode) if done else None
+    """True or False by `codex login status`, or None when Codex does not say. It fails for other reasons too, such as settings it cannot
+    read, so only its words "Not logged in" mean False. They are looked for and not kept. It says them too where a provider of the person's own
+    needs no login, so no start hangs on it: app_server_client.check_signed_in knows better, before each turn."""
+    return agent_claude.signed_in_by([cli_executable() or "codex", "login", "status"], "not logged in", DRIVE_HIDES)

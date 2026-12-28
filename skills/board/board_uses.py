@@ -31,6 +31,7 @@ import board_keep
 import board_knowledge
 import board_list
 import board_passed
+import board_skills
 import board_waits
 from board_cards import Refused, label_of
 
@@ -41,7 +42,7 @@ WORDS_IN_COMMON = 2        # one is chance: "start", "build" and a name stand in
 SAID_KEPT, WHY_MAX = 20, 300
 ASKS_KEPT = 50             # open questions of one entry. The oldest stay
 CALLS_AN_HOUR = 20
-CHANGES = ("save", "ice", "unice", "delete")   # after which the files with the whole list are written again
+CHANGES = ("save", "ice", "unice", "delete", "true")   # after which the files with the whole list are written again
 
 
 # What the page and a session ask for and do. What concerns the entries themselves is board_keep's.
@@ -58,7 +59,12 @@ def asked_for(server, query):
         drop_gone(store)
         for entry in found["entries"]:
             entry["uses"] = uses_of(store, entry)
-        found.update(list=dict(board_list.numbers(project, found["entries"]), last=board_hooks.last_list(store.data_dir.parent)), silent=silent(store))
+        asked = to_confirm(store, found["entries"], datetime.now(timezone.utc))
+        for entry in asked:
+            entry["old"] = True
+        found["toConfirm"] = len(asked)
+        everywhere = {entry["name"] for entry in found["entries"] if board_skills.is_everywhere(entry.get("copies") or [])}
+        found.update(list=dict(board_list.numbers(project, found["entries"], everywhere), last=board_hooks.last_list(store.data_dir.parent)), silent=silent(store))
     return found
 
 
@@ -86,7 +92,7 @@ def act(server, body, person):
 
 # The counts of an entry.
 
-NOTHING = {"opened": 0, "helped": 0, "wrong": 0, "last": "", "yours": None, "asks": [], "said": [], "right": ""}
+NOTHING = {"opened": 0, "helped": 0, "wrong": 0, "last": "", "yours": None, "asks": [], "said": [], "right": "", "rightAt": ""}
 
 
 def held(store, entry):
@@ -216,7 +222,7 @@ def right(store, body):
     entry = seen_by_the_person(body)
     with store.lock:
         yours, over = held(store, entry)["yours"], {"right": entry["words"], "asks": []}
-        keep(store, entry, yours=dict(yours, before=over) if yours and yours["said"] == "helped" else None, **over)
+        keep(store, entry, yours=dict(yours, before=over) if yours and yours["said"] == "helped" else None, rightAt=board_knowledge.now_text(), **over)
         return {"uses": uses_of(store, entry)}
 
 
@@ -270,6 +276,40 @@ def is_silent(store, card):
     session = card.get("owner") or store.home_session()
     adapter = store.driver.adapter_of(session) if store.driver and session in store.driver.driven_names() else None
     return bool(adapter) and not getattr(adapter, "SHELL_REACHES_BOARD", True)
+
+
+# Old entries, which come back to the person as a question: still true? It stands on the entry in the drawer, as after a "wrong".
+
+ASKED_AT_ONCE = 3
+SOON_OLD, OLD, HELPED_LATELY = timedelta(days=30), timedelta(days=90), timedelta(days=30)
+
+
+def to_confirm(store, entries, now):
+    """The entries that ask the person whether they are still true: at most ASKED_AT_ONCE, those first that were confirmed longest ago. Not a rule, not words that ask for something
+    already, and not one that helped lately. The uses are those on this board."""
+    with store.lock:
+        old = [(board_knowledge.last_yes(entry), entry["name"], entry) for entry in entries if entry["here"] and is_old(entry, held(store, entry), now)]
+    return [entry for _, _, entry in sorted(old, key=lambda one: one[:2])[:ASKED_AT_ONCE]]
+
+
+def is_old(entry, found, now):
+    before = lambda age: board_knowledge.iso(now - age)
+    if entry["kind"] == "rule" or not entry["confirmed"] or entry["broken"] or entry["onIce"]:
+        return False
+    yours = found["yours"] if found["yours"] and found["yours"]["words"] == entry["words"] else {}
+    if yours.get("said") == "wrong" or any(one["words"] == entry["words"] for one in found["asks"]):
+        return False
+    if any(one["said"] == "helped" and one["at"] > before(HELPED_LATELY) for one in found["said"] + [yours] if one):
+        return False
+    said_right = [found["rightAt"] if found["right"] == entry["words"] else "", yours.get("at", "") if yours.get("said") == "helped" else ""]   # an answer to another question about it
+    since = max([board_knowledge.last_yes(entry)] + said_right + ([found["last"]] if entry["kind"] == "recipe" else []))
+    return since < before(SOON_OLD if entry["kind"] == "finding" and entry["soonOld"] else OLD)
+
+
+def count_to_confirm(store, project):
+    """For the morning digest."""
+    entries = [board_keep.short(entry, project) for entry in board_knowledge.listing()]
+    return len(to_confirm(store, entries, datetime.now(timezone.utc)))
 
 
 # What happened on a day.

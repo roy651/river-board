@@ -139,6 +139,15 @@ class SendTest(test_notes_0430.NotesTest):
         self.assertTrue(wait_until(lambda: len(self.incoming(bob)) == 3, 20))
         self.assertEqual(len(self.sent_events("bob")), 3)
 
+    def test_an_action_that_is_only_a_note_closes_with_it_whatever_its_options(self):
+        alice, _, _ = self.three()
+        self.note_ask(alice, "sent", kind="action", options=["Sent", "Change it"])
+        self.note_ask(alice, "steps", kind="action", options=["Done"], blocks=[{"t": "note", "v": "The release is out."}, {"t": "code", "v": "git push"}])
+        status = lambda item_id: alice.docs("items")[item_id]["data"]["status"]
+        self.press(alice, "sent", to=["bob"])
+        self.press(alice, "steps", to=["bob"])
+        self.assertEqual((status("sent"), status("steps")), ("closed", "open"))
+
     def test_a_draft_that_was_changed_is_refused(self):
         alice, _, _ = self.three()
         self.note_ask(alice)

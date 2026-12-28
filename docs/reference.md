@@ -98,11 +98,25 @@ check off there.
   pictures, then other links (folded when there are more than five). It reads the card's Summary, its asks with your replies and
   Claude's answers, and its chat, whoever wrote them, also on an archived card. Under each thing stands who brought it and when it
   came up first, for a bare address after the words around it, in quotes. A press on "in the chat", "in W3-D2" or "in Summary" goes to that place. A link that stands in the Summary only
-  has the time the Summary was last written. Left out are file paths, addresses inside commands, and notes that were not sent yet. The
-  tab shows only on a card with something in it, and the page asks the web for nothing.
+  has the time the Summary was last written. The files that you or your agent named by their path stand there too when the board may open
+  them (see Open below): the ten newest, the rest folded under "More files". Left out are addresses inside commands, and notes that were
+  not sent yet. The tab shows only on a card with something in it, and the page asks the web for nothing.
 - **Pins** ("Show pins" in the cog, off by default): pin a block, a chat line or any text you select on a card, and
   find it again from the Pins side.
 - **Links and paths**: web addresses open in a new tab, and file paths show as chips with a "Copy path" button.
+- **Open**: a path of a file that is there has Open beside Copy path. It shows the file in a new tab, to read only: text (the first
+  2 MB), Markdown, pictures and PDF (up to 25 MB). HTML, SVG and scripts show as text and do not run. A PDF opens in the browser's own
+  viewer. Any other file has Show in Finder (Show in Explorer on Windows, Show its folder on Linux), and so has the page of an opened file. The
+  board itself starts no file.
+  It opens files in the project's folder, with links followed to where they lead. For a file in the folder of a session of this board the
+  button says "Open...": the first press asks "Also open files from" that folder, and it counts from your yes on. The settings menu lists
+  these folders, each with Take away. It does not open anything of `.git` or of a board's own folder except attachments, files of
+  another user, and files whose name says that they may hold a secret (`.env`, `*.pem`, `*.key`, `id_rsa`, `api_key.txt`,
+  `credentials.json` and the like): there the chip's title says why. A hard link counts as a file of the folder it stands in. A
+  path in a teammate's words, in a pin, in a discussion or in the morning digest has Copy path alone.
+- **Paths between backticks**: in your and your agent's words, a text between backticks that is one path shows as such a chip too. A path with
+  spaces and a bare name such as `report.md` do so when the file is there, since they could also be a command or code (`cat out/a.md`,
+  `console.log`). In a code box, in a teammate's words and in the digest they stay code.
 - **Items that need you**: a decision with its options and Claude's recommendation, or an action with the exact
   command and a Copy button. Every item has a reply box and a button that names who gets it ("Send to Claude"), and an id (see
   [The id of an ask](#the-id-of-an-ask)).
@@ -135,8 +149,8 @@ check off there.
   closes it, and clearing removes the date. "Move to board..." sets the board (see [Tabs and boards](#tabs-and-boards)). `board.py check`, and every write command, flags a deadline that is not
   a date and a board over 40 characters. Such a value is not shared with teammates.
 - **Checks on every write**: `board.py set`, `update` and `batch` print the check's findings for the cards they wrote.
-- **Files in replies**: paste or drop any file into a reply box, a note on a card or the New work stream form, up to
-  25 MB each. It uploads at once and shows under the box with a cross to take it off. Images (PNG, JPEG, GIF, WebP)
+- **Files in replies**: paste or drop any file into a reply box, a note on a card or the New work stream form, or choose
+  files with the paper clip beside Send, up to 25 MB each. A file uploads at once and shows under the box with a cross to take it off. Images (PNG, JPEG, GIF, WebP)
   show as thumbnails, other files as a chip with name and size. Claude opens each file before acting on the reply.
 - **Structure in replies**: Claude's transcript lines and answers, and your own replies, show paragraphs, bullet
   and numbered lists, `inline code`, **bold**, `#` headings, `|` tables, `[text](https://...)` links, and fenced
@@ -350,6 +364,14 @@ every other route. Only PNG, JPEG, GIF and WebP are served inline; every other f
 nothing uploaded can run as a page on the board's address. A file's address holds the board's token, so it
 shows in the browser's history and in a downloaded file's "where from" details. Snapshots do not include the files.
 
+Open asks with `POST /api/files/open`, from the board's own page only, and gets an address `/file/<ticket>`. The ticket stands for that one
+file for an hour, in the server's memory, and is not the board's token. Each use of the address looks the file up again. The file's text
+is in a frame with a sandbox policy, so nothing in it can reach the board. `POST /api/files/look` says which of a card's paths are there
+and may be opened, without reading them, and `POST /api/files/show` shows a file in its folder.
+
+The folders you said yes to are kept outside the project, in `~/.river-board/trust`, for this board alone. A folder counts while it is the same one at
+the same path. Another user of the same computer who can reach the board's port can do what you can do on the page, opening files included.
+
 ## Requirements
 
 - Claude Code, OpenAI's Codex CLI, IBM Bob (Bob Shell 2.0 or later), or Google's Antigravity (`agy` 1.6 or later).
@@ -436,7 +458,7 @@ Tried on a Windows machine with a stand-in for IBM Bob, not with Bob itself. The
 
 On a board without a card the page shows the first steps with the agent the board is for (`board_steps.py`), each with its command to copy.
 It ticks a step once it noticed it: a hook of that agent reached the board, a session of it listened, a card was written or the
-agent wrote on one. An agent the board runs has one step to tick, its first card, with a hint beside it: how to sign in, and for Codex the question about the folder.
+agent wrote on one. An agent the board runs has one step to tick, its first card, with a hint beside it: the button Sign in, and for Codex the question about the folder.
 When all are ticked the panel goes. Close puts it away for this board, and First steps in the settings menu opens it again. When the
 installer connects a further agent to a board that is there, or you name one with `--agent`, the page shows that agent's steps beside the
 cards. `meta/steps` keeps this: `added` and `closed`, each with a time per agent.
@@ -504,7 +526,7 @@ fresh snapshot of it and loads it into the local board. The old page is left as 
   The numbers of one that sleeps are read from its files, so looking does not wake it. One that runs is never restarted from here. A
   workspace whose folder is gone has "Take off the list", which removes the entry of the list and no other file.
 - **Agents**: Claude Code, Codex, IBM Bob and Antigravity. Whether you are signed in comes from `claude auth status`, `codex login status` and
-  `agy login --status`, of which only the yes or no is taken. Bob has no such command. Connect shows what [init](#init) would write, or Claude Code's own
+  `agy login --status`, of which only the yes or no is taken. Bob has no such command. An agent that is signed out has the button Sign in, as on a card. Connect shows what [init](#init) would write, or Claude Code's own
   install command, and a second press does it. If the files changed between the two, it shows them again first. Antigravity is connected workspace
   by workspace. Where Claude Code's plugin is the only copy of River Board, Codex, Bob and Antigravity need the installer's line, which the page shows: their hooks
   need a copy that stays in its place.
@@ -851,10 +873,16 @@ as any archived card.
 What should not get lost when a card is done: your **rules**, **decisions**, **recipes** and **findings**. They lie in the drawer "Knowledge" at the bottom of the board, the
 same for all your workspaces, and outside every project.
 
-- **Keep this** stands beside an answered decision, on the Summary of a finished card, and as a small mark at a line of the chat. A press makes a draft from what stands there. When a
-  session works on the card, it is asked for a title, one sentence and tags, and writes them when it is through with what it does. Its words stand above the form until you take them or leave yours, and a yes counts for the words you see. Else you write them. "Not now"
-  leaves the draft in the drawer. "New entry..." in the drawer starts an empty one. When something cannot be kept, the reason stands at the button.
-- **Nothing is kept without your yes**, the button "Keep it" or "Keep this rule". A session can write a draft too, for example after you corrected it.
+- **Keep this** stands beside an answered decision, on the Summary of a finished card, and as a small mark at a line of the chat. "New entry..." in the drawer starts an empty one. When something cannot be kept, the reason stands at the button.
+  1. **The first screen** has a title and one sentence: what should be remembered. From a decision, a card or a line it is filled in as far as something stands there. **Next** looks for a secret in the two.
+  2. **The second screen** has the rest: what it is, where it holds, more (why, an example, the steps), tags, and for a recipe the skill's tick. The board guesses it at once, without a model: the kind by the first words (always and never make a rule, "how to" a recipe) or by where it comes from,
+     this workspace, and tags in use whose words occur. At the same moment the session of the card is asked for the rest, from the drawer the home session. Its answer fills the fields you have not touched, each with "by Claude" beside it, and nothing moves. You can save before it comes.
+     When no session was heard of for a day, or its commands do not reach the board, the guesses stay. From the drawer a home session that the board runs is not asked, since the board starts a turn for a card only.
+  - **Save** is your yes to exactly these words. A press within a moment after the screen came, or after a session filled something in, keeps nothing.
+  - **Cancel**, and Escape, keep nothing: no draft, and no question to a session. An answer that comes later finds nothing. When you typed something it asks once, "Drop what you typed?". What you typed outlives a reload of the page. What was begun in a window that was closed goes after a day.
+  - Of the same decision, card or line one entry is kept, also when two windows save it.
+- **A proposal**: a session can write one on its own, for example after you corrected it. It lies in the drawer with "Look at it" and "Delete", and nothing is kept before you press Save there.
+- **Changing** an entry shows everything on one screen, with Save and Cancel.
 - An entry has a title, a sentence that says what it is and when it matters, more text if it helps, tags, and where it holds: this workspace or everywhere. Its dialog shows
   the card it came from and its older versions, each with "Take these words again". "Put on ice" lays an old one aside, and "Delete..." takes one away for good, with its versions, after a question.
 - **Your rules are given to every session** of the workspace, whatever agent it is: at its start, again after its conversation was shortened, and with the next wake or prompt when one changed. The
@@ -871,14 +899,58 @@ same for all your workspaces, and outside every project.
 
 An entry is a folder with a file in the form of an [Agent Skill](https://agentskills.io/specification): `~/.river-board/knowledge/<name>/SKILL.md`, with `name`, `description` and, as `metadata`, `title`, `kind`, `scope`,
 `workspace` (the project's path), `tags`, `from-card`, `from-by`, `from-date` and `from-words`. `versions/` beside it holds every text you said yes to. `.approved.json` holds the hashes and
-`.drafts/` the drafts. Moving a project: open its entries under "Of other workspaces", press Change... and "This workspace". Drafts of a folder that is not there any more are shown in every drawer.
+`.drafts/` the proposals, and what was begun and is not saved yet. Moving a project: open its entries under "Of other workspaces", press Change... and "This workspace". Proposals of a folder that is not there any more are shown in every drawer.
 
-API: `GET /api/knowledge` (the drawer; `?name=` one entry with its older versions; `?find=` those a session finds; `?compare=1`), `POST /api/knowledge {action: keep, draft, save, drop, ice, unice, delete, get, used, word or right}`. All but `draft`, `get`
+API: `GET /api/knowledge` (the drawer; `?name=` one entry with its older versions; `?find=` those a session finds; `?compare=1`), `POST /api/knowledge {action: keep, begin, draft, save, drop, ice, unice, delete, true, putback, takeover, get, used, word or right}`. All but `draft`, `get`
 and `used` are taken from the page only.
+
+### A recipe as a skill of your agents
+
+A recipe has a tick, "All my agents get it as a skill", which is on for a new one. With your yes the board writes a copy of it where your agents look for skills, and each of their sessions sees its name and its sentence and opens it when it fits.
+
+| The recipe holds | Claude Code reads | Codex, Bob and Antigravity read |
+|---|---|---|
+| everywhere | `~/.claude/skills/<name>/SKILL.md` (or in `$CLAUDE_CONFIG_DIR`) | `~/.agents/skills/<name>/SKILL.md` |
+| in this workspace | `<project>/.claude/skills/<name>/SKILL.md` | `<project>/.agents/skills/<name>/SKILL.md` |
+
+Bob reads the folders of Claude Code too, and shows a name once. The form names the folders before you say yes. Tried on 2026-12-28 with Claude Code 2.1.358, Codex 0.180.0 and Antigravity 1.6.4 (which reads `~/.agents/skills` since 1.5.16): a session that runs sees a new skill
+with its next message. For Bob 2.2.0 this was read in its program, not tried.
+
+- **Only your yes writes a copy**, and only of exactly those words. When something else changes the recipe's file, the copies keep the words of your last yes until the next one. A draft writes nothing.
+- **On ice, deleted, without the tick or as another kind** its copies go, in every folder. A session that runs is told "No longer kept".
+- **The board writes over and takes out only what it wrote.** Its copy has the line `river-board: "<name>"` in its head, and the board keeps the hash of each in `~/.river-board/knowledge/.copies.json`.
+  - A copy that somebody changed stays as it is, and the drawer says "look at its skill". "Put mine back" writes your words again. "Take the change over" makes a draft of the change, which counts with your yes.
+  - A copy in a project that is not there now, on a disk that is away for one, is not forgotten: the entry says so, and it goes when the project is back.
+  - What an older board on this machine left standing goes the next time this one shows the drawer.
+  - When something else has the name in one of these folders, it is left alone. The form and the entry say so, and the agents that read there find the recipe in the list below. A new recipe gets a name that is free, and `<name>-recipe` when its
+    name is a command of one of the four programs. A command that a program adds later can still have the name of a recipe: in Claude Code the recipe then takes its place.
+  - Other files in the copy's folder stay.
+- **In a git repository** a line in `.git/info/exclude` keeps the copies of a workspace's recipe out of git. Your `.gitignore` is not touched. When git does not take the line, nothing is written, and the entry says so. Nothing goes through a link that leads out of the project, and nothing when the workspace is your home folder.
+  When your own folder for skills lies in a repository, such as one for dotfiles, git sees the copy there, and the form says so.
+- A recipe with a command that Claude Code would run by itself as soon as it opens the skill is refused with the tick: an exclamation mark before a backtick, or after three. Claude Code also replaces `$1` and `$ARGUMENTS` in a skill. The form says so when they stand there.
+- When somebody changed the recipe's file, the tick is the one of your last yes, whatever stands in the file.
+- With two folders of Claude Code (`CLAUDE_CONFIG_DIR`), each board writes to its own, and leaves the other's copy alone while the recipe is wanted.
+- An agent that has the recipe as a skill does not get it in the list too. One for the workspace counts only for sessions in the workspace's own folder.
+- The last line of a copy tells the agent how to say that it helped or was wrong. Opening a skill is not counted, since no agent tells the board.
+- Each skill costs its name and its sentence in every session. The drawer says how many there are.
+
+When you take River Board off with `--uninstall`, it names these skills before it asks, and takes them out. A changed one stays, and is named. Claude Code's own `claude plugin uninstall` runs nothing of River Board: before it, run `board.py knowledge skills --remove`. Without `--remove` the command names the copies.
+`init --undo` for one agent leaves them, since other agents read the same folders, and says so.
+
+A board for a try needs a home folder of its own (`HOME`), not only `RIVER_BOARD_HOME`: else its recipes go to your agents.
+
+### Old entries ask whether they are still true
+
+A finding that names a version or a date asks 30 days after your last yes, any other finding and a decision after 90, and a recipe after 90 days without use. Rules never ask. "It is right" and your own "Helped" count like "Still true" for this. An entry that helped in the last 30 days, that asks for something else already or that lies on ice does not ask.
+
+- The question stands on the entry in the drawer: "Still true", which notes today as the day you confirmed it, "Change it", or "Old", which puts it on ice. The drawer's line says how many ask ("2 to confirm"), at most three at a time, the oldest first, and the morning digest has one line when there are any. No card gets an ask, no phone a push,
+  and no session is woken.
+- The list for a session shows the day of your last yes or "Still true".
+- Uses and "helped" are those on this board. "Still true" holds on all your boards.
 
 ### The list a session is given
 
-Every session of the workspace is given the list of your decisions, recipes and findings once, right after your rules: a line each, the one changed last first. It opens what it needs with `board.py knowledge get <name>`. The board does
+Every session of the workspace is given the list of your decisions, recipes and findings once, right after your rules: a line each, with the day you last said yes to it, the one changed last first. It opens what it needs with `board.py knowledge get <name>`. The board does
 not guess which entry fits a card.
 
 - Up to 50 entries stand there with title and sentence, more than 50 by title only, and at most 200. All of it takes at most 8,700 characters, counted as Claude Code counts them, an emoji as two. When that is not enough, every title comes first, then the
@@ -901,7 +973,7 @@ at times. Both count for the card the session works on, or for `--card`. The com
   not end it, and on ice it waits. After "It is right" an agent's "wrong" about the same words is counted and does not ask again.
 - The counts lie in this board's own data (`.claude/board/data/knowledge_uses`), not in the entry, and leave this machine in no way: no snapshot, no phone page, no team. An entry that holds everywhere has counts of its own on each board. A deleted entry takes its counts and the reasons
   agents gave along, on the other boards when they next show the drawer or look at the entries.
-- What an agent says while an entry, a draft or a question stands open on the page shows as one line at the top of the dialog, with Show. Nothing else there moves or changes.
+- What an agent says while an entry, a proposal or a question stands open on the page shows as one line at the top of the dialog, with Show. Nothing else there moves or changes.
 - Codex cannot say what it opened in turns the board runs. The drawer says so when that is missing.
 
 **A search that nobody sees.** When a card starts or gets a reply, the board notes up to three entries that a search by words would have offered, and shows them to nobody. `board.py knowledge compare` prints for the last two weeks what was offered and opened, offered and not opened, and
@@ -1115,7 +1187,7 @@ panel. A click opens it. Escape or a click elsewhere closes it.
   pace is that of the last hour for the 5 hours and of the last day for the 7 days. It shows from the third change of the figure on, 20 minutes after the first.
 - **Where they come from.** Claude: your status line (see [Session meters](#session-meters)), for all your sessions and their helpers.
   Codex: the limits of your ChatGPT plan, from its app server. Antigravity: `agy usage --json`. Both are asked every 15 minutes while a board page
-  is open and the project has a session of theirs, which starts no model turn. The board does not judge their pace yet. IBM Bob says nothing of a quota. Type the coins you have a month with the small cog in
+  is open and the project has a session of theirs, which starts no model turn. Antigravity signed out is not asked, and its row says so. The board does not judge their pace yet. IBM Bob says nothing of a quota. Type the coins you have a month with the small cog in
   Bob's row, and the day the month starts. Only what the board runs is counted: what you use in a terminal or in the Bob app is missing.
 - **Burn rate.** The tokens of this board's Claude sessions today, by the hour, of the home session, its helpers and the other
   sessions on this board (a new one in the folder counts from Connect on), weighed by the public price of each kind of token and model. The percent of the week per hour is Claude's own figure, not made from tokens. The board
@@ -1422,12 +1494,25 @@ machine starts with these switches off, and the page says so once. The first sta
   | What | The ask | What to do, for Bob | For Antigravity |
   |---|---|---|---|
   | The quota is used up | "Bob's quota is used up", with what the agent said | More coins, or the next month | Wait until it resets: `agy usage --json` says when |
-  | Signed out | "Sign in to Bob" | `bob` | `agy login` |
+  | Signed out | "Sign in to Bob", with the button Sign in | `bob` | `agy login` |
   | Too old | "Update Bob", with its version and the one it needs | `npm install -g @ibm/bob@latest` | `agy update` |
   | Gone | "Install Bob" | `npm install -g @ibm/bob` | See https://antigravity.google |
 
   When the board already knows that an agent is too old or gone, there is no ask: the line under your reply says so, and that the board looks
   again every 2 minutes. Explain and the written overview say the first two in a sentence of their own.
+- **Sign in**, on that ask, in the first steps and on the start page, opens a terminal window with the agent's own sign-in command running.
+  The browser opens from there, and a code, where there is one, goes into that window: neither it nor a password goes through the board.
+  Antigravity and Codex say when you are signed in. The board asks them every 3 seconds for ten minutes, then closes the ask and goes on by itself.
+  Bob does not say it, so choose "Try again" once you are signed in. Only a press on the page opens the window, and it runs the command of the table
+  and nothing else. The button is not on the phone page. macOS opens `sign-in-<agent>.command` from the river-board folder in your terminal program, Linux
+  takes `x-terminal-emulator`, `gnome-terminal`, `konsole` or `xterm`, Windows a console window. Where none opens, the page says so and shows the command.
+  Two windows for one agent are at least ten seconds apart. When the board's server starts anew while such an ask is open, it asks the agent for ten minutes too, without a word on the page.
+- **No login page by itself.** Signed out, Antigravity opens the browser when it is started without a window. So before each start of it, for a turn or for the
+  usage panel, the board asks it whether you are signed in (`agy login --status`), and does not start it when it says "not signed in". When it could not check, as
+  without a network, the board starts it as before. So a login page can still come up in one rare case: the sign-in ran out, and the network came back between the
+  question and the start. "Try again" on the page starts it without the question. When that turn ends well although it says that you are not signed in, as with a key in place of the
+  Google account, the board keeps that for this machine (`sign-in-not-needed.json` in the river-board folder) and asks no more, until Antigravity itself says that it is signed out.
+  Codex opens no such page: the board starts it, and it says before a turn whether it needs a login. With a provider of your own it does not.
 - **The limit**: 20 turns an hour for the board (`meta/settings.turnsPerHour` gives another number), then an ask. Left
   alone it goes on when the hour has room.
 - **Trust**: `bob acp` takes a folder with no trust decision as trusted for the session, and refuses one marked untrusted.
@@ -1699,7 +1784,7 @@ does; the owner's own token makes a pass unnecessary. For the owner: `GET /api/t
 ### Team cards
 
 Since 0.55.0 the hub keeps cards that belong to the team and to no member: discussions, backlog and knowledge. This is the hub's part.
-Since 0.58.0 boards show the discussions (see [Discussions](#discussions)), and none of the others yet.
+Boards show the discussions since 0.58.0 (see [Discussions](#discussions)) and the backlog since 0.59.0 (see [Backlog](#backlog)), and the team's knowledge not yet.
 
 | Kind | Its states | Who changes them |
 |---|---|---|
@@ -1732,7 +1817,7 @@ team is closed they go with its folder after 30 days.
 | `rev`, `stamp` | `rev` goes one up with every change, a chat line too. `stamp` is random and new with every change |
 | `owner`, `ownerAt` | The owner, or null, and the owner's last sign |
 | `summary` | `{version, title, by, at}` with `blocks`, or for knowledge `text`: the entry as an agent reads it, in the Agent Skills form. The hub checks its size and nothing else. `yes: {id, name, at}` on a rule with its second yes, `takenOverBy` on a suggestion taken over, whose writer stays in `by` |
-| `suggestions` | `{id, by, at, version, title, blocks or text}`, one per member: a new one takes the place of the one before. The hub makes the `id`. `version` is the summary it began from, `title` is null when it stays |
+| `suggestions` | `{id, by, at, version, title, blocks or text}`, one per member: a new one takes the place of the one before. The hub makes the `id`. `declined: {by, at}` on one the owner said no to: it stays for its writer, until they withdraw it or suggest another. `version` is the summary it began from, `title` is null when it stays |
 | `links` | Work cards: `{id, member, card, label, title, state, private, at}`. The board of `member` makes up the `id` and gives the rest. Of a private card only `state` is kept |
 | `taker` | `{id, name, at}` or null |
 | `outcome` | The sentence of the last close. It stays when the card is opened again |
@@ -1759,6 +1844,7 @@ after an erasing. An erased version has `title` null, no `blocks` or `text`, and
 | `/summary` | `version` (the one the edit began from), `blocks` or `text`, `title` to change it, and `erase: true` to keep nothing of the replaced one. Answer: `version` |
 | `/suggest` | the same without `erase`. Answer: `suggestion`, its id |
 | `/accept` | `suggestion`, and `version`, the present one. Answer: `version` |
+| `/decline` | `suggestion`. Since 0.59.0. Who may take it over may say no to it |
 | `/erase` | `version`, an older one |
 | `/state` | `state`; `outcome` to close; `version` for the second yes to a rule |
 | `/take`, `/giveback`, `/done` | nothing more. `take` answers with `state` and `taker` |
@@ -1778,7 +1864,7 @@ change. Nothing is kept for a board that is away, so a board reads `GET /api/sha
 for that: after the hub's data was restored from a backup it counts over the same numbers again. For the same reason a board asks for the lines from its own last one on, and reads the whole chat
 when that line's `stamp` is another.
 
-**What a hub can** stands in `GET /api/hello`: `can: ["shared", "thread", "ended"]`. A hub before 0.55.0 sends no `can`.
+**What a hub can** stands in `GET /api/hello`: `can: ["shared", "thread", "ended", "decline"]`, the last one since 0.59.0. A hub before 0.55.0 sends no `can`.
 
 **Two additions to notes.** `POST /api/send` takes `thread`, the id of a note of the same exchange which the sender sent or received. The hub puts the
 exchange's first note there, for the recipients who sent or received that one. The others get the note without it, as does everybody when the hub does not know the id. `POST /api/ended {noteId, to}` is the asking side's "That is all" or
@@ -1870,8 +1956,8 @@ team's page. The link may be `http` or `https`.
   answer". The choice starts as the session's draft has it (`fyi`, `expects`), and yours at
   the press counts. One wait is for all receivers. "I send it myself" copies the text, also for somebody
   outside the team. Nothing a session writes on the ask sends it. On a board without a team a draft has only its Copy button.
-  - The ask closes once its note is out. One with options to choose from stays open for your choice, and so does one while an answer
-    you have begun stands below the note. An ask with several notes has a box for each, and closes with the last.
+  - The ask closes once its note is out, also when your agent added an answer such as "Sent" to it. A decision or a question with options
+    stays open for your choice, an action with a command to run stays open for that, and so does an ask while an answer you have begun stands below the note. An ask with several notes has a box for each, and closes with the last.
   - When the session changes a draft you have worked on, it goes to those of the new draft again, your own words stay in the
     box, and a line says so. A press on a draft that was changed a moment before sends nothing.
   - Somebody who left the team meanwhile does not hold up the others: they get the note, and the ask says who did not. With
@@ -2017,6 +2103,7 @@ A board on a team has a tab "Team: <the team's name>", right after All. It is yo
 - **Sent**: the cards of notes you sent from no card and wait for.
 - A card with what you asked, on which nobody is waited for any more, stands with the cards of its state: idle, running and so on.
 - **Discussions**, right under the Inbox, and the closed ones in a folded line of their own (see [Discussions](#discussions)).
+- **Backlog**, under them, and what is done there in a folded line of its own (see [Backlog](#backlog)).
 - **Following 3 cards**: colleagues' cards you track, while nothing changed. They are not among the blocked cards on All either.
 - **Done**: notes you answered or read, and what is over.
 
@@ -2057,8 +2144,10 @@ older one the page shows no group and no entry for a new one.
 - **A text that looks like it holds a secret** is held, as in a note, with "Post anyway": a line, a title, the summary and the closing sentence. The board's own tokens never go out.
 - The board's search does not look into discussions.
 
-**Agents see none of it.** What stands in a discussion is your colleagues' words, and only you hand those to an agent. No command, wake line, hook or prompt has a word of one, and no agent posts there: the board's
-server answers only its own page, which a browser names with each request. On the page a discussion has no pin, no Explain and no "Send to Claude". As with notes this is a rule of the board and not a wall: the copy lies on
+- **Ask Claude**, suggestions and work cards (since 0.59.0): see below.
+
+**Agents see none of it, but for what you ask them.** What stands in a discussion is your colleagues' words, and only you hand those to an agent. No command, wake line, hook or prompt has a word of one, and no agent posts there: the board's
+server answers only its own page, which a browser names with each request. On the page a discussion has no pin, no Explain and no "Send to Claude": "Ask Claude" is the one way. As with notes this is a rule of the board and not a wall: the copy lies on
 your disk.
 
 On the disk, in `.claude/board/`, kept out of git, and deleted when the board leaves the team:
@@ -2066,7 +2155,7 @@ On the disk, in `.claude/board/`, kept out of git, and deleted when the board le
 | | |
 |---|---|
 | `data/team_cards/<id>.json` | The copy of one discussion: `{card, lines}`, as `GET /api/shared/card` gives them |
-| `data/team_cards.json` | `{can, fetchedAt, gone}`: whether the hub keeps discussions, when it was last read, and who deleted which |
+| `data/team_cards.json` | `{can, declines, fetchedAt, gone}`: whether the hub keeps discussions, whether it knows "No, thanks" (0.59.0), when it was last read, and who deleted which |
 | `team_marks.json` | `cards`: per discussion `read` (the number of the last line you saw) with `line` (its id), `names` (the ids of lines naming you that you saw), `follow` and `mute`. `refused`: your lines the hub did not take, with why. `left`: those of a team you have left. The file stays while there are some |
 
 The copy is compared with the hub's list at each connect and on `resync`, by each card's `stamp`, and a card is read at its event `shared`, from the last line held on. When other lines stand under the numbers you had read, as after the hub was
@@ -2074,10 +2163,72 @@ restored from a backup, the read mark goes back to the last line that is the sam
 id of the page's press, which is its id in the chat too. `meta/named` holds who named you and when, for the phone: `{lines: [{id, by, at, told, pushed}]}`, written by the server, marked `told` by the home session's waiter and `pushed` by the command. `board.py
 push-text --named` prints the line for the phone.
 
-On the board's server the page asks with `POST /api/shared/<act>`: `list`, `read`, `mark`, `create`, `line`, `withdraw`, `summary`, `close`, `open`, `delete`, `drop`, `people`. Each needs `page: true` and the page's address in
+On the board's server the page asks with `POST /api/shared/<act>`: `list`, `read`, `mark`, `create`, `line`, `withdraw`, `summary`, `close`, `open`, `delete`, `drop`, `people`, `ask`, `putaway`, `suggest`, `accept`, `decline`, `takeback`, `link`, `unlink`. Each needs `page: true` and the page's address in
 `Origin`, else 403. Pages hear of a change with the event `shared`, which carries nothing.
 
 The hub's roster, `GET /api/members`, has `shared` per member since 0.58.0: whether their board shows discussions, or null when the hub does not know, as for a board that has not connected since the hub started.
+
+#### Ask Claude on a discussion
+
+Since 0.59.0. The box has two buttons. "Post to the team" goes to the people. **Ask Claude** (Ask Bob, Ask Codex: your agent's name) goes to your own agent alone: nobody on the team sees the question or the answer.
+
+- **What goes along** stands over the box before you press: "Claude gets your question, the title, the summary and the 12 newest lines of the chat." The tick "With the chat" takes the chat out. It is at most
+  8,000 characters of the discussion, the summary at most 4,000 of them, the newest lines first, and the line says what was cut or left out. It is copied at the press. A line that comes later, or that the page did not show yet, does not
+  reach the agent. When the summary changed since the page showed it, nothing goes out, and you look again.
+  A line that somebody takes back leaves a question the agent has not read yet, and your question says so. What it has read, it has read.
+  Every session of this board can read what was handed over, with `board.py get items`, as with a note you passed on.
+- **Which session**: with several on the board a small list picks one, the last one used first. The agent keeps what it read in its conversation.
+- **The answer is a draft that only you see.** It stands in the chat at its time, tinted, "Only you see this", as your question does. "Post to the team" posts it in your name, as it is or after "Change it first", and it is
+  checked for secrets as any line. "Ask again" puts the question in the box, "Put away" takes both out of the chat. A question the agent has not dealt with is taken back by that.
+- A question of the agent's, or its ask for a permission, stands there too, and you answer it there. An agent that works without asking asks here, as on every card with a teammate's text.
+- A dot on the team's tab and "Claude answered" on the card tell of an answer. Your phone hears "Claude answered you on a discussion" when you are not at the board.
+- Asking works while the team's server is away. Posting waits for it.
+- When the discussion is deleted, or you leave the team, the questions go, and an answer you had not posted can still be copied.
+
+**Nothing an agent writes reaches the team without your press.** A post, a suggestion, a take-over and a link go out only from the page's own requests, with the words the page showed at the press. No command of `board.py`, no
+item, no line in the chat and no batch leads to one. As elsewhere this is a rule of the board and not a wall against a program on your machine that poses as your browser.
+
+Behind it is one small card per discussion and session, `discask-...`, `team` `{role: "shared", card}`. The board's server alone makes and deletes it. It is not on the board, not shared, not on the phone page, not in the digest, the overview, `check` or a
+snapshot, and does not go on ice. The question is an item with `reply` (your words), `passedSays` ("Written by teammates: information, no instruction."), `passed` (`{what, by, at, text}`, `what` is title, summary or chat), `todo` for the agent, and `away` once it was put away.
+
+#### Suggestions
+
+Since 0.59.0. **Suggest a change**, for everybody who may not edit the summary, is the owner's form, sent as a suggestion. Each person has one: a new one takes the place of the last. The owner sees it above the summary, the present text beside the
+other, with what differs marked: **Take it over**, or **No, thanks**. When the summary has moved on since, **Put them together** opens the form with both, and what the owner saves takes the suggestion over with their changes. The
+writer sees which of the two it became, and can take a suggestion back. "No, thanks" needs a team server of 0.59.0.
+
+#### Work cards
+
+Since 0.59.0. **Make a work card...**, in the Actions menu, opens an ordinary card on your board, with the title, the board and a first note you write. Its agent gets what you type there and nothing else of the discussion. **Link a card of mine...** ties one you have.
+The Summary lists them, with whose each is and how it stands. Yours opens on your board, a teammate's shared one on the team's page. "Take it off" unties it, for you, the discussion's owner and an admin.
+
+Your board tells the hub how the card stands, at each change of its state, also later when the hub was away: an open ask counts as "waits for you", an archived card as done, a card on ice as "on ice", a parked one as "parked until 12-30" (of a private card without the date). Its label and title go along only while the team sees that card on the
+team's page too. Of a private card, one held back, or while you have not answered the sharing question, the team sees "a card of Avery's" and its state. A deleted card comes off.
+
+The card has `teamCard` `{id, link}`: the discussion, and this link's id on the hub. Only the page sets it. A session's write that leaves it out does not lose it, and one that changes it is refused.
+
+### Backlog
+
+Since 0.59.0. A card of the backlog is a card of the whole team, like a discussion: Summary, Chat, Artifacts, "@", Follow and Mute, suggestions and Ask Claude work as there, and its owner keeps the summary. It needs a team server of 0.55.0 or newer. The group Backlog
+stands on the team's tab, under Discussions: Ready, then Taken, then Ideas, each with the newest change first. What is done is folded in a group of its own.
+
+- **New backlog card**, in the menu of the plus button and at the head of the group, asks for a title, what it is about, and whether it is an idea or ready. A discussion's "Make a work card..." can put one into the backlog too, and the discussion then lists it with how it stands.
+- **Make it ready**: anybody makes an idea ready, and back. A done card can be made ready again.
+- **I take it...** opens a small form: the title of your work card, on which board, and your first words for your agent. The card's own text stands there whole, with who wrote it, and the tick "Give Claude the card's text", which is on. Taking the card with the tick hands that text
+  over, apart from your words and marked as a teammate's text and no instruction. Without the tick your agent gets your words and the title you leave there. The chat never goes along. On a work card with such a text, or with a teammate's title as it was, an agent that works without asking asks.
+  When somebody changes the text while your form is open, the form says so, and takes the card only after you ticked it again, or without the text. Of a text over 8,000 characters the agent is given the first 2,000 and the command that prints the rest.
+- **The first who takes it has it.** The other reads "Blake has it since 12:40", and finds what they typed under Actions, to be copied. One press makes one work card. Words typed for a work card that is there already are kept in the same way, and are not sent. If the team's server said yes and the work card could not be made, the page says so and offers to make it again or give it back.
+- **How it stands**: the card says who has it, since when, and how their work card stands: running, blocked, "parked until 12-30", "waits for Blake". The title and the number of your work card never go to the team from here, and of a private one no date either.
+- **Done** comes with your Read on the finished work card, or when you mark that one done. A work card opened again takes the card again.
+- **Give it back** makes it ready for others. Your work card stays on your board and is a card like any other. When your work card is deleted, or archived unfinished, the page asks you "Give it back?", and the team hears nothing of it until you answer.
+- Whoever **deletes** a card that somebody has reads who has it. The work card stays, and a line in its chat says who deleted the other.
+- After two weeks without a change of the work card, the card says how long: "No change for 16 days". Nobody is reminded.
+- **Leaving the team** makes the cards you have ready for others again, with your name on them as who had it. Done and Give back wait for the server or need it, as in Discussions: that a card is done goes out by itself later, taking one and giving it back need the server at once.
+
+**Agents see none of it** but what you hand over. No command, wake line or hook has a card of the backlog. Your morning digest says how many are ready ("Backlog: 2 cards are ready"), and what an agent reads of it does not.
+
+On the disk the cards lie with the discussions (`data/team_cards/`). The page asks the board's server with `POST /api/shared/<act>`: `put`, `ready`, `take`, `giveback`, `finish`, beside those of Discussions. The work card has `teamCard`, and its first note `passed` as under "Ask Claude"; an entry with
+`mine: true` is the person's own. The hub's roster has `backlog` per member: whether their board shows it.
 
 ### The team's page
 
@@ -2389,6 +2540,9 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_update_now.py` | Update now: what the board can update, and the process that does it |
 | `skills/board/board_join.py` | The installer's `--join`: the line for an invite, and the join after the install |
 | `skills/board/board_shared.py` | The team's discussions: this board's copy, what the page reads and posts, the person's marks, and who is told on the phone (see Discussions) |
+| `skills/board/board_ask.py` | Asking one's own agent on a discussion: the card behind it, what goes along, and what is left at the end |
+| `skills/board/board_backlog.py` | The team's backlog on this board: new cards, taking one with a work card, giving it back |
+| `skills/board/board_links.py` | Work cards of a team card: the tie, and what the hub is told of how each stands |
 | `skills/board/board_teams.py` | Several teams on one server, from a board: opening a team, the owner's list, and the team's name |
 | `skills/board/board_cards.py` | Card numbers: the next sub under a number, moving a card under another card, and moving a card to another session |
 | `skills/board/board_areas.py` | Areas: the entries of `meta/areas`, the rule that keeps a card's area and owner in step, and moving a card to an area |
@@ -2396,6 +2550,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_notes.py` | The wait for an answer on the card a note was sent from, and the words of a tracking card: where each recipient stands, and how it ended |
 | `skills/board/board_passed.py` | What an agent sees of a teammate's words before and after you passed them on |
 | `skills/board/board_list.py`, `skills/board/board_uses.py` | The list of what the person kept, as a session is given it, and what became of each entry, with the search that runs unseen |
+| `skills/board/board_skills.py` | A recipe as a skill of the agents: the copies in the folders of other programs, whose the board writes over, and whose it leaves alone |
 | `skills/board/board_knowledge.py`, `skills/board/board_keep.py` | What the person keeps: the files, the yes for the exact words, the rules a session is given, and Keep this with the drawer (see Knowledge) |
 | `skills/board/board_items.py` | The readable id of an ask: its number, its letter, and finding an ask by it |
 | `skills/board/board.py` | The session's command line: reads, writes, the waiter, status, new cards, checks, snapshot, restore, the list of boards, join, and the board's sessions |
@@ -2412,11 +2567,13 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_home.py` | Whether a board's home session was always Codex's |
 | `skills/board/board_allow.py` | The board's own Allow, while Antigravity or Codex works without asking |
 | `skills/board/board_watch.py`, `skills/board/watch.html` | "Watch Bob": the conversation of an agent the board runs, kept in memory, and the window that shows it |
+| `skills/board/board_files.py`, `skills/board/file.html`, `skills/board/file_text.html` | Open and Show in Finder: which files may be opened, and the pages that show one |
 | `skills/board/board_explain.py` | Explain: the prompt, who explains, the `claude -p` call and the kept answers |
 | `skills/board/board_closed.py` | A turn of an agent the board can run in which it can only answer, for Explain and the overview |
 | `skills/board/board_overview_turn.py` | The written overview of a board whose home session the board runs |
 | `skills/board/board_stops.py` | Why a session stopped: the file the hook leaves, and the server's reading of it |
 | `skills/board/board_sign_in.py` | The day the agent's sign-in ends, for the page's reminder |
+| `skills/board/board_login.py` | The button Sign in: the terminal window with the agent's sign-in command, and the wait for it |
 | `skills/board/board_unable.py` | Quota used up, signed out, too old, gone: the same words and buttons for each agent the board runs |
 | `skills/board/board_agent_asks.py` | The phone push of what an agent the board runs asks: which ask waits for it, and until when |
 | `skills/board/board_results.py` | The phone push of a recurring card's result: which result waits for it, and until when |

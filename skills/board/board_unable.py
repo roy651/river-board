@@ -31,7 +31,7 @@ def item(adapter, why, reason=""):
         blocks = [said(name + " did not finish, since its quota is used up. What you wrote waits here. Once there is some again, choose " + RETRY + ".")] + ([said(name + " said: " + own)] if own else [])
     elif why == "signin":
         title = "Sign in to " + name
-        blocks = [said(name + " is signed out, so the board cannot run it. Run this in a terminal and sign in, then choose " + RETRY + "."), command(adapter.DRIVE_SIGN_IN)]
+        blocks = [said(name + " is signed out, so the board cannot run it. At the computer the board runs on, press Sign in, or run the command below in a terminal there and choose " + RETRY + "."), command(adapter.DRIVE_SIGN_IN)]
     elif why == "update":
         title = "Update " + name
         blocks = [said("The board runs " + name + " " + ".".join(map(str, adapter.DRIVE_MIN_VERSION)) + " or later, and this one is " + reason + ". Update it, then choose " + RETRY + "."), command(adapter.DRIVE_UPDATE)]

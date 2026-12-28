@@ -6,6 +6,7 @@ Its folder is $FAKE_CODEX, with plan.json {"version", "turns": [[step, ...], ...
   plan.json      "trusted": [folder, ...], "config": what else its settings hold, "hooks": the entries of hooks/list
                  "forces": what holds for a conversation whatever the client asks for, as a company's rule does
   signed_out     while that file is there, no account is signed in
+  own_provider   while it is there, it needs no OpenAI account
   busy           while it is there, another program has every conversation open
 """
 
@@ -231,7 +232,7 @@ def answer(method, params):
             agent=os.environ.get("RIVER_BOARD_AGENT"))
         return {"result": {"userAgent": "river_board/" + plan()["version"] + " (Mac OS 26.7.3; arm64) unknown (river_board; 1)", "codexHome": "/x", "platformFamily": "unix", "platformOs": "macos"}}
     if method == "account/read":
-        return {"result": {"account": None if flag("signed_out") else {"type": "chatgpt", "email": "mia@example.com", "planType": "pro"}, "requiresOpenaiAuth": True}}
+        return {"result": {"account": None if flag("signed_out") else {"type": "chatgpt", "email": "mia@example.com", "planType": "pro"}, "requiresOpenaiAuth": not flag("own_provider")}}
     if method == "config/read":
         projects = {folder: {"trust_level": "trusted"} for folder in plan()["trusted"]}
         return {"result": {"config": {"projects": projects or None, "sandbox_mode": None, **plan().get("config", {})}, "origins": {}}}
@@ -260,6 +261,8 @@ def main():
     if sys.argv[1:] == ["--version"]:
         print("codex-cli " + plan()["version"])
         return
+    if sys.argv[1] == "login":
+        fake_bob.sign_in(sys.argv[2:] == ["status"])
     log("arguments", given=sys.argv[1:])
     if sys.argv[1:] != ["app-server"]:
         sys.exit("not a command of the fake: " + " ".join(sys.argv[1:]))
