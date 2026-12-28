@@ -10,8 +10,10 @@ yes is kept outside the project (board_trust.py) with the folder's real path, de
 Every request looks the path up again, and the file is opened one folder at a time without following a link, so a link that
 appears after the look leads nowhere.
 
-Only a press on the page asks for a file (POST with the page's Origin, checked by board_server). The answer is an address, /file/<ticket>,
-for that one file and for TICKET_SECONDS, kept in this server's memory only. It is the only thing the address holds. Behind it are:
+Open on the page is a link, so that the browser needs no script of the page to open a tab. The page gets its address with `look`: /file/open with the path and
+a key that this server alone can make for that path (`door`). A teammate's words or another site cannot make one. A press there looks the file up again and leads on
+to /file/<ticket>, for that one file and for TICKET_SECONDS, kept in this server's memory only. That is the address the tab keeps: it holds the ticket and nothing else.
+Behind it are:
 - the page around the file (file.html): its name, path and last change, Copy path and Show in Finder. It has the board's address, so of the file it
   shows a picture at most, and its own policy lets it load and ask for nothing but this ticket's addresses;
 - /content, the file's text (file_text.html) in a sandbox without the board's address: plain text without any script, Markdown through the page's
@@ -24,6 +26,8 @@ The page also asks which of a card's paths are there (`look`). That reads names 
 
 import errno
 import fnmatch
+import hashlib
+import hmac
 import html
 import json
 import os
@@ -38,13 +42,14 @@ import time
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import board_platform
 import board_watch
 from board_cards import Refused
 
 PREFIX = "/file/"
+DOOR = PREFIX + "open"
 TICKET_SECONDS = 3600
 TICKETS_KEPT = 200
 TEXT_MAX = 2 * 1024 * 1024
@@ -185,7 +190,8 @@ def identity(folder):
 
 
 class Files:
-    def __init__(self, store, project, trust):
+    def __init__(self, store, project, trust, key=None):
+        self.key = (key or secrets.token_urlsafe(32)).encode("utf-8")  # the board's token, so that the links of an open page go on after a restart
         self.store, self.written, self.project, self.trust = store, str(project), true_folder(Path(project)), trust
         self.tickets, self.lock = {}, threading.Lock()   # ticket -> (the file's real path, when it was given)
 
@@ -303,11 +309,7 @@ class Files:
         if action == "look":
             return self.look(body.get("paths"))
         if action == "open":
-            found = self.find(body.get("path"))
-            if found.kind == "other":
-                raise Refused(409, "River Board does not show this kind of file, or one this large.")
-            address = PREFIX + self.ticket_for(found)
-            return {"address": address + "/raw/" + quote(found.real.name, safe="") if found.kind == "pdf" else address}
+            return {"address": self.address_of(body.get("path"))}
         if action == "show":
             return self.show(self.find(body.get("path")))
         if action == "allow":
@@ -317,6 +319,27 @@ class Files:
         if action == "takeaway":
             return self.take_away(body.get("folder"))
         raise Refused(404, "no such address")
+
+    def address_of(self, path):
+        """A new address that shows this file for a while."""
+        found = self.find(path)
+        if found.kind == "other":
+            raise Refused(409, "River Board does not show this kind of file, or one this large.")
+        address = PREFIX + self.ticket_for(found)
+        return address + "/raw/" + quote(found.real.name, safe="") if found.kind == "pdf" else address
+
+    def door(self, path):
+        """The address of the link Open for this path."""
+        return DOOR + "?" + urlencode({"path": path, "key": self.key_of(path)}, quote_via=quote)
+
+    def key_of(self, path):
+        return hmac.new(self.key, b"open " + path.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()
+
+    def behind_door(self, path, key):
+        """Where a press on that link leads. The key says that the page got it from this server."""
+        if not hmac.compare_digest(key.encode("utf-8"), self.key_of(path).encode("utf-8")):
+            raise Refused(404, OLD_ADDRESS)
+        return self.address_of(path)
 
     def allow(self, path, folder):
         """The person's yes on the page to the folder of this file: the one they were shown, whole."""
@@ -354,7 +377,7 @@ class Files:
         return show(found)
 
     def look(self, paths):
-        """{files: {path: {path: the real one, kind}, {why} or {folder, kind}}, show: the words of the button}. A path with no file is left out. `folder`: one that the
+        """{files: {path: {path: the real one, kind, address: for the link, not with kind "other"}, {why} or {folder, kind}}, show: the words of the button}. A path with no file is left out. `folder`: one that the
         page asks about first. Whether the file is there is not said then, since nobody said yes to a look into it."""
         if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
             raise Refused(400, "paths must be a list of texts")
@@ -362,7 +385,7 @@ class Files:
         for path in paths[:LOOK_MAX]:
             try:
                 found = self.find(path, folders, seen)
-                files[path] = {"path": str(found.real), "kind": found.kind}
+                files[path] = dict({"path": str(found.real), "kind": found.kind}, **({} if found.kind == "other" else {"address": self.door(path)}))
             except Gone:
                 continue
             except NotAllowed as asked:

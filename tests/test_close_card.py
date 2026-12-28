@@ -220,7 +220,7 @@ class CloseTest(test_board.BoardTest):
         self.put("track-card-a-b", 7, team={"track": {"member": "alice", "card": "b"}})
         self.put("fin", 8)
         self.assertEqual(self.cli("finish", "W8", "--text", "All of it").returncode, 0)
-        said = {"done": "W1 is done already", "arch": "W2 is archived", "ice": "W3 is on ice", "note-n1": "W4 is a teammate's note", "note-n2": "W5 is a teammate's note", "track-n3": "W6 follows a note you sent",
+        said = {"done": "W1 is done already", "arch": "W2 is archived", "ice": "W3 is in your backlog", "note-n1": "W4 is a teammate's note", "note-n2": "W5 is a teammate's note", "track-n3": "W6 follows a note you sent",
                 "track-card-a-b": "W7 follows a teammate's", "fin": "W8 waits for your Read"}
         for card_id, words in said.items():
             status, answer = self.press(card_id)
@@ -481,7 +481,7 @@ byId("archiveFold").open = byId("iceFold").open = true; for (const s of state.st
 const has = {}, others = {}; for (const s of state.streams) { const found = menu(s.id) ? buttons(menu(s.id)) : []; has[s.id] = found.includes(LABEL); others[s.id] = found; }
 window.board.closeCard = undefined; render(); finish({ has, others, older: buttons(menu("idle")).includes(LABEL), note: buttons(byId("notebar-note-n2")).some(t => t.startsWith("Done, tell ")) });""")
         self.assertEqual(sorted(card_id for card_id, found in result["has"].items() if found), ["blk", "idle", "park", "rep", "run", "you"])
-        offered = {"done": "Open again...", "arch": "Open again...", "ice": "Take off ice", "track-card-a": "Stop tracking", "track-n3": "Stop waiting"}
+        offered = {"done": "Open again...", "arch": "Open again...", "ice": "Take it out of the backlog", "track-card-a": "Stop tracking", "track-n3": "Stop waiting"}
         self.assertEqual({card_id: label in result["others"][card_id] for card_id, label in offered.items()}, dict.fromkeys(offered, True))
         self.assertEqual((result["note"], result["older"]), (True, False))
 

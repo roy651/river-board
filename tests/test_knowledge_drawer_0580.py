@@ -135,10 +135,10 @@ await cancel(); window.board.knowledge = quick; await click("know-doubted"); awa
     def test_a_refused_press_leads_to_the_words_of_now(self):
         self.save(title="Doubted", kind="finding")
         result = self.look(self.ASK + """
-await click("know-doubted"); refuseKnow = new Error("This entry changed meanwhile. Look at it again"); drawer.entries[0].hash = "new"; whole.doubted.entry.hash = "new"; await click("knowHelped"); await wait(60);
+await click("know-doubted"); refuseKnow = new Error("This item changed meanwhile. Look at it again"); drawer.entries[0].hash = "new"; whole.doubted.entry.hash = "new"; await click("knowHelped"); await wait(60);
 const result = { wrong: wrong(), news: news() }; await click("knowShow"); await click("knowHelped"); result.base = sentKnow.pop().base; drawer.entries = []; await readKnowledge(); result.gone = news(); finish(result);
 """, doubted=uses())
-        self.assertEqual((result["wrong"], result["news"], result["base"], result["gone"]), ("This entry changed meanwhile. Look at it again.", "This entry changed on another board or in its file.", "new", "This entry was deleted on another board."))
+        self.assertEqual((result["wrong"], result["news"], result["base"], result["gone"]), ("This item changed meanwhile. Look at it again.", "This item changed on another board or in its file.", "new", "This item was deleted on another board."))
 
     def test_words_without_a_yes_and_an_entry_on_ice_take_no_word(self):
         entry, iced = self.save(title="Changed", kind="finding"), self.save(title="Iced", kind="finding")

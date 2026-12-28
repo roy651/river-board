@@ -329,6 +329,14 @@ class WaysTest(PrivateCase):
         self.write(self.blake, "streams", "w5", op="update", state="done")
         self.until(lambda: self.alice.card("w6").get("news"))
         self.act(self.alice, "link", self.opened(self.alice, title="Any talk"), work="w1")
+        # To the team backlog, which the person says again for a private card: its text goes, its board's name does not.
+        self.set_card("w7", no=7, title="quaggaForAll", area="Hiring")
+        move = {"work": "w7", "title": "quaggaForAll", "text": "What it is about.", "state": "ready"}
+        self.ask_board(self.alice, "toteam", 409, **dict(move, press=press()))
+        self.assertFalse(self.wire.has("quaggaForAll"))
+        self.ask_board(self.alice, "toteam", **dict(move, press=press(), private=True))
+        self.until(lambda: self.on_server("quaggaForAll"))
+        self.assertEqual(self.tick_of("w7"), (True, "board"))
         self.settled()
 
     def test_a_note_that_waits_for_the_server_loses_the_name(self):

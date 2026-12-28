@@ -417,7 +417,7 @@ def put_back(body):
     if copy["state"] not in ("missing", "old", "changed", "left"):
         raise Refused(409, "Nothing of the board's belongs there")
     if not entry["confirmed"] and not copy.get("stray"):
-        raise Refused(409, "Somebody changed the words of this entry. Say yes to them first, or take earlier ones")
+        raise Refused(409, "Somebody changed the words of this item. Say yes to them first, or take earlier ones")
     problems = settle(entry["name"], also=(body.get("seen"),), only=copy["path"])
     return {"entry": entry, "problems": problems}
 

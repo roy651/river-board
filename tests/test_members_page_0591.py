@@ -12,7 +12,6 @@ import unittest
 
 import test_team
 from disc_people import PeopleCase
-from test_backlog_0590 import BacklogCase
 from test_board import CHROME
 from test_members_0591 import IN_30_DAYS, PersonsBoard
 
@@ -226,28 +225,6 @@ class MembersPageTest(PersonsBoard, PeopleCase):
         a.click("#memberRemoveGo")
         a.until('!document.getElementById("teamRoles")')  # she is no admin any more, and the page says so by what it shows
         self.assertEqual(self.names(self.alice), ["Alice", "Blake"])
-
-
-@unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
-@unittest.skipIf(os.name == "nt", "the browser is driven over a pipe")
-class SecondWindowTest(BacklogCase, PeopleCase):
-    def test_a_second_window_does_not_ask_to_give_it_back(self):
-        """Alice takes a card in one window. Her other one, which has the card open, never asks "Give it back?" on the way to the work card."""
-        cards = [self.put(title="Card " + str(n)) for n in range(6)]
-        a = self.page(self.alice, "alice")
-        a.click('[id^="tab-t:"]')
-        a.until('discCard("disc-%s")' % cards[-1])
-        a.run("window.asked = []; const was = render; render = (...how) => { const drawn = was(...how); for (const s of discCards()) if (isBacklog(s) && backlogAsks(s)) asked.push(s.title); return drawn; };")
-        for card in cards:
-            self.take(self.alice, card)
-            a.until('discCard("disc-%s").disc.state === "taken" && workCardOf(discCard("disc-%s")) && !discCard("disc-%s").disc.making' % (card, card, card))
-        self.assertEqual(a.run("return asked"), [])
-        work = next(doc_id for doc_id, one in self.docs(self.alice, "streams").items() if (one.get("teamCard") or {}).get("id") == cards[0])
-        self.write(self.alice, "streams", work, op="update", archived=True)
-        a.until("asked.includes('Card 0')")  # one that is really unfinished asks
-        # The moment itself is too short to be met each time: what the page does in it, with the same card.
-        asks = 'const s = discCard("disc-%s"), loaded = state.loaded; ' % cards[0]
-        self.assertEqual(a.run(asks + 'const found = [backlogAsks(s)]; s.disc.making = true; found.push(backlogAsks(s)); s.disc.making = false; state.loaded = 1; found.push(backlogAsks(s)); state.loaded = loaded; return found;'), [True, False, False])
 
 
 if __name__ == "__main__":

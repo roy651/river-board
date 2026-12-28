@@ -90,7 +90,7 @@ for (let n = 0; n < 120 && at.isConnected && at.disabled; n++) { (pane || window
                 b.until('document.querySelector("#entryown-disc-%s")' % card)
                 kept = self.own(self.blake)[entry["name"]]
                 self.assertEqual((kept["teamFrom"], kept["scope"], kept["confirmed"]), ("Alice", "me", True))
-                b.press("Open my entry")
+                b.press("Open my item")
                 b.until("knowDialog.open")
                 self.assertIn("These are words of Alice, a teammate.", self.text(b, "#knowBody"))
                 b.click("#knowClose")
@@ -157,6 +157,28 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
         self.assertEqual(self.shown(self.blake, card)["text"], SECOND)
         a.press("Save mine in its place")
         self.until(lambda: "Mine." in self.shown(self.blake, card)["text"])
+
+    def test_what_is_typed_while_an_entry_is_saved_goes_on_from_it(self):
+        card = self.shares(**FINDING)
+        name = self.name(self.alice, card)
+        self.know(self.alice, action="delete", name=name, base=self.entry(self.alice, name)["hash"])   # so she changes the entry on its card
+        a = self.page(self.alice, "alice")
+        self.open(card, a)
+        a.press("Change it...")
+        a.run('const real = window.board.shared; window.board.shared = async (act, body) => { const answer = await real(act, body); if (act === "summary") await new Promise(done => { window.goOn = done; }); return answer; };')
+        a.click("#sumtext-disc-" + card)
+        a.type("Mine")
+        a.press("Save it for the team")
+        a.until("window.goOn")
+        a.click("#sumtext-disc-" + card)
+        a.type(" and more")
+        a.run("goOn(); goOn = null;")
+        a.until('!sendingNow.size && !document.querySelector("#sumsave-disc-%s").disabled' % card)
+        self.assertEqual(a.run('return [document.querySelector("#sumtext-disc-%s").value.includes("Mine and more"), !!document.querySelector("#sumtextnow-disc-%s")];' % (card, card)), [True, False])
+        a.press("Save it for the team")
+        a.until("window.goOn")
+        a.run("goOn();")
+        self.until(lambda: "Mine and more" in self.shown(self.blake, card)["text"])
 
     def test_words_that_change_while_one_reads_do_not_change_under_the_hand(self):
         card = self.shares(**FINDING)
@@ -276,14 +298,14 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
         b = self.page(second, "blake at home")
         self.open(card, b)
         b.until('document.querySelector("#entryscope-me-disc-%s")' % card)
-        self.assertIn("Your entry in the workspace “" + self.blake.project.name + "” stays as it is.", self.text(b, ".entrydo"))
+        self.assertIn("Your item in the workspace “" + self.blake.project.name + "” stays as it is.", self.text(b, ".entrydo"))
         b.click("#entryscope-me-disc-" + card)
-        self.assertIn("It takes the place of your entry in the workspace “" + self.blake.project.name + "”.", self.text(b, ".entrydo"))
+        self.assertIn("It takes the place of your item in the workspace “" + self.blake.project.name + "”.", self.text(b, ".entrydo"))
         b.browser.send("Page.navigate", b.page, url="about:blank")
         self.ask_board(self.blake, "own", name=name, base=self.entry(self.blake, name)["hash"])
         b = self.page(self.blake, "blake")
         self.open(card, b)
-        self.assertIn("You kept its words as your own entry. Your agents have them from there", self.text(b, "#entrystate-disc-" + card))
+        self.assertIn("You kept its words as your own item. Your agents have them from there", self.text(b, "#entrystate-disc-" + card))
         self.assertNotIn("do not know it", self.text(b, "#entrystate-disc-" + card))
 
     def test_a_double_press_on_yes_is_no_use_it(self):
@@ -307,7 +329,7 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
                 self.assertEqual(b.run('return document.querySelector(\'[id^="tab-t:"] .n\').textContent'), "1")
                 self.tab(b, view)
                 b.until('document.querySelector("#newEntries")')
-                self.assertEqual(self.text(b, "#newEntries"), "2 new entries from the team")
+                self.assertEqual(self.text(b, "#newEntries"), "2 new items from the team")
                 self.assertNotIn("Nothing in the inbox", self.text(b, "#teamTop"))
                 self.assertEqual(b.run('return [...document.querySelectorAll("#group-inbox [data-stream]")].map(e => e.dataset.stream)'), ["disc-" + rule])
                 self.assertEqual(b.run('return [...document.querySelectorAll("#group-teamknow [data-stream]")].map(e => e.dataset.stream).sort()'), sorted(["disc-" + second, "disc-" + first]))
@@ -320,7 +342,7 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
         self.open(first, b)
         self.reads(b, first, "entryuse")   # whether it fits on the screen as it is depends on the machine
         b.until('!discCard("disc-%s").disc.know.fresh' % first)
-        b.until('document.querySelector("#newEntries").textContent === "1 new entry from the team"')
+        b.until('document.querySelector("#newEntries").textContent === "1 new item from the team"')
         self.open(rule, b)
         self.reads(b, rule, "entryuse")
         b.press("Not for me")
@@ -394,7 +416,7 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
         self.shares_change(self.alice, card, title="Search is " + SECOND)
         b = self.page(self.blake, "blake")
         b.until('document.getElementById("usedentry-w20-%s")' % name)
-        self.assertEqual(self.text(b, '[data-stream="w20"] .relations'), "An entry you used has changed: " + FINDING["title"])
+        self.assertEqual(self.text(b, '[data-stream="w20"] .relations'), "An item you used has changed: " + FINDING["title"])
         b.click("#usedentry-w20-" + name)
         b.until('document.querySelector("#entrystate-disc-%s")' % card)
 
@@ -442,7 +464,7 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
         b.click("#sumtext-disc-" + card)
         b.type(LATER)
         self.ask_board(self.alice, "delete", card=card, press=press())
-        b.until('document.body.textContent.includes("Alice deleted this entry. Your words are kept.")')
+        b.until('document.body.textContent.includes("Alice deleted this item. Your words are kept.")')
         self.assertIn(LATER, self.text(b, '[data-stream="disc-%s"]' % card))
 
     def test_tell_the_team_in_ones_own_words(self):

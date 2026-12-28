@@ -475,7 +475,7 @@ class TeamLink:
             try:
                 self.finish_forgetting()
                 self.settle_drafts()
-            except LocalFile as error:
+            except (OSError, Refused) as error:
                 print("What is left of a team, and the drafts for teammates, wait for the next start: " + str(error), file=sys.stderr, flush=True)
         with self.outbox_lock:
             if self.started:
@@ -917,10 +917,9 @@ class TeamLink:
         """Who tracked the person's cards was of the team that the board is off."""
         if self.store is not None:
             with self.store.lock:
-                tracked = [doc for doc in self.store.docs["streams"].values() if "trackedBy" in doc["data"]]
+                tracked = [doc for doc in self.store.docs["streams"].values() if doc["data"].get("trackedBy") is not None]
                 if tracked:
-                    self.store.write([{"op": "set", "collection": "streams", "doc_id": doc["id"],
-                                       "data": {key: value for key, value in doc["data"].items() if key != "trackedBy"}} for doc in tracked])
+                    self.store.write([{"op": "update", "collection": "streams", "doc_id": doc["id"], "data": {"trackedBy": None}} for doc in tracked])
 
     def team_name(self):
         return self.cache.get("teamName") or (self.team() or {}).get("team") or "the team"
@@ -1016,7 +1015,10 @@ class TeamLink:
         board that left a team in an older version, but leaves the public ticks (`ticks`), which the sharing question is about then."""
         with self.store.lock:
             changed = [(doc["id"], doc["data"], board_share.without_given(self.without_words(doc["data"]), ticks)) for doc in self.store.docs["streams"].values() if doc["data"].get("team") is None]
-            writes = [{"op": "set", "collection": "streams", "doc_id": card_id, "data": after} for card_id, before, after in changed if after != before]
+            # An update of these fields alone: a card written whole is refused when it is parked until a day that is past, and that would hold up the leave.
+            fields = [(card_id, before, {field: None for field in before if field not in after}) for card_id, before, after in changed if after != before]
+            writes = [{"op": "update", "collection": "streams", "doc_id": card_id, "data": dict(gone, blocked="Waiting on a teammate") if "blocked" in gone and before.get("state") == "blocked" else gone}
+                      for card_id, before, gone in fields]
             if writes:
                 self.store.write(writes, by_page=True)
 

@@ -143,7 +143,7 @@ that owns the card.
 - **You finish the cards.** When its work is done, a session puts the result on the card with one button, Read. Your press
   makes it done. Open a done card again from its Actions menu. See [Finished cards](docs/reference.md#finished-cards).
 
-- **Keep what should not get lost.** "Keep this" on an answered decision, a finished card or a line of the chat puts it in a drawer: rules, decisions, recipes, findings. Your rules are
+- **Keep what should not get lost.** "Save as knowledge..." on an answered decision, a finished card or a line of the chat puts it in a drawer: rules, decisions, recipes, findings. Your rules are
   given to every session at its start, whatever agent it is. Nothing is kept without your yes. See [Knowledge](docs/reference.md#knowledge).
 
 - **Each board remembers where you were**: the card, its tab and the scroll, in this window, also after a reload.

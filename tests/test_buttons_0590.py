@@ -50,9 +50,9 @@ class TintTest(BoxCase):
 expanded.w1 = expanded.w2 = true; setView("%s"); if (splitShown()) selectCard("w1"); render(); await wait(50);
 byId("to-w1").click(); for (const id of ["menu", "addMenu", "newForm", "actionsmenu-w1"]) byId(id).hidden = false; document.querySelector("#streams").append(el("button", "knowrow", "An entry")); byId("doctorDialog").showModal(); await wait(100);
 const tint = token("--button"), strong = token("--button-strong"), page = token("--bg"), wrong = [], seen = { plain: [], bare: [] };
-for (const b of document.querySelectorAll("button")) {
+for (const b of document.querySelectorAll("button, .attachbtn")) {
   if (!b.getClientRects().length || b.matches('.primary, [aria-pressed="true"], [aria-selected="true"], .tab, .groupband, .pill')) continue;
-  const name = b.id || b.className || b.textContent, lined = style(b).borderTopWidth !== "0px" && style(b).borderTopStyle !== "none";
+  const name = (b.matches(".attachbtn") ? b.querySelector("input") : b).id || b.className || b.textContent, lined = style(b).borderTopWidth !== "0px" && style(b).borderTopStyle !== "none";
   // A row that holds a whole card or entry is no button to look at: it has the page's ground, and the chosen card's its own.
   const wanted = b.matches('.splitrow[aria-current="true"]') ? [token("--accent-soft")] : b.matches(".splitrow, .knowrow") ? [page] : b.matches(".tobtn") ? [strong] : lined ? [tint] : ["0,0,0,0", page];
   seen[lined ? "plain" : "bare"].push(name);
@@ -269,7 +269,7 @@ class AttachTest(PressCase):
                 card_id, draft = self.BOXES[box]
                 self.show(page, view, card_id)
                 button = "#attach-" + box
-                self.assertEqual(page.run('const b = document.querySelector("%s"); return [b.title, b.getAttribute("aria-label"), b.tagName, b.type];' % button), ["Attach files", "Attach files", "BUTTON", "button"])
+                self.assertEqual(page.run('const b = document.querySelector("%s"); return [b.title, b.getAttribute("aria-label"), b.tagName, b.type];' % button), ["Attach files", "Attach files", "INPUT", "file"])
                 # Two at once, while the card is drawn anew behind the choice.
                 self.assertEqual(self.choose(page, lambda: page.click(button), "notes.txt", "plan.pdf", meanwhile="render();"), "selectMultiple")
                 page.until(draft + ".files.length === 2 && !" + draft + ".uploading")
@@ -363,7 +363,7 @@ class PlaceTest(BoxCase):
     def test_a_box_for_a_teammate_has_no_paper_clip(self):
         result = self.look(self.board([card("w1", 1, "idle")]), """
 await open("w1"); const clip = () => !!byId("attach-ask-w1"), result = { agent: clip() }; choose("w1", "Alice"); result.person = clip(); choose("w1", "Everyone"); result.all = clip(); choose("w1", "Claude"); result.back = clip();
-result.others = [...document.querySelectorAll(".attachbtn")].map(b => b.id); finish(result);
+result.others = [...document.querySelectorAll(".attachbtn input")].map(b => b.id); finish(result);
 """)
         self.assertEqual([result[name] for name in ("agent", "person", "all", "back")], [True, False, False, True])
         self.assertEqual(sorted(result["others"]), ["attach-ask-w1", "attach-nsText"])  # not on the form of a discussion
@@ -411,8 +411,8 @@ applySize(%d); if ("%s") agentName = () => "Antigravity"; setView("%s"); if (spl
 const zoom = pageZoom(), at = (e) => { const r = e.getBoundingClientRect(); return { left: r.left / zoom, right: r.right / zoom, top: r.top / zoom, bottom: r.bottom / zoom }; }, middle = (r) => (r.top + r.bottom) / 2, result = {};
 const measure = (name, words, clip, last, row) => { const [b, c, s, l, r] = [words, clip, ...last, row].map(at);
   result[name] = { room: Math.round(r.right - r.left), box: Math.round(b.right - b.left), clip: Math.round(c.right - c.left), beside: c.left >= b.right && Math.abs(c.bottom - b.bottom) <= 1, line: Math.abs(middle(s) - middle(l)) <= 6, inside: Math.max(b.right, c.right, s.right, l.right) <= r.right + 1 }; };
-measure("card", box("w1"), byId("attach-ask-w1"), [go("w1").closest(".sendinto") || go("w1"), byId("actions-w1")], bar("w1").querySelector(".noterow"));
-const ask = byId("reply-q1").closest(".item"); measure("ask", byId("reply-q1"), byId("attach-reply-q1"), [button(ask, go("w1").closest(".sendinto") ? go("w1").getAttribute("aria-label") : go("w1").textContent), button(ask, "Mark done")], byId("reply-q1").parentElement);
+measure("card", box("w1"), byId("attach-ask-w1").parentElement, [go("w1").closest(".sendinto") || go("w1"), byId("actions-w1")], bar("w1").querySelector(".noterow"));
+const ask = byId("reply-q1").closest(".item"); measure("ask", byId("reply-q1"), byId("attach-reply-q1").parentElement, [button(ask, go("w1").closest(".sendinto") ? go("w1").getAttribute("aria-label") : go("w1").textContent), button(ask, "Mark done")], byId("reply-q1").parentElement);
 finish(result);
 """
 

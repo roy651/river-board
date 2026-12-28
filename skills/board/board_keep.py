@@ -1,6 +1,6 @@
-"""Keep this, and the drawer with the person's knowledge (board_knowledge.py), as the board's page and board.py use them.
+"""Saving a knowledge item, and the drawer with the person's knowledge (board_knowledge.py), as the board's page and board.py use them.
 
-"Keep this" stands beside an answered decision, on a finished card and on a line of the chat, and "New entry..." in the drawer. The person goes through two screens:
+"Save as knowledge..." stands beside an answered decision, on a finished card and on a line of the chat, and "New knowledge item..." in the drawer. The person goes through two screens:
 
 1. A title and one sentence. `keep` gives what stands on the card for them, and writes nothing.
 2. The rest: kind, scope, text and tags. `begin` checks the two fields and fills in what the board can guess without a model (`guesses`). When a session is there, it is asked for the
@@ -219,7 +219,7 @@ def take_over(project, body, tokens):
 
 
 def keep(store, project, body, tokens):
-    """Keep this: the title and the sentence for the first screen, from what stands on the card, {card, item or line}. Nothing is written."""
+    """A new item: the title and the sentence for the first screen, from what stands on the card, {card, item or line}. Nothing is written."""
     fields, source = start_of(store, project, body)
     board_knowledge.refuse_secret(fields, tokens)
     return {"start": {"title": fields["title"], "description": fields["description"], "source": source}}
@@ -358,7 +358,7 @@ def no_longer_asked(store, draft_id):
 def ask_the_agent(store, draft):
     """An item on the card, or without a card one for the home session (board.waiting_replies). No line in a chat, since the person may still cancel."""
     at, fields = board_waits.now_text(), draft["fields"]
-    title = "Keep this: " + (fields["title"] or fields["description"])
+    title = "Save as knowledge: " + (fields["title"] or fields["description"])
     item = {"kind": "question", "askedBy": "you", "title": board_notes.first_line(title, 90), "reply": title, "status": "answered", "order": board_waits.order_now(), "repliedAt": at,
             "keep": {"draft": draft["id"], "title": fields["title"], "sentence": fields["description"], "text": fields["text"]}, **({"stream": draft["source"]["fromStream"]} if draft["source"]["fromStream"] else {})}
     store.write([{"op": "set", "collection": "items", "doc_id": ASKED + draft["id"], "data": item}])
@@ -454,7 +454,7 @@ def source_of(store, body):
     return {"title": "" if short and title == text.strip() else title, "description": text.strip() if short else "", "text": "" if short else text[:board_knowledge.TEXT_MAX].strip(), "tags": [], "kind": kind, "scope": "workspace"}, source
 
 
-# Where Keep this stands. The page has the same three rules (isDecided, isFinished, isKeepable in board.html), and test_knowledge_0570.PLACES holds both to the same
+# Where "Save as knowledge" stands. The page has the same three rules (isDecided, isFinished, isKeepable in board.html), and test_knowledge_0570.PLACES holds both to the same
 # cases. They ask for what is not so, since a session may write other values than the skill names: many asks on real boards have the status "done".
 
 def is_decided(item):
@@ -503,6 +503,9 @@ def teammates_on(store, card_id):
     card = store.get("streams", card_id)["data"]
     team = board_passed.fields_of(card.get("team"))
     names = [board_passed.name_of(team["from"])] if isinstance(team.get("from"), dict) else []
+    came = board_passed.fields_of(card.get("fromTeam"))   # moved from the team's backlog
+    if came.get("titleBy") or any(board_passed.fields_of(block).get("theirs") for block in card.get("blocks") or []):
+        names.append(board_passed.name_of(came.get("by")))
     if isinstance(team.get("track"), dict):   # it follows a card of theirs, and says so in its title: "Avery's W12: ..."
         owner = re.match(r"(.{1,60}?)'s ", str(card.get("title") or ""))
         names.append(owner.group(1) if owner else str(team["track"].get("member") or "A teammate"))

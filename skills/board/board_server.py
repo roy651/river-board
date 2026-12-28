@@ -359,11 +359,11 @@ STAND_IN = """
       folders: () => call("POST", "/api/files/folders", { page: true }),
       takeAway: (folder) => call("POST", "/api/files/takeaway", { page: true, folder }),
     },
-    // The ice box (board_ice.py): {action: "put", card}, or {action: "add", text, owner, area, press} for an idea. Take off
-    // ice is `reopen` without a text.
+    // The person's backlog (board_ice.py): {action: "put", card}, or {action: "add", text, owner, area, press} for an idea. Taking a card
+    // out is `reopen` without a text.
     ice: (body) => call("POST", "/api/ice", body),
     // The team's discussions (board_shared.py), one address per act: list, read, mark, create, line, withdraw, summary, close, open, delete, drop, people, ask, putaway
-    // (board_ask.py), suggest, accept, decline, takeback, link, unlink (board_links.py), put, ready, take, giveback, finish (board_backlog.py).
+    // (board_ask.py), suggest, accept, decline, takeback, link, unlink (board_links.py), put, ready, take, toteam (board_backlog.py).
     shared: (act, body) => call("POST", "/api/shared/" + act, Object.assign({ page: true }, body)),
     onShared(callback) { sharedListeners.push(callback); },
     // What the person keeps (board_keep.py): the drawer, or one entry whole by its name, and {action: keep, draft, save, drop, ice, unice}.
@@ -1619,7 +1619,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(403, "wrong site")
             return
         if url.path.startswith(board_files.PREFIX):
-            # The address of one file, whose own ticket stands for the token (board_files.Files.of_ticket). Only the board's page opens it.
+            # The address of one file, whose own ticket or key stands for the token (board_files.Files). Only the board's page opens it.
             if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
                 raise Refused(403, "wrong site")
             return
@@ -1798,10 +1798,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(403, "only the person marks a card done, on the page. A session runs board.py finish")
             self.send_json(200, board_close.close(self.server.store, body))
         elif url.path == "/api/ice":
-            # Put on ice and the drawer's line for an idea, or board.py ice (`by` "session").
+            # Move to my backlog and the drawer's line for an idea, or board.py backlog (`by` "session").
             self.send_json(200, board_ice.act(self.server.store, body, page=body.get("by") != "session"))
         elif url.path == "/api/knowledge":
-            # Keep this, the drawer and board.py knowledge draft, get and used. Only a browser sends Origin, which `check_caller` compared with this page's address.
+            # Save as knowledge, the drawer and board.py knowledge draft, get and used. Only a browser sends Origin, which `check_caller` compared with this page's address.
             self.send_json(200, board_uses.act(self.server, body, person=body.get("page") is True and self.headers.get("Origin") is not None))
         elif url.path == "/api/acquire":
             ttl = body.get("ttl_ms")
@@ -2068,8 +2068,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_file_page(self, url):
         """What stands behind the address of a file that the person opened (board_files.py)."""
-        status, look = 200, parse_qs(url.query).get("look", [""])[0]
+        query = parse_qs(url.query)
+        status, look = 200, query.get("look", [""])[0]
         try:
+            if url.path == board_files.DOOR:
+                address = self.server.files.behind_door(query.get("path", [""])[0], query.get("key", [""])[0])
+                self.send_response(303)
+                for name, value in {"Location": address, "Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "Content-Length": "0"}.items():
+                    self.send_header(name, value)
+                self.end_headers()
+                return
             headers, body = self.server.files.get(url.path, look, "http://127.0.0.1:" + str(self.server.server_port))
         except Refused as refusal:
             status, (headers, body) = refusal.status, board_files.trouble(str(refusal))
@@ -2365,7 +2373,7 @@ def main():
     server.project = project
     server.explaining = threading.Lock()  # one Explain call at a time on this board
     server.store.driver = board_driver.Driver(server.store, board_dir, project)
-    server.files = board_files.Files(server.store, project, server.store.driver.trust)
+    server.files = board_files.Files(server.store, project, server.store.driver.trust, server.token)
     server.sessions = board_session.Sessions(server.store, project, lambda: mirror.own_tokens(server.store.data_dir))
     server.store.connect = board_connect.Connect(server.store, project)
     server.store.unseen = board_uses.Unseen(server.store, project)

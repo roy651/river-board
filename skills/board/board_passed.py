@@ -88,6 +88,13 @@ class View:
             blocked_by = self.blocker(data["blockedBy"])
             if blocked_by is not data["blockedBy"]:
                 seen["blockedBy"] = blocked_by
+        came = fields_of(data.get("fromTeam"))
+        if came.get("lines"):  # the chat it had in the team's backlog is for the person alone
+            seen["fromTeam"] = {key: value for key, value in came.items() if key != "lines"}
+        if came and not came.get("passedOn"):
+            blocks = without_theirs(data.get("blocks"), placeholder("The text of this card is " + name_of(came.get("by")) + "'s, from the team backlog. " + NOT_PASSED), name_of(came.get("by")))
+            if blocks != data.get("blocks"):
+                seen["blocks"] = blocks
         if holds_team_part(data):
             seen["blocks"] = list(data.get("copyBlocks") or []) + [placeholder(TEAM_PART)]
         return dict(data, **seen) if seen else data
@@ -281,6 +288,6 @@ def check_writes(store, writes, merge):
             continue
         write["data"] = {key: put_back(value, seen[key], held.get(key)) if key in seen else value for key, value in data.items()}
         after = merge(held, write["data"]) if write["op"] == "update" else write["data"]
-        deciding = {"talk": ("who", "by", "kind", "text"), "items": ("askedBy", "by", "replies"), "streams": ("team", "run"), "pins": ("stream", "text")}[collection]
+        deciding = {"talk": ("who", "by", "kind", "text"), "items": ("askedBy", "by", "replies"), "streams": ("team", "run", "fromTeam"), "pins": ("stream", "text")}[collection]
         if any(after.get(key) != held.get(key) for key in deciding):
             raise Refused(403, collection + "/" + doc_id + " holds a teammate's words, which the person has not passed on to you: leave its " + ", ".join(deciding) + " as they are")

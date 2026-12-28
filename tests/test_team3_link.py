@@ -624,7 +624,7 @@ class ReviewFixesTest(LinkCase):
         track = self.track()
         self.make("w5", no=5, title="Five", state="running", trackedBy=["Bob"])
         self.assertEqual(self.link.leave()["hubTold"], True)
-        self.assertNotIn("trackedBy", self.card("w5"))
+        self.assertIsNone(self.card("w5").get("trackedBy"))
         self.assertEqual(self.link.untrack({"card": track}), {"card": track, "untracked": True})
         self.assertEqual(self.card(track)["state"], "done")
 

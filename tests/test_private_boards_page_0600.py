@@ -197,8 +197,7 @@ class PrivateBoardsPageTest(BacklogCase):
         self.alice.start()
         a.go()
         a.until('!document.getElementById("privateStopped").hidden')
-        self.assertEqual(a.run('return document.querySelector("#privateStopped span").textContent'), "The file that says which boards are private cannot be read, so no card goes to the team for now, and none is taken away. "
-                         "Private are, by their cards or since they have none: Hiring. Go on when that is right. You can change each board after it.")
+        self.assertEqual(a.run('return document.querySelector("#privateStopped span").textContent'), "Which boards are private cannot be read, so no card goes to the team now. Private by their cards, or empty: Hiring. If that is right, go on.")
         self.panel(a, "Hiring")
         a.click("#sees-the-team")
         self.assertEqual(self.asked(a)[1:], ["First look at the line on top of the page: which boards are private could not be read."])
@@ -248,8 +247,8 @@ class PrivateBoardsPageTest(BacklogCase):
         a.until("state.streams.concat(discCards()).some(s => s.disc && s.disc.id === %s)" % json.dumps(card))
         words = a.run("""const s = discCards().find(s => s.disc.id === %s), d = drafts["work:" + s.id] = { reply: "", title: "T", files: [], open: true, place: "a:%s" };
 discWhole[s.disc.id] = { card: { summary: { version: 1, title: "T", blocks: [], by: { id: "blake", name: "Blake" }, at: new Date().toISOString() } } };
-const box = discTakeForm(s).querySelector('[id^="workprivate-"]'); return [box.checked, box.disabled, box.parentElement.textContent]""" % (json.dumps(card), self.boards["Hiring"]))
-        self.assertEqual(words, [True, True, " Private, as this board is: teammates see only that you have it and how it stands"])
+const box = toMyBoardForm(s).querySelector('[id^="workprivate-"]'); return [box.checked, box.disabled, box.parentElement.textContent]""" % (json.dumps(card), self.boards["Hiring"]))
+        self.assertEqual(words, [True, True, " Private, as this board is"])
 
     def test_a_board_without_a_team_has_no_setting_and_keeps_it(self):
         a = self.page()
@@ -296,6 +295,16 @@ const box = discTakeForm(s).querySelector('[id^="workprivate-"]'); return [box.c
         self.drag(a, "w1", "Web shop")
         a.until(ASKS)
         a.picture(folder / "privateboards_move.png")
+        a.click("#sees-cancel")
+        self.alice.stop()
+        (self.alice.board_dir / "private_boards.json").write_text("{")
+        self.alice.start()
+        for width, look in ((1280, "light"), (400, "dark")):
+            a.dark(look == "dark")
+            a.size(width, 800)
+            a.go()
+            a.until('!document.getElementById("privateStopped").hidden')
+            a.picture(folder / ("privateboards_stopped_%d_%s.png" % (width, look)))
 
 
 if __name__ == "__main__":

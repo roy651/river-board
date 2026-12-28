@@ -80,9 +80,9 @@ def moves_up(card, items):
 
 def state_words(card, items, unknown):
     """The card's stored state for a line of text, or `unknown` without one, and whether the page has it under You all the same.
-    A card on ice says that instead."""
+    A card in the person's backlog says that instead."""
     if is_on_ice(card):
-        return "on ice since " + card["onIce"][:10]
+        return "in the backlog since " + card["onIce"][:10]
     if parks_itself(card, items):
         return "parked, waits on " + waits_on(card, items)
     return str(card.get("state") or unknown) + (" (the person's move)" if moves_up(card, items) else "")

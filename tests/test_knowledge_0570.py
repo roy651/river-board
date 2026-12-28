@@ -76,7 +76,7 @@ class FilesTest(FilesCase):
         self.assertEqual([self.kept(title=title)["name"] for title in ("Ask first", "Ask first!", "../../etc", "x" * 90, "word " * 18)], ["ask-first", "ask-first-2", "etc", "x" * 60, "-".join(["word"] * 12)])
         self.assertRegex(self.kept(title="שלום")["name"], r"^entry-\d{4}-\d\d-\d\d$")
         for name in ("../etc", ".drafts", "a/b", "", "A", "x" * 65):
-            self.assertIn("no entry", self.refused(board_knowledge.read, name))
+            self.assertIn("no knowledge item", self.refused(board_knowledge.read, name))
 
     def test_what_is_wrong_is_said_and_nothing_is_written(self):
         cases = {"the title has 91 characters": {"title": "x" * 91}, "the sentence is missing": {"description": ""}, "the sentence has 500 characters": {"description": "x" * 500}, "the text has 9000 characters": {"text": "x" * 9000},
@@ -556,7 +556,7 @@ class ServerTest(test_board.BoardTest):
         draft = self.next(card="w1", item="d1")
         self.assertEqual(draft["asked"], "Claude")
         told = next(json.loads(line) for line in waiter.communicate(timeout=30)[0].splitlines() if line.startswith("{"))
-        self.assertEqual((told["title"], told["keep"], told["tagsInUse"]), ("Keep this: Which page first?", {"title": "Which page first?", "sentence": "What it says.", "text": draft["fields"]["text"]}, []))
+        self.assertEqual((told["title"], told["keep"], told["tagsInUse"]), ("Save as knowledge: Which page first?", {"title": "Which page first?", "sentence": "What it says.", "text": draft["fields"]["text"]}, []))
         self.assertIn("knowledge draft --draft " + draft["id"], told["todo"])
         self.assertIn("--project " + os.path.realpath(self.project), told["todo"])
         done = self.cli("knowledge", "draft", "--draft", draft["id"], "--title", "The card page first", "--sentence", "Build the card page first.", "--tags", "Payment, shop", "--kind", "rule")
