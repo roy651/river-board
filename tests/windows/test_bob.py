@@ -368,7 +368,7 @@ class LineTest(unittest.TestCase):
         first = self.machine.root / "first"
         first.mkdir()
         path = str(first) + os.pathsep + self.machine.environment(python=False)["PATH"]
-        (first / "python").write_bytes(('#!/bin/sh\nif [ "$1" = --version ]; then echo "Python 3.8.10"; exit; fi\nprintf %s "$0"\nexit 1\n').encode("utf-8"))
+        (first / "python").write_bytes(('#!/bin/sh\nif [ "$1" = --version ]; then echo "Python 3.8.10"; exit; fi\ncase "$*" in *executable*) printf %s "$0" ;; esac\ncase "$*" in *version_info*) exit 1 ;; esac\n').encode("utf-8"))
         code, said = self.machine.line("--dry-run", PATH=path)
         self.assertEqual(code, 1)
         self.assertIn("River Board needs Python 3.9 or later, and python3 here is Python 3.8.10.", said)
