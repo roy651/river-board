@@ -10,7 +10,7 @@ A digest has these sections, in this order, each left out when empty:
   Stalled               running cards with no update for a day; blocked or parked cards waiting more than 3 days
   Team                  on a team only: the person's cards with a deadline overdue or within 3 days, then teammates'
                         cards that changed since the last digest, newest first, from the board's team cache
-  Your backlog          once a month, one line: the three cards longest in it, "keep or drop?"
+  Your backlog          once a month, one line: the three cards longest in it, "still wanted?"
   What you keep         one line, when old entries of the person's knowledge ask whether they are still true
   Meters                one line, when a meters file exists
 With "Overview in the morning digest" on (meta/settings.overviewInDigest), each run also asks the home session for a
@@ -224,11 +224,11 @@ def ice_line(cards, items, ours, now, zone):
         if not asked or any(item.get("stream") in asked and item.get("choice") for item in items):
             return None
     names = [(board.card_label(card) + " " + board_share.cut_text(card.get("title") or card["id"], ICE_TITLE_MAX)).strip() + " (since " + card["onIce"][:10] + ")" for card in found]
-    return {"text": "In your backlog longest: " + ", ".join(names) + ". Keep or drop?", "cards": [card["id"] for card in found]}
+    return {"text": "In your backlog longest: " + ", ".join(names) + ". Still wanted?", "cards": [card["id"] for card in found]}
 
 
 def kept_line(count):
-    return (str(count) + (" old knowledge item asks" if count == 1 else " old knowledge items ask") + ": still true? See Knowledge, below the cards.") if count else None
+    return (str(count) + (" old knowledge item asks" if count == 1 else " old knowledge items ask") + ": still true? See Your knowledge, below the cards.") if count else None
 
 
 def unread_entries(live, reads, talk, items=()):

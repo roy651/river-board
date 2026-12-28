@@ -89,9 +89,9 @@ class FilesTest(FilesCase):
     def test_a_secret_is_refused_with_its_place_in_an_entry_and_in_a_draft(self):
         for field, place in (("title", "the title"), ("description", "the sentence"), ("text", "the text")):
             with self.subTest(place):
-                self.assertEqual(self.refused(self.kept, **{field: "Use " + TOKEN}), "Not kept: " + place + " looks like it holds a GitHub token. Take it out first")
+                self.assertEqual(self.refused(self.kept, **{field: "Use " + TOKEN}), "Not saved: " + place + " looks like it holds a GitHub token. Take it out first")
         for tags in ("shop, " + TOKEN, ["shop", TOKEN]):
-            self.assertEqual(self.refused(self.kept, tags=tags), "Not kept: the tags look like they hold a GitHub token. Take it out first")
+            self.assertEqual(self.refused(self.kept, tags=tags), "Not saved: the tags look like they hold a GitHub token. Take it out first")
         draft = {"id": board_knowledge.new_id(), "fields": {"title": "x", "text": TOKEN}}
         with board_knowledge.locked():
             self.assertIn("the text looks like it holds", self.refused(board_knowledge.write_draft, draft))

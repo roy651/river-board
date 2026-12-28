@@ -176,7 +176,7 @@ class PressTest(PeopleCase):
         self.ask_board(self.alice, "delete", card=card, press=press())
         a.until('document.querySelector("#goneoff-disc-%s")' % card)
         self.assertEqual(a.run('return document.querySelector("[data-stream=disc-%s] pre").textContent' % card), "We take the calm one\n\nTwo drafts. Calm wins.")
-        a.press("Put them away")
+        a.press("Discard")
         a.until("!discCards().length && !document.querySelector('.stream.disc')")
 
     def test_a_line_that_names_one_is_read_when_it_was_on_the_screen(self):
@@ -516,7 +516,7 @@ rest.querySelectorAll("[id^=askagent-], .alongline").forEach(e => e.remove()); r
         self.assertIn("You, not posted, in Prices", a.run('return document.querySelector("#group-talks > .groupcards > .refused").textContent'))
         a.press("Put it in the box")
         a.until('document.querySelector("%s").value === "One line too many"' % self.box(card))
-        a.press("Put it away")
+        a.press("Discard")
         a.until('!document.querySelector(".said.refused")')
 
     def test_the_links_of_it_are_its_artifacts(self):

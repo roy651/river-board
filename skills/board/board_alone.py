@@ -36,7 +36,7 @@ def teammates_texts(streams, items, talk):
         if card.get("team") is not None and reached(fields_of(card["team"])):
             writers[card["id"]] = name_of(fields_of(card.get("team")).get("from"))
         came = fields_of(card.get("fromTeam"))  # moved from the team's backlog (board_backlog.py)
-        if came.get("titleBy") or came.get("passedOn") and any(fields_of(block).get("theirs") for block in card.get("blocks") or []):
+        if came.get("titleBy") or came.get("passedOn") and came.get("theirs") and came.get("text"):
             writers[card["id"]] = str(came.get("titleBy") or name_of(came.get("by")))
     for item in items:
         if item.get("askedBy") == "team" and item.get("by") and any(reached(reply) for reply in item.get("replies") or [item]):

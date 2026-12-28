@@ -263,7 +263,7 @@ class DigestTest(unittest.TestCase):
         self.assertIsNone(self.run_on(1, 21)[0])   # its first run: no month before
         self.assertIsNone(self.run_on(1, 31)[0])
         line, result = self.run_on(2, 1)
-        self.assertEqual(line, {"t": "p", "v": "In your backlog longest: W6 Idea 6 (since 2030-09-14), W5 Idea 5 (since 2030-11-02), W8 Idea 8 (since 2030-12-24). Keep or drop?", "cards": ["c6", "c5", "c8"]})
+        self.assertEqual(line, {"t": "p", "v": "In your backlog longest: W6 Idea 6 (since 2030-09-14), W5 Idea 5 (since 2030-11-02), W8 Idea 8 (since 2030-12-24). Still wanted?", "cards": ["c6", "c5", "c8"]})
         self.assertEqual([block for block in self.result["copyBlocks"] if "ice" in str(block.get("v"))], [])  # not on the phone page
         # Not read: the next digest closes that one and has the line again. Read: not before the next month.
         line, result = self.run_on(2, 2)
@@ -282,7 +282,7 @@ class DigestTest(unittest.TestCase):
     def test_the_command_prints_it(self):
         docs = {"meta": [], "streams": [{"id": "d", "no": 1, "repeat": {"by": "server", "tz": "UTC", "lastRunAt": "2031-01-31T09:00:00Z"}}, {"id": "c", "no": 5, "title": "X" * 80, "archived": True, "onIce": "2030-01-01T00:00:00Z"}]}
         printed = board_digest.render_md(board_digest.build(docs, self.at(2, 1), self.at(1, 31)))
-        self.assertIn("## Your backlog\nIn your backlog longest: W5 " + "X" * 49 + "… (since 2030-01-01). Keep or drop?", printed)
+        self.assertIn("## Your backlog\nIn your backlog longest: W5 " + "X" * 49 + "… (since 2030-01-01). Still wanted?", printed)
 
 
 class TeamTest(unittest.TestCase):
@@ -398,7 +398,7 @@ finish(result);"""
         self.assertEqual(result["back"], ["archiveSec", "logSec", ["new", "old"], "stream"])
 
     def test_the_digests_line_links_its_cards(self):
-        line = {"t": "p", "v": "In your backlog longest: W21 Card old (since 2026-10-01), W99 Gone (since 2026-10-02), W22 Card new (since 2026-12-01). Keep or drop?", "cards": ["old", "gone", "new"]}
+        line = {"t": "p", "v": "In your backlog longest: W21 Card old (since 2026-10-01), W99 Gone (since 2026-10-02), W22 Card new (since 2026-12-01). Still wanted?", "cards": ["old", "gone", "new"]}
         fixture = self.board([card("w1", 1, "idle", blocks=[line])] + ICED)
         script = """byId("head-w1").click(); await wait(50); const p = document.querySelector('[data-stream="w1"] .blocks p'), links = [...p.querySelectorAll(".famlink")];
 const result = { text: p.textContent.startsWith(state.streams[0].blocks[0].v), links: links.map(l => l.textContent) }; links[1].click(); await wait(50);

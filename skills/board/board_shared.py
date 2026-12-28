@@ -12,10 +12,10 @@ Files, all readable by the owner only:
   data/team_cards.json             {can, declines, fetchedAt, gone, moved}: whether the hub keeps discussions, whether it knows "No, thanks" to a suggestion,
                                    when it last answered, who deleted which discussion ({<card id>: name}), and which cards have left the
                                    backlog, with who moved each to their board ({<card id>: {id, name}})
-  team_marks.json                  the person's own: {cards: {<card id>: {read, line, names, follow, mute, seen, used, words, entry, aside}}, refused: [...], left: [...], moving: {<card id>: press}}. `read` is
+  team_marks.json                  the person's own: {cards: {<card id>: {read, line, names, follow, mute, seen, used, words, entry, aside}}, refused: [...], left: [...], moving: {<card id>: press}, leaving: {<own card id>: press}, back: {<card id>: title}}. `read` is
                                    the number of the last chat line they saw and `line` its id, `names` the ids of the lines naming them
                                    that they saw, `refused` holds their lines that the hub did not take, with why, and what they had asked their agent on a
-                                   discussion that is gone, with whose answer it is (`agent`), and `left` those from a team the board has left since. `moving`: backlog cards the hub was asked for, until they are on the board (board_backlog.unfinished). `seen`, `used` and `aside`
+                                   discussion that is gone, with whose answer it is (`agent`), and `left` those from a team the board has left since. `moving`: backlog cards the hub was asked for, until they are on the board (board_backlog.unfinished), `leaving`: own cards on their way to the backlog, `back`: cards that came back to it by themselves, until the person closed the line. `seen`, `used` and `aside`
                                    are versions of an entry of knowledge, `words` the mark of the used ones and `entry` the person's own that was made of it
 
 The copy follows the hub by each card's `stamp`: the list is compared at each connect and on `resync`, and one card is read at an event
@@ -125,13 +125,21 @@ class SharedCards:
         kept = self.read(self.data() / STATE_FILE)
         self.can, self.declines, self.fetched_at, self.gone = kept.get("can") is True, kept.get("declines") is True, kept.get("fetchedAt"), kept.get("gone") if isinstance(kept.get("gone"), dict) else {}
         self.moved = kept.get("moved") if isinstance(kept.get("moved"), dict) else {}
+        old = []
         for path in sorted((self.data() / FOLDER).glob("*.json")):
             held = self.read(path)
             if isinstance(held.get("card"), dict) and isinstance(held.get("lines"), list) and held["card"].get("id") == path.stem:
                 if board_backlog.has_moved(held["card"]):  # of a board before 0.59.2, which showed these too
                     self.moved[path.stem] = held["card"].get("taker") or {}
+                    if held["card"]["state"] == "taken" and person_id(held["card"].get("taker")) == self.me():
+                        self.keep_moving(path.stem, board_backlog.OLD + path.stem)  # has it a card here? (board_backlog.unfinished)
+                    old.append(path)
                 else:
                     self.cards[path.stem] = held
+        if old:
+            self.keep_state()
+            for path in old:
+                path.unlink(missing_ok=True)
 
     @staticmethod
     def read(path):
@@ -165,7 +173,7 @@ class SharedCards:
         """The store's hook, through the link's: a card with the person's question on a discussion, or a work card of one, changed. Called with the store's lock held, so the
         loop looks."""
         docs = self.link.store.docs["streams"]
-        if any(card_id in docs and (board_links.link_of(docs[card_id]["data"]) or board_ask.is_ask_card(docs[card_id]["data"])) for card_id in card_ids):
+        if any(card_id in docs and (board_links.link_of(docs[card_id]["data"]) or docs[card_id]["data"].get("fromTeam") or board_ask.is_ask_card(docs[card_id]["data"])) for card_id in card_ids):
             self.own_due = True
             self.wake.set()
 
@@ -175,6 +183,7 @@ class SharedCards:
             self.own_due = False
             self.note_named()
             self.work.follow()
+            self.backlog.tell_done()
 
     def compare_all(self):
         """At each connect to the hub, and on `resync`."""
@@ -247,7 +256,7 @@ class SharedCards:
                 self.has_left(card_id, self.moved[card_id])
             else:
                 self.drop(card_id)
-        for card_id in due:
+        for card_id in due + [card_id for card_id, card in moved.items() if self.backlog.moved_on(card_id, card.get("stamp"))]:
             self.fetch(card_id, membership)
         self.answered(membership)
 
@@ -286,6 +295,7 @@ class SharedCards:
         if board_backlog.has_moved(found["card"]):
             if not self.comes_back(found["card"]):
                 self.has_left(card_id, found["card"].get("taker") or {})
+                self.backlog.late_lines(found["card"], found["lines"])
             return
         in_use = self.knowledge.in_use(found["card"])
         with self.lock:
@@ -363,12 +373,37 @@ class SharedCards:
                 marks["moving"][card_id] = press
             self.keep_marks(marks)
 
+    def leaving_as(self, work, press):
+        """The press under which the hub gets this card of the person's: the first one, until None ends it."""
+        with self.lock:
+            marks = self.marks()
+            kept = marks["leaving"].pop(work, None)
+            if press:
+                marks["leaving"][work] = kept = kept or press
+            self.keep_marks(marks)
+            return kept
+
+    def say_back(self, card_id, title):
+        """A line at the head of the team backlog, until the person closes it: this card is there again."""
+        with self.lock:
+            marks = self.marks()
+            marks["back"][card_id] = str(title or "")
+            self.keep_marks(marks)
+
+    def close_back(self, body):
+        with self.lock:
+            marks = self.marks()
+            marks["back"].pop(str(body.get("card")), None)
+            self.keep_marks(marks)
+        self.said_changed()
+        return {}
+
     def comes_back(self, card):
         """Whether a card that has left the backlog for the hub stays there for this board: the person is moving it just now, or that broke off (board_backlog.unfinished)."""
         if not self.moving(card["id"]):
             return False
         if person_id(card.get("taker")) == self.me():
-            return self.backlog.unfinished(card["id"])
+            return self.backlog.unfinished(card["id"], card.get("title"))
         self.keep_moving(card["id"], None)
         return False
 
@@ -426,7 +461,7 @@ class SharedCards:
             (self.data() / STATE_FILE).unlink(missing_ok=True)
             marks = self.marks()
             if marks["refused"] or marks["left"]:
-                self.keep_marks({"cards": {}, "refused": [], "left": marks["left"] + marks["refused"], "moving": {}})
+                self.keep_marks({"cards": {}, "refused": [], "left": marks["left"] + marks["refused"], "moving": {}, "leaving": {}, "back": {}})
             else:
                 (self.link.board_dir / MARKS_FILE).unlink(missing_ok=True)
             shutil.rmtree(self.data() / FOLDER, ignore_errors=True)
@@ -442,7 +477,7 @@ class SharedCards:
 
     def marks(self):
         kept = self.read(self.link.board_dir / MARKS_FILE)
-        return {**{name: kept[name] if isinstance(kept.get(name), dict) else {} for name in ("cards", "moving")}, **{name: kept[name] if isinstance(kept.get(name), list) else [] for name in ("refused", "left")}}
+        return {**{name: kept[name] if isinstance(kept.get(name), dict) else {} for name in ("cards", "moving", "leaving", "back")}, **{name: kept[name] if isinstance(kept.get(name), list) else [] for name in ("refused", "left")}}
 
     def note(self, card_id, **fields):
         """These fields of the person's mark on a card. None takes one out."""
@@ -488,14 +523,14 @@ class SharedCards:
 
     def list(self, body):
         """Every discussion as the page lists it, whether the hub can and answers, the person's lines it did not take, those
-        of a team the board has left (`left`), who deleted which (`gone`), who moved which backlog card to their board (`moved`), and how the person's own entries stand with the team (`kept`, by name)."""
+        of a team the board has left (`left`), who deleted which (`gone`), who moved which backlog card to their board (`moved`), which came back to the backlog by themselves (`back`), and how the person's own entries stand with the team (`kept`, by name)."""
         on, entries = self.on_team(), self.knowledge.looked_at()
         pending = self.pending() if on else {}
         with self.lock:
             marks, me, admin = self.marks(), self.me(), on and self.link.permissions()["admin"]
             cards = [self.readable_row(held, marks["cards"].get(card_id) or {}, pending.get(card_id, []), me, admin, entries) for card_id, held in self.cards.items()] if on and self.can else []
             return {"can": on and self.can, "declines": self.declines, "cards": sorted(cards, key=lambda card: card["updatedAt"], reverse=True), "hubOk": self.link.state == "connected",
-                    "removed": self.link.removed(), "fetchedAt": self.fetched_at, "refused": marks["refused"] if on else [], "left": marks["left"] + ([] if on else marks["refused"]), "gone": self.gone if on else {}, "moved": self.moved if on else {},
+                    "removed": self.link.removed(), "fetchedAt": self.fetched_at, "refused": marks["refused"] if on else [], "left": marks["left"] + ([] if on else marks["refused"]), "gone": self.gone if on else {}, "moved": self.moved if on else {}, "back": marks["back"] if on else {},
                     "kept": self.knowledge.kept(entries, marks["cards"])}
 
     def on_team(self):
@@ -573,7 +608,7 @@ class SharedCards:
                 "list": self.list, "read": self.one, "mark": self.mark, "create": self.create, "line": self.line, "withdraw": self.withdraw, "summary": self.summary,
                 "close": self.close, "open": self.open_again, "delete": self.delete, "drop": self.drop_refused, "people": self.people,
                 "ask": self.asks.ask, "putaway": self.asks.put_away, "suggest": self.suggest, "accept": self.accept, "decline": self.decline, "takeback": self.take_back,
-                "put": self.backlog.put, "ready": self.backlog.set_state, "take": self.backlog.take, "toteam": self.backlog.to_team, "link": self.work.link, "unlink": self.work.take_off}
+                "put": self.backlog.put, "ready": self.backlog.set_state, "take": self.backlog.take, "toteam": self.backlog.to_team, "closeback": self.close_back, "link": self.work.link, "unlink": self.work.take_off}
         if act not in acts:
             raise Refused(404, "no such address")
         if act in board_team_knowledge.NOT_HERE and self.held(body)["card"].get("kind") == board_team_knowledge.KIND:

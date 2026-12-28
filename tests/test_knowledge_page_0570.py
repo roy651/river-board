@@ -84,12 +84,12 @@ await openAll(); byId("tab-needs-w1").click(); await wait(40); finish({ keeps: k
 await openAll(); byId("tab-needs-w1").click(); await wait(40); const result = {}, at = (id) => { const line = byId(id).nextElementSibling; return line && line.getAttribute("role") === "alert" ? line.textContent : ""; };
 for (const id of ["keep-w1-d1", "keep-w2-", "keep-w1-t1"]) {
   if (id.endsWith("t1")) { byId("tab-talk-w1").click(); await wait(40); }
-  refuseKnow = new Error("Not kept: the text looks like it holds a GitHub token. Take it out first"); await click(id); result[id] = [at(id), document.querySelectorAll('.keepwrong').length, byId("err").hidden];
+  refuseKnow = new Error("Not saved: the text looks like it holds a GitHub token. Take it out first"); await click(id); result[id] = [at(id), document.querySelectorAll('.keepwrong').length, byId("err").hidden];
 }
 await wait(5000); render(); result.stays = at("keep-w1-t1"); const away = new Error("no answer"); away.noAnswer = true; refuseKnow = away; await click("keep-w1-t1"); result.away = at("keep-w1-t1"); refuseKnow = new TypeError("Failed to fetch"); await click("keep-w1-t1"); result.down = at("keep-w1-t1") === SERVER_DOWN;
 answerKnow = () => ({ start: { title: "", description: "a", source: {} } }); await click("keep-w1-t1"); result.gone = [dialog.open, document.querySelectorAll('.keepwrong').length]; finish(result);
 """)
-        words_ = "Not kept: the text looks like it holds a GitHub token. Take it out first."
+        words_ = "Not saved: the text looks like it holds a GitHub token. Take it out first."
         self.assertEqual([result[key] for key in ("keep-w1-d1", "keep-w2-", "keep-w1-t1")], [[words_, 1, True]] * 3)
         self.assertEqual((result["stays"], bool(result["away"]), result["down"], result["gone"]), (words_, True, True, [True, 0]))
 
@@ -147,12 +147,12 @@ free(); await wait(60); result.after = byId("knowTitle").textContent; await clic
     def test_a_refusal_is_said_and_a_change_of_somebody_else_is_shown_before_the_next_press(self):
         entry = self.save()
         result = self.look(self.ONE, """
-byId("knowFold").open = true; await wait(40); await click("know-""" + entry["name"] + """"); await click("knowEdit"); type(byId("knowSentence"), "Mine"); refuseKnow = new Error("Not kept: the sentence looks like it holds a GitHub token. Take it out first"); await click("knowSave");
+byId("knowFold").open = true; await wait(40); await click("know-""" + entry["name"] + """"); await click("knowEdit"); type(byId("knowSentence"), "Mine"); refuseKnow = new Error("Not saved: the sentence looks like it holds a GitHub token. Take it out first"); await click("knowSave");
 const result = { secret: [wrong(), val("knowSentence")], name = 0 } = {}; finish(result);
 """.replace("const result = { secret: [wrong(), val(\"knowSentence\")], name = 0 } = {};", """const result = { secret: [wrong(), val("knowSentence")] }, held = whole[""" + json.dumps(entry["name"]) + """];
 Object.assign(held.entry, { description: "Theirs", text: "Their reason", hash: "new" }); refuseKnow = new Error("This item changed meanwhile, on another board or in its file. Your words are still here: look at the item again"); await click("knowSave");
 result.changed = [wrong().slice(0, 27), inside().startsWith("The item as it is nowTheirs"), val("knowSentence"), val("knowText")]; answerKnow = () => held; await click("knowSave"); result.sent = sentKnow.map(b => [b.action, b.name, b.base, b.fields.description, b.fields.text]);"""))
-        self.assertEqual(result["secret"], ["Not kept: the sentence looks like it holds a GitHub token. Take it out first.", "Mine"])
+        self.assertEqual(result["secret"], ["Not saved: the sentence looks like it holds a GitHub token. Take it out first.", "Mine"])
         self.assertEqual(result["changed"], ["This item changed meanwhile", True, "Mine", "Their reason"])  # what the person did not write in takes the words of now
         self.assertEqual(result["sent"], [["save", entry["name"], entry["hash"], "Mine", RULE["text"]]] * 2 + [["save", entry["name"], "new", "Mine", "Their reason"]])
 
@@ -245,7 +245,7 @@ type(byId("knowFind"), "CAFE speed"); result.found = rows(); type(byId("knowFind
 await click("knowNew"); result.fresh = [byId("knowTitle").textContent, val("knowName"), document.activeElement.id]; await cancel(); teamOn = true; render(); result.team = byId("knowSec").hidden; teamOn = false; setView("split"); await wait(50); result.split = [byId("splitList").contains(byId("knowSec")), byId("knowSec").nextElementSibling.id];
 setView("stacked"); await wait(50); result.back = byId("knowSec").nextElementSibling.id; finish(result);
 """)
-        self.assertEqual(result["closed"], "Knowledge 2, 1 proposal to look at")
+        self.assertEqual(result["closed"], "Your knowledge 2, 1 proposal to look at")
         self.assertEqual(result["all"], [["Which page first?", "Index at night", "A rule"], ["Not in use 1", "Of other workspaces 1"], ["All 2", "Rules 1", "Decisions 0", "Recipes 0", "Findings 1"]])
         self.assertEqual((result["findings"], result["found"], result["none"]), (["Which page first?", "Index at night"], ["Index at night"], "Nothing here fits."))
         self.assertEqual((result["fresh"], result["team"], result["split"], result["back"]), (["New knowledge item", "", "knowName"], True, [True, "iceSec"], "iceSec"))
@@ -282,7 +282,7 @@ const hit = (id) => { const b = byId(id), r = b.getBoundingClientRect(); return 
 const wrongs = (ids) => { const r = dialog.getBoundingClientRect(), found = []; if (r.left < 0 || r.top < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) found.push("the dialog leaves the window"); if (byId("knowBody").scrollWidth > byId("knowBody").clientWidth + 1) found.push("too wide inside");
   for (const id of ids) if (!hit(id)) found.push("covered: " + id); if (byId("knowBody").clientHeight < 60) found.push("no room for the words"); return found; };
 result.drawer = byId("know").scrollWidth > byId("know").clientWidth + 1 ? ["the drawer is too wide"] : []; result.page = document.documentElement.scrollWidth > innerWidth + 1 ? ["the page is too wide"] : [];
-await click("know-%s"); result.entry = wrongs(["knowEdit", "knowIce", "knowClose"]); await click("knowEdit"); wrongKnow("Not kept: the text looks like it holds a GitHub token. Take it out first"); result.form = wrongs(["knowSave", "knowCancel"]);
+await click("know-%s"); result.entry = wrongs(["knowEdit", "knowIce", "knowClose"]); await click("knowEdit"); wrongKnow("Not saved: the text looks like it holds a GitHub token. Take it out first"); result.form = wrongs(["knowSave", "knowCancel"]);
 // At another size the header can need one more row. The browser says so and tells the page a frame later (test_slim_0511 has the same).
 for (let n = calls.length; n--;) if (/ResizeObserver loop completed/.test(calls[n][1])) calls.splice(n, 1);
 finish(result);

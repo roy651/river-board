@@ -45,7 +45,7 @@ finish({ rows: ["used", "new", "mine", "always", "doubted"].map(n => row(n).slic
 """, used=uses(opened=3, helped=2, wrong=1, last="2026-12-20T10:00:00Z"), new=uses(), mine=uses(opened=1, last="2026-12-19T10:00:00Z", yours={"said": "helped", "at": AT}), always=uses(helped=1, last="2026-12-18T10:00:00Z"),
             doubted=uses(opened=1, wrong=1, last="2026-12-20T10:00:00Z", asks=[WRONG], said=[WRONG]))
         self.assertEqual(result["rows"], ["opened 3, helped 2, wrong 1, last used 2026-12-20", "not opened yet", "opened 1, last used 2026-12-19. You: it helped", "helped 1, last used 2026-12-18", "opened 1, wrong 1, last used 2026-12-20"])
-        self.assertEqual((result["mark"], result["sum"]), ("said to be wrong", "Knowledge 5, 1 said to be wrong"))
+        self.assertEqual((result["mark"], result["sum"]), ("said to be wrong", "Your knowledge 5, 1 said to be wrong"))
 
     def test_the_drawer_says_what_a_session_is_given_of_the_list_and_whose_uses_are_missing(self):
         self.save(title="Used", kind="finding")
@@ -64,7 +64,7 @@ finish({ rows: ["used", "new", "mine", "always", "doubted"].map(n => row(n).slic
     def test_a_board_without_the_counts_shows_the_drawer_as_before(self):
         self.save(title="Used", kind="finding")
         result = self.look('const result = { row: row("used").slice(-1)[0], sum: byId("knowSum").textContent }; await click("know-used"); finish(Object.assign(result, { word: !!byId("knowHelped"), title: byId("knowTitle").textContent }));')
-        self.assertEqual((result["row"], result["sum"], result["word"], result["title"]), (RULE["description"], "Knowledge 1", False, "Used"))
+        self.assertEqual((result["row"], result["sum"], result["word"], result["title"]), (RULE["description"], "Your knowledge 1", False, "Used"))
 
 
 class WordTest(DrawerCase):
@@ -90,7 +90,7 @@ await click("knowChangeIt"); result.change = [byId("knowTitle").textContent, sen
 became.doubted.asks = """ + json.dumps([WRONG]) + """; setUses(); await click("knowClose"); await click("know-doubted"); await click("knowOld"); finish(Object.assign(result, { sent: sentKnow }));
 """, doubted=uses(wrong=1, asks=[WRONG], said=[WRONG], last="2026-12-20T10:00:00Z"))
         self.assertIn("Codex says that this is wrong (W12, 2026-12-20): It is built by day now", result["asks"])
-        self.assertEqual((result["first"], result["buttons"], result["said"]), (True, ["Change it", "Old", "It is right"], True))
+        self.assertEqual((result["first"], result["buttons"], result["said"]), (True, ["Change it", "Stop using it", "It is right"], True))
         self.assertEqual((result["change"], result["after"]), (["Change: Doubted", 0], [False, True]))
         self.assertEqual(result["sent"], [{"action": "right", "name": "doubted", "base": entry["hash"]}, {"action": "ice", "name": "doubted", "base": entry["hash"]}])
 

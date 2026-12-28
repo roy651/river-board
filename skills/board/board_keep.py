@@ -287,7 +287,7 @@ def refuse_saved(draft_id):
 
 
 def already(entry):
-    return "This is kept already, as \u201c" + (entry["title"] or entry["description"]) + "\u201d. You find it in the drawer"
+    return "This is saved already, as \u201c" + (entry["title"] or entry["description"]) + "\u201d. You find it in the drawer"
 
 
 def guesses(fields, kind, chosen=None):
@@ -504,7 +504,7 @@ def teammates_on(store, card_id):
     team = board_passed.fields_of(card.get("team"))
     names = [board_passed.name_of(team["from"])] if isinstance(team.get("from"), dict) else []
     came = board_passed.fields_of(card.get("fromTeam"))   # moved from the team's backlog
-    if came.get("titleBy") or any(board_passed.fields_of(block).get("theirs") for block in card.get("blocks") or []):
+    if came.get("titleBy") or came.get("theirs") and came.get("passedOn"):
         names.append(board_passed.name_of(came.get("by")))
     if isinstance(team.get("track"), dict):   # it follows a card of theirs, and says so in its title: "Avery's W12: ..."
         owner = re.match(r"(.{1,60}?)'s ", str(card.get("title") or ""))
