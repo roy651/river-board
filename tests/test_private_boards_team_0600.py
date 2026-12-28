@@ -339,6 +339,37 @@ class WaysTest(PrivateCase):
         self.assertEqual(self.tick_of("w7"), (True, "board"))
         self.settled()
 
+    def test_from_the_team_backlog_and_back_to_it_on_a_private_board(self):
+        """A card moved here, a line written on it afterwards, one typed into the person's own backlog, and both given to the team. The team gets what the form showed, and
+        nothing else: no words of the card, no tick lost, no name of the board."""
+        token = json.loads((self.blake.board_dir / "team.json").read_text())["token"]
+        for place in ({"area": "Hiring"}, {"owner": "ops"}):
+            with self.subTest(**place):
+                card, work = self.put(), press()
+                version = self.ask_board(self.alice, "read", card=card)["card"]["summary"]["version"]
+                self.act(self.alice, "take", card, title="quaggaMine", text="quaggaFirstWords", give=True, version=version, private=False, press=work, **place)
+                self.assertEqual((self.tick_of(work), self.alice.docs("streams")[work]["version"]), ((True, "board"), 1))
+                self.hub.call("POST", "/api/shared/line", {"card": card, "text": "One more thing.", "names": [], "clientId": press()}, token)
+                self.until(lambda: [line["text"] for line in self.alice.card(work)["fromTeam"]["lines"]] == ["One more thing."], 20)
+                self.update(work, summary="quaggaSummary", state="idle")
+                self.assertEqual(self.tick_of(work), (True, "board"))
+
+                idea = press()
+                self.page("/api/ice", action="add", text="quaggaIdea\nquaggaIdeaMore", press=idea, **place)
+                self.assertEqual((self.tick_of(idea), self.alice.docs("streams")[idea]["version"]), ((True, "board"), 1))
+                self.settled()
+                for item in [doc["id"] for doc in self.alice.docs("items").values() if doc["data"].get("stream") == work]:
+                    self.write(self.alice, "items", item, op="update", status="closed")
+                for given in (work, idea):
+                    self.assertFalse(self.wire.has("shown" + given))
+                    move = {"work": given, "title": "shown" + given, "text": "What the form showed.", "state": "ready"}
+                    self.assertIn("is private now", self.ask_board(self.alice, "toteam", 409, **dict(move, press=press()))["error"])
+                    self.ask_board(self.alice, "toteam", **dict(move, press=press(), private=True))
+                    self.until(lambda: self.on_server("shown" + given))
+                    self.assertEqual((self.alice.card(given)["archived"], self.tick_of(given)), (True, (True, "board")))
+                self.settled()
+                self.assertEqual((self.wire.has("quagga"), self.on_server("quagga"), self.held_by_server(work), self.held_by_server(idea)), (False,) * 4)
+
     def test_a_note_that_waits_for_the_server_loses_the_name(self):
         self.page("/api/areas", action="add", name="Quaggamerger", session="home")
         self.set_card("w1", no=1, title="There", area="Quaggamerger")

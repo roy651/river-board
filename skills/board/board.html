@@ -5287,7 +5287,7 @@ async function dropOnTab(id, key) {
   if (!s || !place || key === tabOf(s)) return;
   const before = Object.assign({ owner: s.owner || null, area: s.area || null }, s.team ? { team: s.team } : {}), wakes = place.session !== cardSession(s);
   try {
-    const hides = becomesPrivate(s, place), answer = await moveCard(s, place, false);
+    const hides = becomesPrivate(s, place), answer = await moveCard(s, place);
     if (!answer) return;
     const who = sessionLabel(place.session) || place.session;
     sayMoved((hasNumber(s) ? cardLabel(s) : s.title || s.id) + " moved to " + place.name + "." + (wakes ? " It is " + who + "'s now, and " + who + (takesCard(place.session) === "wakes" ? " wakes for it." : " reads it at its next prompt.") : "") + (hides ? " Only you see it now." : ""), async () => {
@@ -5362,7 +5362,7 @@ async function setWhoSees(place, isPrivate) {
   drawPlacePanel(); focusFirst(isPrivateBoard(place.key) ? "sees-only-me" : "sees-the-team");
 }
 // A move to a board. A card that is private as its board was stays private, unless the person says that the team may see it. Null when they cancel.
-async function moveCard(s, place, subs) {
+async function moveCard(s, place, subs) {  // `subs`: whether its sub-cards go along, where the page asks for that
   const move = (seen) => window.board.moveToArea(Object.assign({ card: s.id, subs }, target(place), seen ? { open: seen } : {}));
   if (!whoSees() || isPrivateBoard(place.key) || ![s].concat(subs ? openSubs(s.id) : []).some(c => c.privateBy === "board")) return move();
   const name = hasNumber(s) ? cardLabel(s) : s.title || s.id;
