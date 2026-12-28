@@ -185,6 +185,11 @@ class SessionTest(ServerCase):
         kept = self.ok("begin", rest={"kind": "rule", "scope": "me", "text": "Why.", "tags": "release"}, fields={"title": "", "description": "Plain."})["draft"]
         self.assertEqual((kept["fields"]["kind"], kept["fields"]["scope"], kept["fields"]["text"], kept["fields"]["tags"], kept["asked"], kept["own"]), ("rule", "me", "Why.", ["release"], "", True))
 
+    def test_what_stands_in_the_form_of_a_proposal_that_is_gone_asks_nobody(self):
+        self.listen()
+        draft = self.begin("Plain.", rest={"kind": "rule", "scope": "me", "text": "Why.", "tags": ""})
+        self.assertEqual((draft["asked"], self.items()), ("", ["d1"]))
+
     def test_the_question_without_a_card_is_the_home_sessions(self):
         self.listen()
         self.begin("One.")
@@ -349,6 +354,11 @@ closeKnow(); free(); await wait(60); finish(Object.assign(result, { open: dialog
 
 class ReviewPageTest(PageCase):
     """What the review made happen on the page."""
+
+    def test_the_line_says_that_a_session_fills_in_only_while_it_listens(self):
+        result = self.one("""
+const says = async (more) => { await click("knowNew"); await toRest("Plain.", more); const line = news(); await cancel(); return line; }; finish({ lines: [await says({ asked: "Claude", listens: true }), await says({ asked: "Claude", listens: false }), await says({})] });""")
+        self.assertEqual(result["lines"], ["Claude is filling in the rest", "The board\u2019s guesses, until Claude is back", "No session listens: these are the board\u2019s guesses"])
 
     def test_other_words_take_away_what_a_session_filled_in(self):
         result = self.one("""
