@@ -72,7 +72,7 @@ class PutTest(ServerTest):
         self.assertEqual((after["state"], after["archived"], after["onIce"], after["readAt"]), ("idle", True, answer["onIce"], answer["onIce"]))
         self.assertEqual([key for key in ("waitingOn", "due", "atDue", "dueHandled", "parkedBy") if after.get(key) is not None], [])
         self.assertEqual({key: after[key] for key in ("title", "summary", "news", "next", "blocks", "no")}, {key: before[key] for key in ("title", "summary", "news", "next", "blocks", "no")})
-        self.assertEqual(self.lines("w1"), [("you", "resume", "Put on ice. It was parked until " + due[:16].replace("T", " ") + " UTC, waiting on a run.")])
+        self.assertEqual(self.lines("w1"), [("you", "resume", "Moved to your backlog. It was parked until " + due[:16].replace("T", " ") + " UTC, waiting on a run.")])
         self.assertIn("No findings.", self.cli("check").stdout)  # a card that leaves parking owes a resume line
 
         # Taken off, it is idle with the same text, and later the archive takes it, not the ice box.
@@ -80,7 +80,7 @@ class PutTest(ServerTest):
         self.assertEqual((status, answer), (200, {"card": "w1", "state": "idle", "woke": False}))
         back = self.docs("streams")["w1"]
         self.assertEqual((back["state"], back["archived"], "onIce" in back, back["blocks"], back["summary"], back["next"]), ("idle", False, False, BLOCKS, TEXT["summary"], TEXT["next"]))
-        self.assertEqual((self.lines("w1")[-1], self.docs("items")), (("you", "click", "Taken off ice."), {}))
+        self.assertEqual((self.lines("w1")[-1], self.docs("items")), (("you", "click", "Taken out of the backlog."), {}))
         self.write({"op": "update", "collection": "streams", "doc_id": "w1", "data": {"archived": True}})
         self.assertFalse(board_cards.is_on_ice(self.docs("streams")["w1"]))
 
@@ -112,7 +112,7 @@ class PutTest(ServerTest):
         self.put("iced", 9)
         self.ice("iced")
         words = {"run": "W1 is running", "blk": "W2 is blocked", "you": "W3 is your move", "asks": "W4 has an open ask (W4-Q1)", "replied": "W5 has a reply its session has not dealt with (W5-Q1)",
-                 "weekly": "W6 runs on a schedule", "track-n1": "W7 is a team card", "old": "W8 is archived", "iced": "W9 is on ice already"}
+                 "weekly": "W6 runs on a schedule", "track-n1": "W7 is a team card", "old": "W8 is archived", "iced": "W9 is in your backlog already"}
         for card_id, said in words.items():
             status, answer = self.ice(card_id)
             self.assertEqual((status, answer["error"].startswith(said)), (409, True), answer)
@@ -123,18 +123,18 @@ class PutTest(ServerTest):
         self.put("w1", 1, **{key: value for key, value in TEXT.items() if key != "title"})
         self.put("w2", 2, archived=True)
         self.put("w3", 3, "running", running="At it")
-        self.assertNotIn("on ice", self.cli("status").stdout)
+        self.assertNotIn("backlog", self.cli("status").stdout)
         self.assertEqual(self.cli("ice", "W1").returncode, 0)
-        self.assertEqual(self.lines("w1"), [("claude", "update", "Put on ice, as you asked.")])
-        self.assertIn(": 1 open cards, 1 archived, 1 on ice.", self.cli("status").stdout)
+        self.assertEqual(self.lines("w1"), [("claude", "update", "Moved to your backlog, as you asked.")])
+        self.assertIn(": 1 open cards, 1 archived, 1 in the backlog.", self.cli("status").stdout)
         refused = self.cli("block", "W3", "--by", "W1")
-        self.assertIn("W1 is on ice", refused.stdout + refused.stderr)
+        self.assertIn("W1 is in the backlog", refused.stdout + refused.stderr)
         self.assertEqual(self.cli("snapshot").returncode, 0)
         folder = self.project / ".claude" / "board"
-        self.assertIn("State: on ice since " + utc_in(0)[:8], (folder / "archived.md").read_text())
+        self.assertIn("State: in the backlog since " + utc_in(0)[:8], (folder / "archived.md").read_text())
         self.assertNotIn("A mug with a river", (folder / "open.md").read_text())
         self.assertEqual(self.cli("reopen", "W1").returncode, 0)
-        self.assertEqual((self.docs("streams")["w1"]["state"], self.lines("w1")[-1]), ("idle", ("claude", "update", "Taken off ice, as you asked.")))
+        self.assertEqual((self.docs("streams")["w1"]["state"], self.lines("w1")[-1]), ("idle", ("claude", "update", "Taken out of the backlog, as you asked.")))
 
     def test_a_card_others_wait_on_stays(self):
         self.put("w1", 1)
@@ -223,7 +223,7 @@ class SilentTest(unittest.TestCase):
 
     def test_a_snapshot_names_it(self):
         words = lambda docs: snapshot.stream_to_md(docs["streams"][0], [], [], snapshot.claude)[2]
-        self.assertEqual(self.both(words), ("State: parked. Updated: ", "State: on ice since 2026-12-23. Updated: "))
+        self.assertEqual(self.both(words), ("State: parked. Updated: ", "State: in the backlog since 2026-12-23. Updated: "))
 
 
 class DigestTest(unittest.TestCase):
@@ -263,7 +263,7 @@ class DigestTest(unittest.TestCase):
         self.assertIsNone(self.run_on(1, 21)[0])   # its first run: no month before
         self.assertIsNone(self.run_on(1, 31)[0])
         line, result = self.run_on(2, 1)
-        self.assertEqual(line, {"t": "p", "v": "Longest on ice: W6 Idea 6 (since 2030-09-14), W5 Idea 5 (since 2030-11-02), W8 Idea 8 (since 2030-12-24). Keep or drop?", "cards": ["c6", "c5", "c8"]})
+        self.assertEqual(line, {"t": "p", "v": "In your backlog longest: W6 Idea 6 (since 2030-09-14), W5 Idea 5 (since 2030-11-02), W8 Idea 8 (since 2030-12-24). Keep or drop?", "cards": ["c6", "c5", "c8"]})
         self.assertEqual([block for block in self.result["copyBlocks"] if "ice" in str(block.get("v"))], [])  # not on the phone page
         # Not read: the next digest closes that one and has the line again. Read: not before the next month.
         line, result = self.run_on(2, 2)
@@ -282,7 +282,7 @@ class DigestTest(unittest.TestCase):
     def test_the_command_prints_it(self):
         docs = {"meta": [], "streams": [{"id": "d", "no": 1, "repeat": {"by": "server", "tz": "UTC", "lastRunAt": "2031-01-31T09:00:00Z"}}, {"id": "c", "no": 5, "title": "X" * 80, "archived": True, "onIce": "2030-01-01T00:00:00Z"}]}
         printed = board_digest.render_md(board_digest.build(docs, self.at(2, 1), self.at(1, 31)))
-        self.assertIn("## On ice\nLongest on ice: W5 " + "X" * 49 + "… (since 2030-01-01). Keep or drop?", printed)
+        self.assertIn("## Your backlog\nIn your backlog longest: W5 " + "X" * 49 + "… (since 2030-01-01). Keep or drop?", printed)
 
 
 class TeamTest(unittest.TestCase):
@@ -331,9 +331,9 @@ state.streams = state.streams.filter(s => !onIce(s)); render(); result.none = [b
 const route = window.board.ice; window.board.ice = undefined; render(); result.older = byId("iceSec").hidden; window.board.ice = route; render(); result.there = byId("iceSec").hidden;
 showTeamPage(true); await wait(30); result.team = byId("iceSec").hidden;
 finish(result);""")
-        self.assertEqual((result["folded"], result["sums"], result["drawer"], result["archive"], result["board"]), (True, ["On ice 2", "Archive (1)"], ["new", "old"], ["arch"], ["w1"]))
-        self.assertEqual((result["first"], result["pill"], result["form"]), ("archiveSec", "on ice", False))
-        self.assertEqual((result["none"], result["older"], result["there"], result["team"]), ([False, "On ice"], True, False, True))
+        self.assertEqual((result["folded"], result["sums"], result["drawer"], result["archive"], result["board"]), (True, ["Your backlog 2", "Archive (1)"], ["new", "old"], ["arch"], ["w1"]))
+        self.assertEqual((result["first"], result["pill"], result["form"]), ("archiveSec", "backlog", False))
+        self.assertEqual((result["none"], result["older"], result["there"], result["team"]), ([False, "Your backlog"], True, False, True))
 
     def test_who_is_offered_put_on_ice(self):
         due = "2099-01-01T09:00:00Z"
@@ -343,21 +343,21 @@ finish(result);""")
         result = self.probe(self.board(cards, [item("a", "ask")]), """
 const result = { menus: {} }; byId("iceFold").open = true;
 for (const s of state.streams) { expanded[s.id] = true; } render();
-for (const s of state.streams) { const m = byId("actionsmenu-" + s.id); result.menus[s.id] = m ? buttons(m).filter(t => /ice|archive|board|again/i.test(t)) : []; }
+for (const s of state.streams) { const m = byId("actionsmenu-" + s.id); result.menus[s.id] = m ? buttons(m).filter(t => /backlog|archive|board|again/i.test(t)) : []; }
 finish(result);""")
-        self.assertEqual({key: found for key, found in result["menus"].items() if "Put on ice" in found}, {"idle": ["Put on ice"], "park": ["Put on ice"]})
-        self.assertEqual(result["menus"]["old"], ["Take off ice", "Move to archive"])
+        self.assertEqual({key: found for key, found in result["menus"].items() if "Move to my backlog" in found}, {"idle": ["Move to my backlog"], "park": ["Move to my backlog"]})
+        self.assertEqual(result["menus"]["old"], ["Take it out of the backlog", "Move to archive"])
 
     def test_put_on_and_take_off(self):
         result = self.probe(self.board([card("w1", 1, "idle"), card("w2", 2, "idle")] + ICED), """
-const result = {}; await open("w1"); button(byId("actionsmenu-w1"), "Put on ice").click(); await wait(50); result.said = byId("movedText").textContent;
-refuse = "W2 has a reply its session has not dealt with"; await open("w2"); button(byId("actionsmenu-w2"), "Put on ice").click(); await wait(50); result.refused = byId("err").textContent; refuse = "";
+const result = {}; await open("w1"); button(byId("actionsmenu-w1"), "Move to my backlog").click(); await wait(50); result.said = byId("movedText").textContent;
+refuse = "W2 has a reply its session has not dealt with"; await open("w2"); button(byId("actionsmenu-w2"), "Move to my backlog").click(); await wait(50); result.refused = byId("err").textContent; refuse = "";
 byId("iceFold").open = true; await open("old"); result.text = byId("ice").textContent.includes("Kept text");
-button(byId("actionsmenu-old"), "Take off ice").click(); await wait(50); result.off = byId("movedText").textContent;
+button(byId("actionsmenu-old"), "Take it out of the backlog").click(); await wait(50); result.off = byId("movedText").textContent;
 Object.assign(state.streams.find(s => s.id === "old"), { archived: false, onIce: undefined }); render(); result.back = place("old");
 await open("new"); button(byId("actionsmenu-new"), "Move to archive").click(); await wait(50);
 finish(result);""")
-        self.assertEqual((result["said"], result["off"], result["refused"]), ("W1 is on ice, in the drawer at the bottom.", "W21 is off the ice, and idle.", "Not saved: W2 has a reply its session has not dealt with."))
+        self.assertEqual((result["said"], result["off"], result["refused"]), ("W1 is in your backlog, at the bottom.", "W21 is out of the backlog, and idle.", "Not saved: W2 has a reply its session has not dealt with."))
         self.assertEqual((result["text"], result["back"]), (True, "group-idle"))
         self.assertEqual([c for c in result["calls"] if c[0] in ("ice", "reopen", "update streams/new")],
                          [["ice", {"action": "put", "card": "w1"}], ["ice", {"action": "put", "card": "w2"}], ["reopen", {"card": "old", "text": ""}], ["update streams/new", {"onIce": None}]])
@@ -372,7 +372,7 @@ keepDrafts(); type(line, "Half"); keepDrafts(); delete drafts[ICE_IDEA]; readDra
 goToTab("a:lab"); await wait(30); result.tab = byId("iceSum").textContent; type(line, "For the lab"); enter(); await wait(30);
 finish(result);""")
         sent = [body for name, body in result["calls"] if name == "ice"]
-        self.assertEqual((result["kept"], result["failed"], result["sent"], result["reload"], result["tab"]), (["A mug", True], "A mug", "", "Half", "On ice"))
+        self.assertEqual((result["kept"], result["failed"], result["sent"], result["reload"], result["tab"]), (["A mug", True], "A mug", "", "Half", "Your backlog"))
         self.assertEqual([(body["action"], body["text"], body.get("owner"), body.get("area")) for body in sent], [("add", "A mug", None, None)] * 2 + [("add", "For the lab", "beta", "Lab")])
         self.assertEqual((sent[0]["press"], len(sent[0]["press"])), (sent[1]["press"], 24))  # the same press after no answer
         self.assertEqual([c[0] for c in result["calls"] if c[0] in ("add", "batch")], [])     # no note to a session
@@ -398,7 +398,7 @@ finish(result);"""
         self.assertEqual(result["back"], ["archiveSec", "logSec", ["new", "old"], "stream"])
 
     def test_the_digests_line_links_its_cards(self):
-        line = {"t": "p", "v": "Longest on ice: W21 Card old (since 2026-10-01), W99 Gone (since 2026-10-02), W22 Card new (since 2026-12-01). Keep or drop?", "cards": ["old", "gone", "new"]}
+        line = {"t": "p", "v": "In your backlog longest: W21 Card old (since 2026-10-01), W99 Gone (since 2026-10-02), W22 Card new (since 2026-12-01). Keep or drop?", "cards": ["old", "gone", "new"]}
         fixture = self.board([card("w1", 1, "idle", blocks=[line])] + ICED)
         script = """byId("head-w1").click(); await wait(50); const p = document.querySelector('[data-stream="w1"] .blocks p'), links = [...p.querySelectorAll(".famlink")];
 const result = { text: p.textContent.startsWith(state.streams[0].blocks[0].v), links: links.map(l => l.textContent) }; links[1].click(); await wait(50);

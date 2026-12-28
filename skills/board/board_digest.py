@@ -10,7 +10,7 @@ A digest has these sections, in this order, each left out when empty:
   Stalled               running cards with no update for a day; blocked or parked cards waiting more than 3 days
   Team                  on a team only: the person's cards with a deadline overdue or within 3 days, then teammates'
                         cards that changed since the last digest, newest first, from the board's team cache
-  On ice                once a month, one line: the three cards longest on ice, "keep or drop?"
+  Your backlog          once a month, one line: the three cards longest in it, "keep or drop?"
   What you keep         one line, when old entries of the person's knowledge ask whether they are still true
   Meters                one line, when a meters file exists
 With "Overview in the morning digest" on (meta/settings.overviewInDigest), each run also asks the home session for a
@@ -169,7 +169,7 @@ def own_part(digest):
     def own(item):
         return dict(item, reason="a new line in its chat") if item.get("fromChat") else item
     sections = [dict(section, entries=[own(item) for item in section["entries"] if not item.get("team")]) for section in digest["sections"] if section["key"] != "team"]
-    return dict(digest, ice=None, kept=None, sections=[section for section in sections if section["entries"]])  # what lies on ice, and what the person keeps, is not on that page
+    return dict(digest, ice=None, kept=None, sections=[section for section in sections if section["entries"]])  # what lies in the backlog, and what the person keeps, is not on that page
 
 
 def default_since(board_docs, now):
@@ -210,7 +210,7 @@ def build(board_docs, now, since, meters=None, team=None, to_confirm=0):
 
 
 def ice_line(cards, items, ours, now, zone):
-    """In the first digest of a month, {text, cards}: the line about the cards longest on ice and their ids, else None. While no
+    """In the first digest of a month, {text, cards}: the line about the cards longest in the person's backlog and their ids, else None. While no
     digest with the line was read this month, the next one has it again, since a new digest closes the one before. A digest card
     that never ran has no month before this one, so it does not ask."""
     last = board.parse_time(ours["repeat"].get("lastRunAt")) if ours and ours["repeat"].get("lastRunAt") else None
@@ -224,11 +224,11 @@ def ice_line(cards, items, ours, now, zone):
         if not asked or any(item.get("stream") in asked and item.get("choice") for item in items):
             return None
     names = [(board.card_label(card) + " " + board_share.cut_text(card.get("title") or card["id"], ICE_TITLE_MAX)).strip() + " (since " + card["onIce"][:10] + ")" for card in found]
-    return {"text": "Longest on ice: " + ", ".join(names) + ". Keep or drop?", "cards": [card["id"] for card in found]}
+    return {"text": "In your backlog longest: " + ", ".join(names) + ". Keep or drop?", "cards": [card["id"] for card in found]}
 
 
 def kept_line(count):
-    return (str(count) + (" old entry of what you keep asks" if count == 1 else " old entries of what you keep ask") + ": still true? See Knowledge, below the cards.") if count else None
+    return (str(count) + (" old knowledge item asks" if count == 1 else " old knowledge items ask") + ": still true? See Knowledge, below the cards.") if count else None
 
 
 def unread_entries(live, reads, talk, items=()):
@@ -380,7 +380,7 @@ def team_entries(live, team, now, since, zone):
             moved.append((at, {"id": card.get("id"), "member": member_id, "card": "", "title": name, "reason": line}))
     moved.sort(key=lambda pair: pair[0], reverse=True)
     ready = team.get("backlogReady") or 0  # their number alone. An agent does not read even that (without_titles)
-    waits = [{"id": None, "member": "", "card": "", "title": "Backlog", "reason": "1 card is ready" if ready == 1 else str(ready) + " cards are ready"}] if ready else []
+    waits = [{"id": None, "member": "", "card": "", "title": "Team backlog", "reason": "1 card is ready" if ready == 1 else str(ready) + " cards are ready"}] if ready else []
     return found + waits + [line for _, line in moved]
 
 
@@ -420,9 +420,9 @@ def render_md(digest):
         lines += ["", "## " + section["title"] + " (" + str(len(section["entries"])) + ")"]
         lines += ["- " + entry_line(item) for item in section["entries"]]
     if digest.get("ice"):
-        lines += ["", "## On ice", digest["ice"]["text"]]
+        lines += ["", "## Your backlog", digest["ice"]["text"]]
     if digest.get("kept"):
-        lines += ["", "## What you keep", digest["kept"]]
+        lines += ["", "## Your knowledge", digest["kept"]]
     if digest["meters"]:
         lines += ["", "## Meters", digest["meters"]]
     if not digest["sections"]:

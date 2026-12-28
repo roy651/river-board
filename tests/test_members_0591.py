@@ -23,7 +23,6 @@ from test_hub_teams import ServerTest, tree
 from test_notes_clear_0550 import NotesCase, ago
 from test_team_knowledge_0590 import FINDING, KnowledgeCase
 import board
-import board_backlog
 import board_push
 import board_server
 import board_team
@@ -594,15 +593,6 @@ class LinkWordsTest(unittest.TestCase):
         self.link.drop_colleagues(self.link.team())
         self.assertNotIn("Bob", self.link.cache_path().read_text())
 
-    def test_the_list_says_that_a_work_card_is_being_made(self):
-        shared, person, at = self.link.shared, {"id": "alice", "name": "Alice"}, ago()
-        card = {"id": "c1", "kind": "backlog", "title": "Photos", "state": "taken", "stamp": "x", "owner": person, "ownerAt": at, "createdBy": person, "createdAt": at, "updatedAt": at, "taker": dict(person, at=at),
-                "outcome": None, "summary": {"version": 1, "blocks": []}, "suggestions": [], "links": []}
-        row = lambda: shared.row({"card": card, "lines": []}, {}, [], "alice", False)["making"]
-        self.assertFalse(row())
-        shared.backlog.making.add("c1")
-        self.assertTrue(row())
-
     def test_an_older_hub_closes_no_team_for_an_admin(self):
         for server in (None, {"owner": False}):
             self.link.cache["server"] = server
@@ -612,38 +602,16 @@ class LinkWordsTest(unittest.TestCase):
 
 
 class OtherPartsTest(BacklogCase):
-    def test_a_taken_card_is_ready_again_and_the_work_card_is_an_ordinary_one(self):
+    def test_a_card_that_one_moved_to_their_board_is_ready_again_for_the_others(self):
         card = self.put()
+        self.says(self.alice, card, "Begin with the shoes.")
+        self.reaches(self.blake, card), self.reaches(self.alice, card)
         work = self.take(self.blake, card)["work"]
-        self.stands(self.alice, card, "taken")
-        self.says(self.blake, card, "I begin with the shoes.")
-        self.reaches(self.alice, card)
+        self.leaves(card)
         self.hub.command("remove", "blake")
-        self.until(lambda: self.blake.card(work)["teamCard"] is None, 20)
-        row = self.stands(self.alice, card, "ready")
-        self.assertEqual(row["taker"]["name"], "Blake")
-        self.assertEqual(self.texts(self.alice, card), [("Blake", "I begin with the shoes.")])
+        self.assertEqual(self.stands(self.alice, card, "ready")["taker"]["name"], "Blake")
+        self.assertEqual(self.texts(self.alice, card), [("Alice", "Begin with the shoes.")])
         self.assertEqual(self.blake.card(work)["title"], "Photos for the web shop")
-
-    def test_no_window_asks_to_give_it_back_while_the_work_card_is_made(self):
-        """Another window of Alice reads the list just when the hub has said yes and the work card is not there yet."""
-        card = self.put()
-        seen = []
-        self.assertFalse(self.rows(self.alice)[card]["making"])
-        backlog = board_backlog.Backlog(mock.Mock())
-        backlog.held = lambda body: {"card": {"id": card, "taker": None, "title": "T", "summary": {"version": 1}}}
-        backlog.shared.press_of, backlog.shared.me = lambda body: "a" * 24, lambda: "alice"
-        backlog.shared.asks.session_named = lambda name: None
-        backlog.work_of = lambda card_id: []
-        backlog.shared.to_hub = lambda *args, **more: seen.append(("hub", set(backlog.making)))
-        backlog.make = lambda *args: (seen.append(("make", set(backlog.making))), ("w", True))[1]
-        backlog.shared.said_changed = lambda: seen.append(("told", set(backlog.making)))
-        self.assertEqual(backlog.take({"title": "T", "text": "Go"}), {"work": "w"})
-        self.assertEqual(seen, [("hub", {card}), ("make", {card}), ("told", set())])
-        backlog.shared.to_hub = mock.Mock(side_effect=board_team.Refused(502, "away"))
-        with self.assertRaises(board_team.Refused):
-            backlog.take({"title": "T", "text": "Go"})
-        self.assertEqual(backlog.making, set())
 
 
 class KnowledgeStaysTest(KnowledgeCase):

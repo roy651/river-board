@@ -43,8 +43,8 @@ Usage: python3 board.py [--project <folder>] <command> ...
   finish <card> --text <text>   the card's work is done: it asks the person with one button, Read, which makes it done.
                                 No other command of a session sets a card to done, but for set, update and batch with
                                 --person-said-so, when the person asked in the chat to close the card
-  reopen <card>                 opens a done or archived card again (idle), or takes one off ice, when the person said so
-  ice <card>                    puts an idle or a parked card on ice, when the person said so
+  reopen <card>                 opens a done or archived card again (idle), or takes one out of the backlog, when the person said so
+  backlog <card>                puts an idle or a parked card into the person's own backlog, when the person said so (ice does the same)
   next-due <id>                 for a recurring card: {"stream", "due" (the next run strictly after now, ISO UTC),
                                 "missed" (runs that fell between the card's due and now), "duringRun" (runs that fell
                                 due since the run marked running started), "running" (null, "alive" or "dead": a run
@@ -1513,7 +1513,7 @@ def status(board, session, home):
 
     iced = sum(1 for card in owned if is_on_ice(card))
     head = ["Board '" + str(meta_board(board).get("title") or "") + "', session " + str(session) + ": " + str(len(live)) + " open cards, " + str(len(owned) - len(live) - iced) + " archived"
-            + (", " + str(iced) + " on ice" if iced else "") + "."]
+            + (", " + str(iced) + " in the backlog" if iced else "") + "."]
     closed = [card for card in owned if card.get("doneBy") == "you" and card.get("state") == "done" and now - (parse_time(card.get("doneAt")) or now) < SAID_DONE_FOR]
     if closed:
         closed = sorted(closed, key=lambda card: str(card.get("doneAt")))[-SAID_DONE_MOST:]
@@ -2934,7 +2934,8 @@ def parse_arguments():
     finish.add_argument("card")
     finish.add_argument("--text", required=True)
     commands.add_parser("reopen").add_argument("card")
-    commands.add_parser("ice").add_argument("card")
+    for name in ("backlog", "ice"):
+        commands.add_parser(name).add_argument("card")
     knowledge = commands.add_parser("knowledge").add_subparsers(dest="knowledge_command", required=True)
     knowledge.add_parser("list").add_argument("--kind", choices=board_knowledge.KINDS)
     knowledge.add_parser("find").add_argument("words")
@@ -3061,7 +3062,7 @@ def knowledge_command(server, args, session):
         found = checked(*request(server, "POST", "/api/knowledge", {"action": "get", "name": args.name, "card": args.card, "session": session}))
         entry = found["entry"]
         print("\n".join([entry_line(entry), "From: " + ", ".join(part for part in (entry["fromCard"], entry["fromBy"], entry["fromDate"]) if part)]
-                        + (["It has to do with words of " + entry["fromWords"] + ", a teammate."] if entry["fromWords"] else []) + (["On ice since " + entry["onIce"][:10] + ": old, do not go by it."] if entry["onIce"] else [])
+                        + (["It has to do with words of " + entry["fromWords"] + ", a teammate."] if entry["fromWords"] else []) + (["Not in use since " + entry["onIce"][:10] + ": old, do not go by it."] if entry["onIce"] else [])
                         + PERSONS_WORD.get((entry["uses"]["yours"] or {}).get("said"), []) + (["", entry["text"]] if entry["text"] else [])))
         if found["counted"]:
             print("(Not counted as opened: " + found["counted"] + ".)", file=sys.stderr)
@@ -3403,14 +3404,15 @@ def main():
             print(json.dumps(result))
         print_corrected(corrected)
         print_write_findings(server, writes, results)
-    elif args.command in ("block", "unblock", "finish", "reopen", "ice"):
+    elif args.command in ("block", "unblock", "finish", "reopen", "backlog", "ice"):
         body = {key: getattr(args, key) for key in ("card", "by", "note", "text") if getattr(args, key, None) is not None}
         body["sid"] = agent.current().session_id()
-        if args.command in ("reopen", "ice"):
+        if args.command in ("reopen", "backlog", "ice"):
             body["by"] = "session"
-        if args.command == "ice":
+        if args.command in ("backlog", "ice"):
             body["action"] = "put"
-        print(json.dumps(checked(*request(server, "POST", "/api/" + args.command, body)), ensure_ascii=False))
+        path = "/api/" + args.command.replace("backlog", "ice")
+        print(json.dumps(checked(*request(server, "POST", path, body)), ensure_ascii=False))
     elif args.command == "knowledge":
         knowledge_command(server, args, named or opening_session(project, default_session))
     elif args.command == "status":

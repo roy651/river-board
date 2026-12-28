@@ -243,11 +243,11 @@ class TeamKnowledge:
         """The person's entry {name, base}, in the words the page showed."""
         entry = board_knowledge.read(body.get("name"))
         if entry["hash"] != body.get("base"):
-            raise Refused(409, "This entry changed meanwhile. Look at it again")
+            raise Refused(409, "This item changed meanwhile. Look at it again")
         if not entry["confirmed"] or entry["broken"]:
-            raise Refused(409, "The words of this entry are not those you said yes to: look at them first")
+            raise Refused(409, "The words of this item are not those you said yes to: look at them first")
         if entry["onIce"]:
-            raise Refused(409, "This entry lies on ice. Take it off first")
+            raise Refused(409, "This item is not in use. Use it again first")
         return entry
 
     def share_id(self, entry, number):
@@ -268,9 +268,9 @@ class TeamKnowledge:
         if held and not entry["teamFrom"] and held["card"]["summary"].get("text") == shared_text(entry):
             return {"card": entry["teamCard"], "again": True}   # the press before did it, and its answer was lost
         if held:
-            raise Refused(409, "Your team has this entry already")
+            raise Refused(409, "Your team has this item already")
         if entry["teamFrom"]:
-            raise Refused(409, "These are words of " + entry["teamFrom"] + "'s. Keep the entry as your own first")
+            raise Refused(409, "These are words of " + entry["teamFrom"] + "'s. Keep the item as your own first")
         self.refuse_secret(entry, body)
         text, title = shared_text(entry), called(entry)
         card_id = self.create(entry, title, text)
@@ -290,13 +290,13 @@ class TeamKnowledge:
                 self.shared.to_hub("create", card_id, kind=KIND, sort=entry["kind"], title=title, text=text)
             except Refused as refusal:
                 if refusal.status == 502:
-                    raise Refused(502, str(refusal) + ". It may have arrived: this entry says so once the server answers")
+                    raise Refused(502, str(refusal) + ". It may have arrived: this item says so once the server answers")
                 if refusal.status != 409 or "with this id" not in str(refusal):   # else that one was deleted, and this board had not heard of it
                     raise
                 continue
             if card_id not in self.shared.gone:
                 return card_id
-        raise Refused(409, "this entry was shared and deleted too often: keep it anew, and share that one")
+        raise Refused(409, "this item was shared and deleted too often: save it anew, and share that one")
 
     def refuse_secret(self, fields, body):
         self.shared.refuse_secret([fields["title"], fields["description"], fields["text"], ", ".join(fields["tags"])], body)
@@ -365,9 +365,9 @@ class TeamKnowledge:
         held, press, entry = self.held(body), self.shared.press_of(body), self.own(body)
         card = held["card"]
         if entry["teamCard"] != card["id"] or entry["teamFrom"]:
-            raise Refused(409, "this is not the entry you shared there")
+            raise Refused(409, "this is not the item you shared there")
         if entry["kind"] != card["sort"]:
-            raise Refused(409, "With the team this is a " + card["sort"] + ", and here a " + entry["kind"] + ". Take the tie off, and share it as a new entry")
+            raise Refused(409, "With the team this is a " + card["sort"] + ", and here a " + entry["kind"] + ". Take the tie off, and share it as a new item")
         self.refuse_secret(entry, body)
         text, version = shared_text(entry), body.get("version")
         try:
@@ -396,7 +396,7 @@ class TeamKnowledge:
     def held(self, body):
         held = self.shared.held(body)
         if held["card"].get("kind") != KIND:
-            raise Refused(409, "that is no entry of the team's knowledge")
+            raise Refused(409, "that is no item of the team's knowledge")
         return held
 
     @staticmethod
@@ -436,7 +436,7 @@ class TeamKnowledge:
             if as_shown and live and all(one["confirmed"] and (one["teamVersion"], one["teamWords"], mark_of(one)) == (str(offer["version"]), offer["words"], offer["words"]) for one in live):
                 return {"entry": entry["name"], "again": True, "problems": []}
             if entry and entry["hash"] != body.get("base"):
-                raise Refused(409, "Your own entry changed meanwhile. Look at it again")
+                raise Refused(409, "Your own item changed meanwhile. Look at it again")
             if entry:
                 saved = [self.write(one, offer, body, card_id) for one in [entry] + [one for one in live if one is not entry]]
             else:

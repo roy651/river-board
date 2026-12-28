@@ -266,7 +266,7 @@ await toRest("The card page, since most pay so.", { fields: { text: "Decided: Ca
 await click("knowkind-recipe"); result.recipe = beside(); byId("knowSkillTick").click(); await wait(40); result.untick = beside(); await click("knowkind-rule"); result.always = [beside(), document.activeElement.id]; await click("knowBackTo"); result.back = [names(), val("knowSentence")]; await click("knowNext"); result.kept = rest(); await click("knowChange"); result.change = document.activeElement.id; await click("knowNext");
 answerKnow = () => ({ entry: whole["%s"].entry }); await saves(); result.after = [words("knowTitle"), inside().startsWith("Kept."), sessionStorage.getItem(KNOW_TYPED)]; finish(Object.assign(result, { sent: sentKnow }));
 """ % entry["name"])
-        self.assertEqual((result["title"], result["first"]), ("Keep this", [["Next", "Cancel"], "Which page first?", "", 2, "What you keep, your agents know in later sessions.", "knowSentence", True]))
+        self.assertEqual((result["title"], result["first"]), ("Save a knowledge item", [["Next", "Cancel"], "Which page first?", "", 2, "What you save, your agents know in later sessions.", "knowSentence", True]))
         self.assertEqual(result["second"], [["Save", "Back", "Cancel"], "Which page first?The card page, since most pay so.", ["Decision", "This workspace", "Decided: Card", "shop"], "No session listens: these are the board’s guesses", {}, True])
         self.assertEqual((result["rule"], result["recipe"], result["untick"], result["always"], result["back"], result["kept"], result["change"]), ([], ["All your agents get this as a skill."], [], [["Every session is given this."], "knowkind-rule"], [["Next", "Cancel"], "The card page, since most pay so."], ["Rule", "This workspace", "Decided: Card", "shop"], "knowName"))
         self.assertEqual([sent["action"] for sent in result["sent"]], ["keep", "begin", "begin", "begin", "save"])
@@ -312,7 +312,7 @@ await fills({ filled: ["text", "kind"], fields: { text: "Two.", kind: "rule" } }
         result = self.one("""
 await click("knowNew"); await toRest("Plain.", { asked: "Claude" }); await click("knowBackTo"); val2 = "Plain."; await fills({ filled: ["kind"], fields: { kind: "rule" } }); const result = { first: [names(), news()] };
 answerKnow = (body) => ({ draft: drawer.begun[0] }); await click("knowNext"); finish(Object.assign(result, { second: [rest()[0], by(), news()] }));""")
-        self.assertEqual((result["first"], result["second"]), ([["Next", "Cancel"], "What you keep, your agents know in later sessions."], ["Rule", {"kind": "by Claude"}, "Filled in by Claude."]))
+        self.assertEqual((result["first"], result["second"]), ([["Next", "Cancel"], "What you save, your agents know in later sessions."], ["Rule", {"kind": "by Claude"}, "Filled in by Claude."]))
 
     def test_another_windows_draft_and_one_after_cancel_open_nothing(self):
         result = self.one("""
@@ -348,7 +348,7 @@ closeKnow(); free(); await wait(60); finish(Object.assign(result, { open: dialog
     def test_no_place_says_the_old_words(self):
         import re
         page = (test_board.SKILL / "board.html").read_text(encoding="utf-8")
-        part = page[page.index("// What the person keeps (board_keep.py, board_knowledge.py)"):page.index("// Put on ice is offered on an idle")]
+        part = page[page.index("// What the person keeps (board_keep.py, board_knowledge.py)"):page.index("// \"Move to my backlog\" is offered on an idle")]
         self.assertEqual(re.findall(r'"(?:Not now|Throw away|Keep this rule|Keep these words)"|"Keep it", "primary"', part), [])
 
 
@@ -402,7 +402,7 @@ await click("knowNew"); await toRest("How to pack.", { asked: "Claude", fields: 
 const result = {}; await click("knowdraft-%s"); result.old = news(); await cancel(); await click("knowdraft-%s"); refuseKnow = new Error("This proposal was saved or deleted in another window"); await saves(); result.wrong = wrong();
 await click("knowBackTo"); answerKnow = (body) => body.draft ? { gone: true } : { draft: begun(body, { own: true, fields: Object.assign({}, body.rest, { tags: body.rest.tags.split(", ") }) }) }; await click("knowNext"); result.rest = rest(); result.news = news(); result.sent = sentKnow.slice(-1)[0]; finish(result);
 """ % (old["id"], draft["id"]))
-        self.assertEqual((result["old"], result["wrong"]), ("You began this earlier. Change what you like.", "This proposal was saved or deleted in another window. To keep it as a new entry, press Back and Next."))
+        self.assertEqual((result["old"], result["wrong"]), ("You began this earlier. Change what you like.", "This proposal was saved or deleted in another window. To save it as a new item, press Back and Next."))
         self.assertEqual((result["rest"], result["news"]), (["Rule", "Everywhere, for me", "Why: Alice asked.", "release"], "The proposal is gone: this is a new entry"))
         self.assertEqual(result["sent"]["rest"], {"kind": "rule", "scope": "me", "text": "Why: Alice asked.", "tags": "release"})
 

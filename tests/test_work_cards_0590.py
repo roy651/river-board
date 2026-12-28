@@ -311,7 +311,7 @@ class WorkCardTest(TwoBoards):
         store = mock.Mock(docs={"streams": {"w1": {"id": "w1", "data": {"no": 1, "title": "Shop", "state": "running", "teamCard": {"id": "card-1", "link": "work-1"}}}}}, lock=mock.MagicMock())
         link = mock.Mock(store=store)
         link.view.return_value, link.read_outbox.return_value = {"cards": {"w1": {}}}, []
-        cards = board_links.WorkCards(mock.Mock(link=link, cards={"card-1": {"card": {"kind": "discussion", "links": [{"id": "work-1", "state": "idle", "private": True}]}}}))
+        cards = board_links.WorkCards(mock.Mock(link=link, was_backlog=lambda _: False, cards={"card-1": {"card": {"kind": "discussion", "links": [{"id": "work-1", "state": "idle", "private": True}]}}}))
         with mock.patch.object(cards, "queue") as queue, mock.patch.object(cards, "told", return_value={"state": "running", "private": True}) as told:
             cards.follow()
             self.assertEqual(queue.call_count, 1)

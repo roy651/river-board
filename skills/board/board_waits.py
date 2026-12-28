@@ -165,7 +165,7 @@ def block(store, body):
         if ask and is_settled(ask):
             raise Refused(409, label + " is closed already")
         if other["data"].get("archived"):
-            raise Refused(409, name_of(other) + " is " + ("on ice" if is_on_ice(other["data"]) else "archived"))
+            raise Refused(409, name_of(other) + " is " + ("in the backlog" if is_on_ice(other["data"]) else "archived"))
         if recurring(other) and not ask:
             raise Refused(409, name_of(other) + " runs on a schedule and is never finished: name one of its asks, or park this card")
         if other["data"].get("state") == "done" if ask else is_finished(other, store.docs["items"].values()):
@@ -406,7 +406,7 @@ def finish(store, body):
 def reopen(store, body, page=True):
     """A done or archived card goes back to idle and out of the archive, {card, text, sid}. The person's text goes to the card's
     session as a note, which wakes it; without a text no session wakes. On a teammate's note nothing goes to the sender. A card
-    on ice comes off it in the same way."""
+    in the backlog comes out of it in the same way."""
     text = body["text"].strip() if isinstance(body.get("text"), str) else ""
     if len(text) > TEXT_MAX:
         raise Refused(400, "text is at most " + str(TEXT_MAX) + " characters")
@@ -422,7 +422,7 @@ def reopen(store, body, page=True):
         if page:
             fields["readAt"] = at  # the person's own act is no news to them
         kind = "resume" if data.get("state") == "parked" else "click" if page else "update"
-        said = "Taken off ice" if is_on_ice(data) else "Opened again"
+        said = "Taken out of the backlog" if is_on_ice(data) else "Opened again"
         writes = [{"op": "update", "collection": "streams", "doc_id": card["id"], "data": fields},
                   line(card["id"], "you" if page else "claude", kind, said + ("." if page else ", as you asked."), at, body.get("sid"))]
         if text:

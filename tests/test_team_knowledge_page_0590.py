@@ -298,14 +298,14 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
         b = self.page(second, "blake at home")
         self.open(card, b)
         b.until('document.querySelector("#entryscope-me-disc-%s")' % card)
-        self.assertIn("Your entry in the workspace “" + self.blake.project.name + "” stays as it is.", self.text(b, ".entrydo"))
+        self.assertIn("Your item in the workspace “" + self.blake.project.name + "” stays as it is.", self.text(b, ".entrydo"))
         b.click("#entryscope-me-disc-" + card)
-        self.assertIn("It takes the place of your entry in the workspace “" + self.blake.project.name + "”.", self.text(b, ".entrydo"))
+        self.assertIn("It takes the place of your item in the workspace “" + self.blake.project.name + "”.", self.text(b, ".entrydo"))
         b.browser.send("Page.navigate", b.page, url="about:blank")
         self.ask_board(self.blake, "own", name=name, base=self.entry(self.blake, name)["hash"])
         b = self.page(self.blake, "blake")
         self.open(card, b)
-        self.assertIn("You kept its words as your own entry. Your agents have them from there", self.text(b, "#entrystate-disc-" + card))
+        self.assertIn("You kept its words as your own item. Your agents have them from there", self.text(b, "#entrystate-disc-" + card))
         self.assertNotIn("do not know it", self.text(b, "#entrystate-disc-" + card))
 
     def test_a_double_press_on_yes_is_no_use_it(self):
@@ -329,7 +329,7 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
                 self.assertEqual(b.run('return document.querySelector(\'[id^="tab-t:"] .n\').textContent'), "1")
                 self.tab(b, view)
                 b.until('document.querySelector("#newEntries")')
-                self.assertEqual(self.text(b, "#newEntries"), "2 new entries from the team")
+                self.assertEqual(self.text(b, "#newEntries"), "2 new items from the team")
                 self.assertNotIn("Nothing in the inbox", self.text(b, "#teamTop"))
                 self.assertEqual(b.run('return [...document.querySelectorAll("#group-inbox [data-stream]")].map(e => e.dataset.stream)'), ["disc-" + rule])
                 self.assertEqual(b.run('return [...document.querySelectorAll("#group-teamknow [data-stream]")].map(e => e.dataset.stream).sort()'), sorted(["disc-" + second, "disc-" + first]))
@@ -342,7 +342,7 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
         self.open(first, b)
         self.reads(b, first, "entryuse")   # whether it fits on the screen as it is depends on the machine
         b.until('!discCard("disc-%s").disc.know.fresh' % first)
-        b.until('document.querySelector("#newEntries").textContent === "1 new entry from the team"')
+        b.until('document.querySelector("#newEntries").textContent === "1 new item from the team"')
         self.open(rule, b)
         self.reads(b, rule, "entryuse")
         b.press("Not for me")
@@ -416,7 +416,7 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
         self.shares_change(self.alice, card, title="Search is " + SECOND)
         b = self.page(self.blake, "blake")
         b.until('document.getElementById("usedentry-w20-%s")' % name)
-        self.assertEqual(self.text(b, '[data-stream="w20"] .relations'), "An entry you used has changed: " + FINDING["title"])
+        self.assertEqual(self.text(b, '[data-stream="w20"] .relations'), "An item you used has changed: " + FINDING["title"])
         b.click("#usedentry-w20-" + name)
         b.until('document.querySelector("#entrystate-disc-%s")' % card)
 
@@ -464,7 +464,7 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
         b.click("#sumtext-disc-" + card)
         b.type(LATER)
         self.ask_board(self.alice, "delete", card=card, press=press())
-        b.until('document.body.textContent.includes("Alice deleted this entry. Your words are kept.")')
+        b.until('document.body.textContent.includes("Alice deleted this item. Your words are kept.")')
         self.assertIn(LATER, self.text(b, '[data-stream="disc-%s"]' % card))
 
     def test_tell_the_team_in_ones_own_words(self):

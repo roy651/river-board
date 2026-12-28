@@ -244,7 +244,7 @@ def damaged():
 
 def file_of(name):
     if not isinstance(name, str) or len(name) > NAME_MAX or not NAME.fullmatch(name):
-        raise Refused(404, "no entry " + str(name))
+        raise Refused(404, "no knowledge item " + str(name))
     return place() / name / FILE
 
 
@@ -253,7 +253,7 @@ def text_of(name):
     try:
         return read_words(file_of(name))
     except OSError:
-        raise Refused(404, "no entry " + name)
+        raise Refused(404, "no knowledge item " + name)
 
 
 def entry_of(name, text, yes):
@@ -408,7 +408,7 @@ def unchanged(name, base):
     """The entry's words now, when they are those the person had before them. The caller holds the lock."""
     text = text_of(name)
     if seen_as(text) != base:
-        raise Refused(409, "This entry changed meanwhile, on another board or in its file. Your words are still here: look at the entry again")
+        raise Refused(409, "This item changed meanwhile, on another board or in its file. Your words are still here: look at the item again")
     return text
 
 
@@ -438,7 +438,7 @@ def delete(name, base):
         unchanged(name, base)
         folder = file_of(name).parent
         if folder.is_symlink():
-            raise Refused(409, "the folder of this entry is a link to another place: take it out by hand")
+            raise Refused(409, "the folder of this item is a link to another place: take it out by hand")
         set_aside_damaged()
         write_files([hashes_file({other: kept for other, kept in approved().items() if other != name})])
         shutil.rmtree(folder)
@@ -479,7 +479,7 @@ def still_true(name, base):
     with locked():
         before = unchanged(name, base)
         if approved().get(name) != hash_of(before):
-            raise Refused(409, "The words of this entry are not those you said yes to: look at them first")
+            raise Refused(409, "The words of this item are not those you said yes to: look at them first")
         return put(name, dict(parsed(name, before), trueOn=now_text()), before, new_words=False)
 
 
@@ -569,7 +569,7 @@ def refuse_full(entry, project, name=None, before=None):
     for workspace in dict.fromkeys(places):
         if fitting([rule for rule in rules_of(entries, workspace) if rule["name"] != name] + [entry])[1]:
             where = "in this workspace" if workspace == workspace_of(project) else "in the workspace " + os.path.basename(workspace)
-            raise Refused(409, "There is no room for this rule " + where + ": all rules of a workspace together have the room of one message to a session. Make one shorter there, or put one on ice")
+            raise Refused(409, "There is no room for this rule " + where + ": all rules of a workspace together have the room of one message to a session. Make one shorter there, or stop using one")
 
 
 def told(rule):
