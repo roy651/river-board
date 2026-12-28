@@ -65,6 +65,7 @@ import board_stops
 import board_tabs
 import board_ask
 import board_links
+import board_share
 import board_shared
 import board_team
 import board_trust
@@ -77,7 +78,7 @@ import board_waits
 import board_watch
 import board_work
 from board_areas import move_area_writes
-from board_cards import Refused, is_on_ice, move_out_writes, move_session_writes, move_under_writes, state_problem, whole
+from board_cards import Refused, is_on_ice, label_of, move_out_writes, move_session_writes, move_under_writes, state_problem, whole
 from snapshot import COLLECTIONS as SNAPSHOT_COLLECTIONS, DOC_ID
 
 # The server also keeps four collections that stay on this machine and off every generic channel: `turns` (the text of
@@ -660,6 +661,7 @@ class Store:
         self.quiet_since = time.monotonic()
         # Called with each card a write moves into done (not a restore): the team link tells the hub (board_team.py).
         self.on_card_done = None
+        self.team_visibility = lambda: "public"  # the team's default (board_team.careful_visibility): what a card with no tick is
         self.team_key = lambda: ""  # the team the board is on (board_team.team_key), for a draft to a teammate
         # Called with each card a write deletes, a restore's too: the team link drops a hub track into it.
         self.on_card_deleted = None
@@ -730,6 +732,7 @@ class Store:
                 raise Refused(400, "a batch may name a document only once (ids that differ only in case count as one)")
             if not restore:
                 planned = self.with_numbers(self.with_areas(board_agent_asks.with_push(self, board_waits.carried_on(self, self.with_read_digests(board_results.with_push(self, planned, now_iso()))), now_iso()), by_session))
+                planned = self.with_private_kept(planned)
             self.commit(planned, restore)
             if restore:
                 self.number_old_items()
@@ -737,6 +740,29 @@ class Store:
                 self.follow_home()
             made = iter(planned)
             return [dict(self.result(write["collection"], write["press"]), again=True) if before else self.result(*next(made)[:2]) for write, before in zip(asked, made_before)]
+
+    def with_private_kept(self, planned):
+        """The batch with a private tick for each card that was private only through a card above it, which this batch deletes or takes it
+        away from, and a line in its chat that says so. Without it the card would be shared by nobody's word."""
+        written = {doc_id: doc for collection, doc_id, doc in planned if collection == "streams"}
+        held = self.docs["streams"]
+        if not any(doc_id in held and (doc is None or doc["data"].get("parent") != held[doc_id]["data"].get("parent")) for doc_id, doc in written.items()):
+            return planned
+        before = {doc_id: doc["data"] for doc_id, doc in held.items()}
+        docs = {doc_id: doc for doc_id, doc in dict(held, **written).items() if doc is not None}
+        for card_id, hidden_by in board_share.left_open(before, {doc_id: doc["data"] for doc_id, doc in docs.items()}, self.team_visibility()).items():
+            doc = docs[card_id]
+            kept = dict(doc, data=dict(doc["data"], private=True), version=doc["version"] + (0 if card_id in written else 1))
+            if card_id in written:
+                planned = [(collection, doc_id, kept if (collection, doc_id) == ("streams", card_id) else other) for collection, doc_id, other in planned]
+            else:
+                planned = planned + [("streams", card_id, kept)]
+            what = "which was deleted" if hidden_by not in docs else "and it is no longer under that card"
+            line = {"stream": card_id, "item": "", "who": "board", "kind": "update", "at": now_iso(),
+                    "text": "It was private through " + (label_of(before[hidden_by]) or hidden_by) + ", " + what + ". It stays private."}
+            line_id = self.new_id("talk")
+            planned = planned + [("talk", line_id, {"id": line_id, "data": line, "version": 1})]
+        return planned
 
     def made_before(self, write):
         """Whether this `add` is a press of the person's (`press`, the page's id of it) that made its document already: a second

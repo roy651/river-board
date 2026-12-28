@@ -1180,7 +1180,8 @@ Shared cards:
   and anything under a private card, a team note card or the digest card are never shared.
 - A card's `private` is `true`, `false` or absent (the team's default). Never set or clear it unless the person
   asks. When the person calls a card personal: `board.py update streams <id> --data '{"private": true}'`. A card a
-  session opens follows the team's default.
+  session opens follows the team's default. A card that was private only through the card above it gets its own tick from
+  the board when that card is deleted or it is moved away: leave it.
 - Nothing is shared until the person answers the sharing question on the team's tab. When the person answers it in
   the chat: `board.py team share --new-only` (every card without a tick gets the Private tick; right after a join also
   one ticked public before it, since that tick was for another team) or `--all`.

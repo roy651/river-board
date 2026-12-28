@@ -37,7 +37,9 @@ plugin.json has no heading here.
 - **Attach files.** A paper clip beside the box opens your system's choice of files, several at once. It is on a card's box, on the answer to an ask and on the form of a new card. Pasting and dropping work as before.
 - **Buttons look like buttons.** Every plain button has a slight tint and a clearer line, on the board and on the start page. The button inside "Send to" has a stronger one, and a chosen option has a line twice as thick.
 - **Windows, for IBM Bob.** The one line that installs River Board works there in Git Bash: it asks, updates and uninstalls. Before, it stopped with an error at its start. It was tried with a stand-in for Bob, not with Bob itself.
-- **Fixed: a card you tick private leaves the team at once**, also while its last change is on the way or the board asks you about sharing. When a private card is deleted, the cards under it stay private.
+- **Fixed: a card you tick private leaves the team at once**, also while its last change is on the way or the board asks you about sharing. When a private card is deleted, or a card is moved
+  away from under it, what was private stays private: it gets its own tick, and a line in its chat says so.
+- **Fixed: a card ticked private and back at once** no longer vanishes from the team.
 - **Fixed: a press is no longer lost** when something on the board changed while the mouse button was down.
 - **Fixed: an ask that only holds a note closes when you send the note**, whatever answers your agent added to it.
 - **Your team's server needs 0.59.0 for**: "No, thanks" to a suggestion, a private card that leaves the team at once, also after a restart of the server, hiding the titles of work cards of somebody who left, and the word that a colleague's older board
