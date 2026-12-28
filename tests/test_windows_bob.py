@@ -51,7 +51,7 @@ class Machine:
             folder.mkdir(parents=True)
         subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(self.root / "python")], check=True)  # it has a python and no python3
         self.python = self.root / "python" / "Scripts" / "python.exe"
-        (self.bin / "bob.cmd").write_text('@ECHO off\r\n"' + str(self.python) + '" "' + str(PLUGIN / "tests" / "fake_bob.py") + '" %*\r\n', newline="")
+        (self.bin / "bob.cmd").write_bytes(('@ECHO off\r\n"' + str(self.python) + '" "' + str(PLUGIN / "tests" / "fake_bob.py") + '" %*\r\n').encode("ascii"))
         self.plan([])
         self.app = self.home / ".river-board" / "app"
         self.copy = self.app / "plugins" / "river-board"
@@ -68,7 +68,7 @@ class Machine:
         git(self.github, "commit", "-q", "-m", "a version")
 
     def plan(self, *turns):
-        (self.bob / "plan.json").write_text(json.dumps({"version": "2.2.0", "hooks": False, "turns": list(turns)}))
+        (self.bob / "plan.json").write_text(json.dumps({"version": "2.2.0", "hooks": True, "turns": list(turns)}))
 
     def environment(self, python=True):
         folders = [self.bin] + ([self.python.parent] if python else []) + [Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "WindowsApps"]
@@ -167,7 +167,8 @@ class InstalledTest(unittest.TestCase):
             with self.subTest(shell[0]):
                 code, said = self.machine.start(shell)
                 self.assertEqual(code, 0, said)
-                self.assertRegex(said, r"http://127\.0\.0\.1:\d+/\?key=")
+                log = self.machine.home / ".river-board" / "start.log"
+                self.assertRegex(said, r"http://127\.0\.0\.1:\d+/\?key=", log.read_text(encoding="utf-8") if log.is_file() else "no log")
         self.assertEqual(json.loads(self.machine.start(["cmd", "/c", str(path), "get", "meta", "board"])[1])["data"]["title"], "Dana's shop")
         self.assertEqual(self.machine.start(["cmd", "/c", str(path), "get", "meta"])[0], 2)
 

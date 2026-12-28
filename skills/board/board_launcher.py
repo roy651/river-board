@@ -55,7 +55,8 @@ if [ $# -eq 0 ]; then exec python3 -I -c "$start" "$copy/{skill}/board_start.py"
 exec python3 -I -c "$start" "$copy/{skill}/board.py" "$@"
 """
 # What `python3 -I -c` gets to run a script of River Board, whose own folder -I leaves out too.
-WINDOWS_SCRIPT = """@"{python}" -I -x "%~f0" %* & exit /b
+# cmd reads the first line alone: the goto to nowhere ends the file for it, and what Python gives back is what the command gives back.
+WINDOWS_SCRIPT = """@goto #_nowhere_# 2>NUL || "{python}" -I -x "%~f0" %*
 # river-board: opens River Board's start page. With a command behind it, runs that command of River Board's board.py.
 # River Board's installer made this file and writes it again at each update. Its --uninstall takes it away.
 # cmd runs the first line, which starts Python on this file. Python leaves that line out (-x).

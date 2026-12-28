@@ -22,7 +22,9 @@ from unittest import mock
 
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "board"
 sys.path.insert(0, str(SKILL))
+import agent_bob  # noqa: E402
 import board  # noqa: E402
+import board_init  # noqa: E402
 import board_platform  # noqa: E402
 import board_server  # noqa: E402
 
@@ -293,32 +295,66 @@ class PosixTest(unittest.TestCase):
         self.assertFalse(board_platform.process_alive(ended.pid))
 
 
-# Imports the three modules with fcntl unavailable, as on Windows, where `import fcntl` fails.
-NO_FCNTL = """
-import sys
+# Imports every module of River Board without those that Python has on POSIX only, as on Windows.
+WITHOUT_POSIX = """
+import importlib, pathlib, sys
 
-class NoFcntl:
+MISSING = {"fcntl", "termios", "tty", "pty", "pwd", "grp", "resource"}
+
+class Without:
     def find_spec(self, name, path=None, target=None):
-        if name == "fcntl":
-            raise ImportError("No module named 'fcntl'")
+        if name in MISSING:
+            raise ModuleNotFoundError("No module named '" + name + "'")
         return None
 
-sys.modules.pop("fcntl", None)
-sys.meta_path.insert(0, NoFcntl())
+for name in MISSING:
+    sys.modules.pop(name, None)
+sys.meta_path.insert(0, Without())
 sys.path.insert(0, sys.argv[1])
-import board, board_server, board_platform
-try:
-    import fcntl
-except ImportError:
-    print("imported without fcntl")
+names = sorted(path.stem for path in pathlib.Path(sys.argv[1]).glob("*.py"))
+for name in names:
+    importlib.import_module(name)
+print(len(names), "imported", *(MISSING & set(sys.modules)))
 """
 
 
 class ImportTest(unittest.TestCase):
-    def test_modules_import_without_fcntl(self):
-        result = subprocess.run([sys.executable, "-c", NO_FCNTL, str(SKILL)], capture_output=True, text=True, timeout=60)
+    def test_every_module_imports_without_what_only_posix_has(self):
+        result = subprocess.run([sys.executable, "-c", WITHOUT_POSIX, str(SKILL)], capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "imported without fcntl")
+        self.assertEqual(result.stdout.strip(), str(len(list(SKILL.glob("*.py")))) + " imported")
+
+
+class CommandsTest(unittest.TestCase):
+    """The commands River Board writes into Bob's hooks and tells people, on Windows."""
+
+    PYTHON = "C:\\Program Files\\Python\\python.exe"
+    HOOKS = "C:\\Users\\Avery Smith\\app\\skills\\board\\board_hooks.py"
+
+    def setUp(self):
+        running = mock.patch.object(sys, "executable", self.PYTHON)
+        running.start()
+        self.addCleanup(running.stop)
+
+    def test_bobs_hook_names_the_python_that_runs(self):
+        with on_windows():
+            command = agent_bob.hook_command(self.HOOKS, "stop")
+        self.assertEqual(command, '"C:/Program Files/Python/python.exe" "C:/Users/Avery Smith/app/skills/board/board_hooks.py" stop --agent bob')
+        self.assertEqual(board_init.COPY_NAMED.search(command).group(1), "C:/Users/Avery Smith/app")
+
+    def test_another_python_that_is_there_will_do(self):
+        with on_windows():
+            other = agent_bob.hook_command(self.HOOKS, "stop").replace("C:/Program Files/Python/python.exe", Path(__file__).as_posix())
+            self.assertTrue(agent_bob.runs_copy(other, self.HOOKS, "stop"))
+            self.assertFalse(agent_bob.runs_copy(other.replace("test_platform", "gone"), self.HOOKS, "stop"))
+            self.assertFalse(agent_bob.runs_copy(other, self.HOOKS, "start"))
+            self.assertFalse(agent_bob.runs_copy(None, self.HOOKS, "stop"))
+        self.assertTrue(agent_bob.runs_copy('python3 "/a/board_hooks.py" stop --agent bob', "/a/board_hooks.py", "stop"))
+        self.assertFalse(agent_bob.runs_copy('python "/a/board_hooks.py" stop --agent bob', "/a/board_hooks.py", "stop"))
+
+    def test_a_hook_that_an_earlier_version_wrote_names_its_copy(self):
+        found = board_init.COPY_NAMED.search('python3 "' + self.HOOKS.replace("\\", "\\\\") + '" stop --agent bob')
+        self.assertEqual(board_platform.path_in_hook(found.group(1)), "C:\\Users\\Avery Smith\\app")
 
 
 if __name__ == "__main__":

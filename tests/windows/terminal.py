@@ -1,8 +1,10 @@
 """A look at the installer's question on the two kinds of terminal a Git Bash has on Windows: a console (Windows Terminal, VS Code), through
 pywinpty, and a pty of MSYS (Git Bash's own window, mintty), through MSYS2's `script`."""
+import ctypes
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -22,7 +24,6 @@ def console(answer):
     env = dict(machine.environment())
     process = winpty.PtyProcess.spawn([str(git_bash()), "-c", LINE], cwd=str(machine.project), env=env, dimensions=(50, 200))
     screen, end, answered = "", time.monotonic() + 120, False
-    import threading
     parts = []
 
     def read():
@@ -44,17 +45,20 @@ def console(answer):
     machine.close()
 
 
+def tail(path):
+    return path.read_bytes().decode("utf-8", "replace")[-3500:] if path.exists() else "nothing"
+
+
 def msys(answer):
+    """MSYS2's `script` with MSYS2's own sh: a pty of the kind mintty has."""
     machine = Machine()
     env = machine.environment()
-    script = "C:/msys64/usr/bin/script.exe"
-    inner = "'" + git_bash().as_posix() + "' -c '" + LINE + "'"
-    process = subprocess.Popen([script, "-qefc", LINE, "/dev/null"], cwd=machine.project, env=dict(env, PATH=env["PATH"] + os.pathsep + "C:\\msys64\\usr\\bin", SHELL="/usr/bin/bash"),
-                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    import threading
+    env = dict(env, PATH="C:\\msys64\\usr\\bin" + os.pathsep + env["PATH"], SHELL="/usr/bin/bash", MSYSTEM="MINGW64")
+    line = "tty; uname -s; (: </dev/tty) && echo it opens; " + LINE
+    process = subprocess.Popen(["C:/msys64/usr/bin/script.exe", "-qefc", line, "/dev/null"], cwd=machine.project, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     parts = []
     threading.Thread(target=lambda: [parts.append(part) for part in iter(lambda: process.stdout.read1(1024), b"")], daemon=True).start()
-    end, answered = time.monotonic() + 120, False
+    end, answered = time.monotonic() + 90, False
     while time.monotonic() < end and process.poll() is None:
         if b"[Y/n]" in b"".join(parts) and not answered:
             process.stdin.write(answer.encode())
@@ -66,7 +70,34 @@ def msys(answer):
     machine.close()
 
 
-for look in (console, msys):
+def mintty(answer):
+    """Git Bash's own window. The keys come as messages to the window."""
+    machine = Machine()
+    log = machine.root / "window.log"
+    inner = machine.root / "inner.sh"
+    inner.write_text("tty; uname -s; (: </dev/tty) && echo it opens\n" + LINE + "\necho \"exit $?\"\nsleep 3\n", newline="\n")
+    program = git_bash().parent.parent / "usr" / "bin" / "mintty.exe"
+    env = machine.environment()
+    env["PATH"] = str(program.parent) + os.pathsep + env["PATH"]
+    process = subprocess.Popen([str(program), "-o", "ConPTY=off", "--log", log.as_posix(), "-e", "/usr/bin/bash", inner.as_posix()], cwd=machine.project, env=env)
+    user32 = ctypes.WinDLL("user32")
+    user32.FindWindowW.restype = ctypes.c_void_p
+    user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+    end, answered = time.monotonic() + 90, False
+    while time.monotonic() < end and process.poll() is None:
+        if "[Y/n]" in tail(log) and not answered:
+            window = user32.FindWindowW("mintty", None)
+            print("window", window)
+            for letter in answer:
+                user32.PostMessageW(window, 0x102, ord(letter), 0)
+            answered = True
+        time.sleep(0.3)
+    print("=== mintty,", repr(answer), "exit", process.poll(), "installed", left(machine), "\n" + tail(log), flush=True)
+    process.kill()
+    machine.close()
+
+
+for look in (msys, mintty):
     for answer in ("n\r", "\r", "\x03"):
         try:
             look(answer)

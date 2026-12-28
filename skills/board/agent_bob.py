@@ -275,7 +275,7 @@ def runs_copy(command, hooks_script, event):
     if not board_platform.windows():
         return command == wanted
     given, needed = (re.fullmatch(r'"([^"]*)"( .*)', text) for text in (str(command), wanted))
-    return bool(given) and given.group(2) == needed.group(2) and Path(given.group(1)).is_file()
+    return bool(given) and given.group(2) == needed.group(2) and os.path.isfile(given.group(1))
 
 
 def hooks_config(hooks_script):

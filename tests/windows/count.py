@@ -1,4 +1,4 @@
-"""Runs every test file on its own, four at a time, and lists what fails by its last line."""
+"""Runs every test file, or those named, on its own, four at a time, and lists what fails by its last line."""
 import collections
 import concurrent.futures
 import re
@@ -20,7 +20,7 @@ def run(path):
 causes = collections.defaultdict(list)
 totals = collections.Counter()
 with concurrent.futures.ThreadPoolExecutor(4) as pool:
-    for name, code, said in pool.map(run, sorted(TESTS.glob(sys.argv[1] if len(sys.argv) > 1 else "test_*.py"))):
+    for name, code, said in pool.map(run, [TESTS / (name + ".py") for name in sys.argv[1:]] or sorted(TESTS.glob("test_*.py"))):
         ran = re.search(r"^Ran (\d+) tests?", said, re.M)
         counts = {word: int(number) for word, number in re.findall(r"(failures|errors|skipped)=(\d+)", said.rsplit("\n\n", 1)[-1])}
         totals.update(ran=int(ran.group(1)) if ran else 0, **counts)
@@ -36,5 +36,5 @@ with concurrent.futures.ThreadPoolExecutor(4) as pool:
 print("\nTOTAL", dict(totals))
 for cause, names in sorted(causes.items(), key=lambda one: -len(one[1])):
     print("\n##", len(names), cause)
-    for name in names[:12]:
+    for name in names[:40]:
         print("   ", name)
