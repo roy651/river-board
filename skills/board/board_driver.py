@@ -59,6 +59,7 @@ import board_handover
 import board_home
 import board_hooks
 import board_items
+import board_login
 import board_parts
 import board_platform
 import board_trust
@@ -394,6 +395,8 @@ class Session:
         name, adapter = self.adapter.SHORT_NAME, self.adapter
         command = lambda text: {"t": "code", "v": text}
         said = lambda text: {"t": "p", "v": text}
+        if why == "signin":
+            self.driver.sign_ins.forget(adapter.NAME)
         if why in board_unable.WHYS:
             item = board_unable.item(adapter, why, reason)
         elif why == "hooks":
@@ -530,6 +533,8 @@ class Session:
         if not executable:
             raise Hold("missing")
         self.check_place(sid, folder)
+        if board_unable.signed_out(self.adapter):
+            raise Hold("signin")
         environment = {name: value for name, value in os.environ.items() if name not in (self.adapter.SESSION_VARIABLE, board_hooks.NO_TURNS_VARIABLE)
                        and not name.startswith(self.adapter.DRIVE_HIDES)}
         environment.update({agent.VARIABLE: self.adapter.NAME, "RIVER_BOARD_SESSION": self.name, board_hooks.DRIVEN_VARIABLE: str(self.driver.project)})
@@ -1136,6 +1141,7 @@ class Driver:
         # See starts_a_turn. Kept from the first time a session of such an agent is seen here (look_at_agents).
         self.since_kept = isinstance(kept, dict) and isinstance(kept.get("since"), str)
         self.since = kept["since"] if self.since_kept else "" if self.settings().get("runBob") is True else now_iso()
+        self.sign_ins = board_login.SignIns(store.announce_listening, self.signed_in)   # the button Sign in
         self.problems = {}            # agent name -> why the board cannot run it, "" when it can (look_at)
         self.note_since()
 
@@ -1282,6 +1288,17 @@ class Driver:
         switches = {adapter.DRIVE_ALONE_SETTING for adapter in driven_adapters()} if self.asks_always else set()
         return {key: value for key, value in doc["data"].items() if key not in switches} if doc else {}
 
+    def signed_in(self, adapter):
+        """The person signed in after a press on Sign in: the asks for that close, and what waited there goes on."""
+        with self.store.lock:
+            for doc in self.store.listing("items"):
+                drive = doc["data"].get("drive")
+                if is_drive_item(doc) and drive.get("hold") == "signin" and doc["data"].get("status") == "open" and self.adapter_of(drive.get("session")) is adapter:
+                    Session(self, drive["session"], adapter).close_ask(doc["id"], "You are signed in, so " + adapter.SHORT_NAME + " went on by itself.")
+        if self.store.usage:
+            self.store.usage.ask_soon(adapter)
+        self.changed.set()
+
     def can_run(self, adapter):
         return self.problem(adapter) == ""
 
@@ -1324,9 +1341,9 @@ class Driver:
             return sorted(names) or (["The written overview"] if self.overview.writing else [])
 
     def busy(self):
-        """Whether the server must stay up although no page is open: a turn runs, one waits for a busy agent, or a window watches one."""
+        """Whether the server must stay up although no page is open: a turn runs, one waits for a busy agent or for a sign-in, or a window watches one."""
         with self.store.lock:
-            return self.conversations.watched() or self.overview.writing or any(session.view["state"] in ("running", "busy") for session in self.sessions.values())
+            return self.conversations.watched() or self.sign_ins.waits() or self.overview.writing or any(session.view["state"] in ("running", "busy") for session in self.sessions.values())
 
     # The session record.
 

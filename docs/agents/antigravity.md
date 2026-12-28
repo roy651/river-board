@@ -37,6 +37,7 @@ The board says the first of these in four places: the installer, the connection 
 |---|---|
 | Protocol 1. `initialize` gives the version. The program ends by itself in half a second when its input closes. | L |
 | A new or loaded conversation is in the mode `default`, which asks "before edits and commands, per your permission settings". The terminal starts in `auto`, which does not. The board sets `default` with `session/set_mode` all the same. | L, D |
+| Signed out, `agy -p` opens the login page in the browser by itself and asks for a code that only its own window takes. So the board asks `agy login --status` before each start, and starts nothing when that says no. | L, 2026-12-28 |
 | `session/load` replays the conversation before it answers. An unknown id answers -32002, and signed out is -32000. | L, D |
 | A tool call is told of as `in_progress`, then `pending`, then `session/request_permission` comes. Nothing ran before the answer. The options are Allow (`allow_once`) and Deny (`reject_once`). | L |
 | "Antigravity works without asking (risky)" rests on that: the conversation stays in `default`, and the board answers each request with the option of the kind `allow_once` (`board_allow.py`). Its own mode `auto` was not tried, and what it lets through is Google's to change. | L for the request and the answer |

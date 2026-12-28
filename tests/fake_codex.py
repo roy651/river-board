@@ -260,6 +260,8 @@ def main():
     if sys.argv[1:] == ["--version"]:
         print("codex-cli " + plan()["version"])
         return
+    if sys.argv[1] == "login":
+        fake_bob.sign_in(sys.argv[2:] == ["status"])
     log("arguments", given=sys.argv[1:])
     if sys.argv[1:] != ["app-server"]:
         sys.exit("not a command of the fake: " + " ".join(sys.argv[1:]))

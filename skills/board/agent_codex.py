@@ -355,6 +355,8 @@ def trust_line(project):
     installed = agent_claude.read_json(hooks_path())
     if not isinstance(installed, dict) or "board_hooks.py" not in json.dumps(installed):
         return None  # the hooks line says so
+    if signed_in() is False:
+        return ("hooktrust", "info", "Codex is signed out, so it was not asked whether river-board's hooks are trusted", "Sign in, in a terminal: " + SIGN_IN_COMMAND)
     trust = trust_of_hooks(project)
     if trust is None:
         return ("hooktrust", "info", "Codex did not say whether river-board's hooks are trusted", HOOKS_TRUST_HINT)

@@ -15,6 +15,12 @@ def why(adapter, error):
     return "quota" if adapter.DRIVE_QUOTA.search(error.text) else ""
 
 
+def signed_out(adapter):
+    """Whether the agent says that it is signed out. Asked before the board starts a program of it: signed out, some open a login page in
+    the person's browser by themselves. One that does not say (None) is started."""
+    return adapter.signed_in() is False
+
+
 def words_of(adapter, text):
     """What an error of the agent says, for a person: Bob gives some of his as data."""
     return adapter.error_words(text) if hasattr(adapter, "error_words") else text
@@ -31,7 +37,7 @@ def item(adapter, why, reason=""):
         blocks = [said(name + " did not finish, since its quota is used up. What you wrote waits here. Once there is some again, choose " + RETRY + ".")] + ([said(name + " said: " + own)] if own else [])
     elif why == "signin":
         title = "Sign in to " + name
-        blocks = [said(name + " is signed out, so the board cannot run it. Run this in a terminal and sign in, then choose " + RETRY + "."), command(adapter.DRIVE_SIGN_IN)]
+        blocks = [said(name + " is signed out, so the board cannot run it. At the computer the board runs on, press Sign in, or run the command below in a terminal there and choose " + RETRY + "."), command(adapter.DRIVE_SIGN_IN)]
     elif why == "update":
         title = "Update " + name
         blocks = [said("The board runs " + name + " " + ".".join(map(str, adapter.DRIVE_MIN_VERSION)) + " or later, and this one is " + reason + ". Update it, then choose " + RETRY + "."), command(adapter.DRIVE_UPDATE)]

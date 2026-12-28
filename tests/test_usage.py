@@ -324,7 +324,8 @@ class UsageTest(unittest.TestCase):
     def test_an_agent_that_has_to_be_started_is_asked_seldom_and_only_with_a_page_open(self):
         for pages, off, asked in ((0, False, 0), (1, True, 0), (1, False, 1)):
             usage = self.usage(agents=("antigravity",), pages=pages)
-            with mock.patch.object(agent_antigravity, "LIMITS", mock.Mock(return_value=None)) as limits, mock.patch("board_driver.switched_off", lambda: off):
+            with mock.patch.object(agent_antigravity, "LIMITS", mock.Mock(return_value=None)) as limits, mock.patch("board_driver.switched_off", lambda: off), \
+                    mock.patch.object(agent_antigravity, "signed_in", lambda: True):
                 usage.read_limits()
                 usage.read_limits()
                 self.assertEqual(wait_until(lambda: limits.call_count == asked, 2) and limits.call_count, asked)
