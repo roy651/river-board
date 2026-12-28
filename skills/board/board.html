@@ -11559,14 +11559,14 @@ const entryOlder = {};   // card id of an open one -> { version: its words, or {
 function isEntry(s) { return !!s.disc && s.disc.kind === "knowledge"; }
 // How the person's own entry stands with the team: { card, status, aside, by, changed, ended, cards }, or undefined for one that has nothing to do with it.
 function keptOf(entry) { return (discs.kept || {})[entry.name]; }
-function namesOf(person) { return discName(person).replace(/^You$/, "you"); }
+function nameInLine(person) { return discName(person).replace(/^You$/, "you"); }
 function sortWord(sort) { return kindName(sort).toLowerCase(); }
 function entryPills(s, pill) {
   const k = s.disc.know, waiting = s.disc.state === "waiting", pills = [];
   if (s.disc.state === "old") pills.push(pill("idle", "old", "Nobody is offered it any more"));
   else if (waiting) pills.push(pill(k.mayYes ? "you" : "parked", "waits for a yes", k.byMe ? "Somebody else on the team says yes to a rule before it is offered" : "A rule needs a yes from one more person"));
   if (k.status === "ended") pills.push(pill("you", "keep it?", "Your agents have words that are the team's no more"));
-  else if (k.status === "changed" && !k.aside) pills.push(pill("you", "changed", namesOf(k.by) + " has changed this. Your agents keep the words you said yes to"));
+  else if (k.status === "changed" && !k.aside) pills.push(pill("you", "changed", nameInLine(k.by) + " has changed this. Your agents keep the words you said yes to"));
   else if (k.status === "open" && k.inbox) pills.push(pill("you", "for you", "Use it, or Not for me"));
   else if (k.fresh) pills.push(pill("incoming", "New", "You have not looked at it yet"));
   if (["used", "changed"].includes(k.status)) pills.push(k.onIce ? pill("idle", "on ice") : pill("done", k.own ? "yours" : "in use here", k.own ? "It is in your own knowledge" : "Your agents have it"));
@@ -11632,7 +11632,7 @@ function entryText(words, other, side = 1) {
   if (words.tags.length || other && other.tags.length) box.append(el("div", "wait" + (other && other.tags.join() !== words.tags.join() ? " changed" : ""), words.tags.length ? "Tags: " + words.tags.join(", ") : "No tags"));
   return box;
 }
-function writtenLine(words) { return el("div", "wait", "Written by " + namesOf(words.by) + ", " + showTime(words.at, "stamp") + " " + zoneLabel(logTime(words.at)) + ", version " + words.version + (words.yes ? ", with a yes from " + namesOf(words.yes) : "") + "."); }
+function writtenLine(words) { return el("div", "wait", "Written by " + nameInLine(words.by) + ", " + showTime(words.at, "stamp") + " " + zoneLabel(logTime(words.at)) + ", version " + words.version + (words.yes ? ", with a yes from " + nameInLine(words.yes) : "") + "."); }
 
 // The Summary tab of an entry. What the person has before them is kept in `entryShown` until they leave the card, press something or ask for what is new.
 function entryFace(s, whole) {
@@ -11673,11 +11673,11 @@ function entryAgain(s) { for (const held of [entryShown, entryRead, entryPick]) 
 function entryNews(s, whole) {
   const line = el("div", "row entryhint"), show = el("button", "small", "Show it"), by = whole.know.present.by; line.setAttribute("role", "alert"); show.id = "entryshow-" + s.id;
   show.addEventListener("click", () => { entryAgain(s); render(); focusFirst("head-" + s.id); });
-  line.append(el("span", "notechanged", "This is not how it is now: " + (entryNow(s, whole).parts[0].words.words !== entryShown[s.id].parts[0].words.words ? namesOf(by) + " changed the words" : "somebody pressed something") + " meanwhile."), show);
+  line.append(el("span", "notechanged", "This is not how it is now: " + (entryNow(s, whole).parts[0].words.words !== entryShown[s.id].parts[0].words.words ? nameInLine(by) + " changed the words" : "somebody pressed something") + " meanwhile."), show);
   return line;
 }
 function entryState(s) {
-  const c = s.disc, k = c.know, box = el("div", "takenbox stack" + (k.mayYes || k.inbox || k.status === "ended" ? " asks" : "")), row = el("div", "row"), by = namesOf(k.by), own = k.entry ? know && know.entries.find(e => e.name === k.entry) : null; box.id = "entrystate-" + s.id; box.setAttribute("role", "status");
+  const c = s.disc, k = c.know, box = el("div", "takenbox stack" + (k.mayYes || k.inbox || k.status === "ended" ? " asks" : "")), row = el("div", "row"), by = nameInLine(k.by), own = k.entry ? know && know.entries.find(e => e.name === k.entry) : null; box.id = "entrystate-" + s.id; box.setAttribute("role", "status");
   const lines = [];
   if (c.state === "old") lines.push("Old: nobody is offered it any more.");
   else if (c.state === "waiting") lines.push(k.byMe ? "Your rule waits for a yes from somebody else on the team. Then everybody is offered it." : "A rule steers agents, so it needs a yes from one more person before anybody is offered it.");
@@ -11710,7 +11710,7 @@ function entryDecide(s, whole, words, how, shown, stale) {
   };
   box.setAttribute("role", "group"); box.setAttribute("aria-label", how === "yes" ? "The second yes" : "Whether your agents get it");
   if (how === "yes") {
-    box.append(el("div", null, "This text steers agents. With your yes everybody on the team is offered it, under " + (k.byMe ? "your" : namesOf(words.by) + "'s") + " name and yours. Your own agents get it only with Use it."));
+    box.append(el("div", null, "This text steers agents. With your yes everybody on the team is offered it, under " + (k.byMe ? "your" : nameInLine(words.by) + "'s") + " name and yours. Your own agents get it only with Use it."));
     button("entryyes", "Yes, offer it to the team", "primary", () => call("secondyes", { words: words.words, press: pressId(h, "yes " + words.version + " " + words.words) }, "entryuse" + at, "Everybody on the team is offered it now."), true);
   } else {
     const agents = k.sort === "rule" ? "Every session is given this rule, in just these words." : "Your agents find it in their list, in just these words" + (words.by.id === myId() ? "." : ", with “from " + words.by.name + "” beside it.");
@@ -11821,7 +11821,7 @@ function olderEntries(s, whole) {
   const held = entryOlder[s.id] || (entryOlder[s.id] = {});
   return [fold("entryolder-" + s.id, "Older versions " + heads.length, heads.map(v => {
     const box = el("div", "stack"), h = discAskDraft(s, "older" + v.version), row = el("div", "row"), found = held[v.version], at = "-" + s.id + "-" + v.version, key = "entryerase" + at;
-    box.append(el("div", "sub", "Version " + v.version + ", " + namesOf(v.by) + ", " + showTime(v.at, "stamp") + " " + zoneLabel(logTime(v.at))));
+    box.append(el("div", "sub", "Version " + v.version + ", " + nameInLine(v.by) + ", " + showTime(v.at, "stamp") + " " + zoneLabel(logTime(v.at))));
     if (v.erased) { delete held[v.version]; box.append(el("div", "wait", discName(v.erased.by) + " erased its words, for everybody.")); return box; }
     if (found) box.append(entryText(found)); else box.append(el("div", null, v.title));
     const button = (id, label, press) => { const b = el("button", "small", label); b.type = "button"; b.id = id + at; b.disabled = sendingNow.has(key); b.addEventListener("click", press); row.append(b); };
@@ -11866,7 +11866,7 @@ async function shareView(entry, held = null, why = "") {
   const send = async (anyway) => {
     const told = Object.assign({ name: entry.name, base: entry.hash }, card ? { card, version: there.version } : {});
     try { await window.board.shared(card ? "sharechange" : "share", Object.assign({ press: pressId(h, JSON.stringify(told)) }, told, anyway ? { sendAnyway: anyway } : {})); }
-    catch (e) { await readDiscs(); if (e && e.held) { await shareView(entry, e.held, e.message); return; } if (e && e.present) { await shareView(entry, null, namesOf(e.present.by) + " changed it on the team meanwhile. Look at both again"); return; } throw e; }
+    catch (e) { await readDiscs(); if (e && e.held) { await shareView(entry, e.held, e.message); return; } if (e && e.present) { await shareView(entry, null, nameInLine(e.present.by) + " changed it on the team meanwhile. Look at both again"); return; } throw e; }
     delete shareTries[entry.name]; clearSendFailure(); await Promise.all([readDiscs(), readKnowledge()]); if (card) entryAgain({ id: DISC + card });
     await showEntry(entry.name, entry.kind === "rule" ? "Shared. It waits for a yes from one more person." : "Shared. Everybody on the team is offered it.");
   };
@@ -11874,7 +11874,7 @@ async function shareView(entry, held = null, why = "") {
   body.push(el("div", null, "Your team sees this text and your name." + (entry.kind === "rule" ? " A rule needs a yes from one more person" + (card ? " again" : "") + " before anybody is offered it." : "") + " Nothing else of the entry goes along: not the card it came from, nor its workspace." + (card ? " The version before can still be read there, until you erase it under Older versions." : "")));
   const text = entryText(entry, there); text.id = "shareText"; text.className += " present shared";
   if (there) body.push(el("div", "sub", "Your words now")); body.push(text);
-  if (there) body.push(fold("sharethere-" + entry.name, "What the team has, by " + namesOf(there.by), [entryText(there, entry, 0)]));
+  if (there) body.push(fold("sharethere-" + entry.name, "What the team has, by " + nameInLine(there.by), [entryText(there, entry, 0)]));
   body.push(...fromLine(entry).slice(1));
   if (deaf.length) body.push(el("div", "wait", andWords(deaf) + (deaf.length === 1 ? " does not see it: that board is older." : " do not see it: their boards are older.")));
   knowParts(body, [knowButton("shareGo", held ? "Share it anyway" : card ? "Share the change" : "Share with the team", "primary", () => send(held)), knowButton("shareNo", "Cancel", null, () => showEntry(entry.name))], why && why + (held ? ". Take it out of the entry first, or share it anyway." : "."));

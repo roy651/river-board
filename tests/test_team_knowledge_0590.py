@@ -364,6 +364,10 @@ class ShareTest(KnowledgeCase):
         self.ask_board(self.blake, "share", 409, name=entry["name"], base=entry["hash"], press=press())
         self.ask_board(self.blake, "sharechange", 409, card=card, name=entry["name"], base=entry["hash"], version=1, press=press())
         self.assertEqual(len(self.rows(self.alice)), 1)
+        # Nor once the team has it no more: he first says that he keeps it as his own.
+        self.ask_board(self.alice, "delete", card=card, press=press())
+        self.until(lambda: card not in self.rows(self.blake))
+        self.assertIn("words of Alice's", self.ask_board(self.blake, "share", 409, name=entry["name"], base=entry["hash"], press=press())["error"])
 
 
 def board_team_key(team):
