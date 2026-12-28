@@ -123,6 +123,15 @@ class RemoveTest(HubTest):
             self.assertEqual(self.close(self.dan)[0], 403)
         self.assertEqual(self.ok("GET", "/api/me", token=self.eve)["id"], "eve")
 
+    def test_a_yes_and_words_of_theirs_stay_with_their_name(self):
+        rule = self.ok("POST", "/api/shared/create", {"clientId": "a-rule-here", "kind": "knowledge", "sort": "rule", "title": "Prices", "text": "Net prices."}, self.mia)["card"]
+        self.ok("POST", "/api/shared/state", {"clientId": "a-yes-to-it", "card": rule, "state": "in use", "version": 1}, self.eve)
+        self.ok("POST", "/api/shared/line", {"clientId": "a-line-of-hers", "card": rule, "text": "Good.", "names": []}, self.eve)
+        self.remove(self.mia, "eve")
+        found = self.ok("GET", "/api/shared/card?id=" + rule, token=self.mia)
+        self.assertEqual((found["card"]["state"], found["card"]["inUse"], found["card"]["summary"]["yes"]["name"]), ("in use", 1, "Eve"))
+        self.assertEqual([(line["by"]["name"], line["text"]) for line in found["lines"]], [("Eve", "Good.")])
+
     def test_they_come_back_as_somebody_new(self):
         self.remove(self.mia, "eve")
         again = self.person(self.mia, "Eve")

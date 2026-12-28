@@ -127,7 +127,7 @@ class MembersPageTest(PersonsBoard, PeopleCase):
         m.click("#teamClose")
         m.until('document.activeElement.id === "teamCloseName" && teamCloseGo.disabled')
         said = m.run("return teamCloseForm.textContent")
-        for words in ("Close Platform?", "You and 1 other member are off the team at once, and every board says that you closed it.", "are gone for everybody", "The cards on everybody's own board stay.",
+        for words in ("Close Platform?", "You and 1 other member are off the team at once, and every board says that you closed it.", "are gone for everybody", "The cards on everybody's own board stay, and the notes they got. No more answers come.",
                       "The server keeps the team's files for 30 days. Until then its owner can bring the team back, and everybody needs a new invite then.", "To close it, type its name."):
             self.assertIn(words, said)
         m.type("Platfor")

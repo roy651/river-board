@@ -10821,8 +10821,8 @@ function closeParts(link) {
   const box = typedBox("teamCloseName", f, "closeName", name, "The name of the team to close"), ready = () => { go.disabled = f.closeName.trim() !== name || sendingNow.has("team-end"); };
   form.id = "teamCloseForm"; form.setAttribute("role", "group"); form.setAttribute("aria-label", "Close " + name); go.id = "teamCloseGo"; box.classList.add("remindwait"); box.addEventListener("input", ready); ready();
   for (const line of [(count === 1 ? "You are" : "You and " + plural(count - 1, "other member") + " are") + " off the team at once, and every board says that you closed it.",
-    "The team's discussions, backlog, knowledge, notes and shared cards are gone for everybody.",
-    "The cards on everybody's own board stay. Whoever uses an entry of the team's knowledge is asked whether to keep it.",
+    "The team's discussions, backlog, knowledge and shared cards are gone for everybody.",
+    "The cards on everybody's own board stay, and the notes they got. No more answers come. Whoever uses an entry of the team's knowledge is asked whether to keep it.",
     "The server keeps the team's files for 30 days. Until then its owner can bring the team back, and everybody needs a new invite then. After that they are deleted."]) list.append(el("li", null, line));
   go.addEventListener("click", () => endCall("closeOwn", { name: f.closeName.trim() }, go, () => Object.assign(f, NOTHING_ENDS)));
   cancel.addEventListener("click", () => { Object.assign(f, NOTHING_ENDS); render(); focusFirst("teamClose"); });
