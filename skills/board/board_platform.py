@@ -437,6 +437,15 @@ def typed(path):
     return shlex.quote(str(path).replace("\\", "/") if windows() else str(path))
 
 
+def git_sh():
+    """The sh that runs install.sh. On Windows the one of Git Bash, which is on PATH in Git Bash's own window only."""
+    if not windows():
+        return "sh"
+    found = shutil.which("git")
+    places = [folder / "bin" / "sh.exe" for folder in Path(found).resolve().parents] if found else []
+    return next((str(place) for place in places if place.is_file()), "sh")
+
+
 def remove_tree(folder, ignore_errors=False):
     """shutil.rmtree. Windows removes no file that is read-only, as those in a .git folder are, so there each is made writable first."""
     if windows():

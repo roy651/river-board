@@ -84,7 +84,7 @@ def mintty(answer):
     user32.FindWindowW.restype = ctypes.c_void_p
     user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
     end, answered = time.monotonic() + 90, False
-    while time.monotonic() < end and process.poll() is None:
+    while time.monotonic() < end and "\nexit " not in tail(log).replace("\r", ""):   # mintty goes on in a process of its own
         if "[Y/n]" in tail(log) and not answered:
             window = user32.FindWindowW("mintty", None)
             print("window", window)
@@ -92,13 +92,13 @@ def mintty(answer):
                 user32.PostMessageW(window, 0x102, ord(letter), 0)
             answered = True
         time.sleep(0.3)
-    print("=== mintty,", repr(answer), "exit", process.poll(), "installed", left(machine), "\n" + tail(log), flush=True)
-    process.kill()
+    print("=== mintty,", repr(answer), "installed", left(machine), "\n" + tail(log), flush=True)
+    subprocess.run(["taskkill", "/IM", "mintty.exe", "/T", "/F"], capture_output=True)
     machine.close()
 
 
 for look in (msys, mintty):
-    for answer in ("n\r", "\r", "\x03"):
+    for answer in ("n\r", "\r", "\x03", "\x03\r"):
         try:
             look(answer)
         except Exception as error:

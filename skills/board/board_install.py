@@ -687,9 +687,10 @@ def main():
     parser.add_argument("--uninstall", action="store_true", help="take River Board out again; the boards stay")
     parser.add_argument("--by-board", action="store_true", help=argparse.SUPPRESS)  # the board's own Update now (board_update_now.py)
     parser.add_argument("--archive", help=argparse.SUPPRESS)
-    parser.add_argument("--terminal", help=argparse.SUPPRESS)  # on Windows: the standard input is the terminal, and this file has the invite link
+    parser.add_argument("--terminal", action="store_true", help=argparse.SUPPRESS)  # on Windows: the standard input is the terminal, and the invite link is in the environment
     args = parser.parse_args()
     board_platform.utf8_console()
+    link = os.environ.pop("RIVER_BOARD_LINK", "")
     if args.terminal:
         TERMINAL_GIVEN.append(True)
     sys.stdout.reconfigure(line_buffering=True)  # what goes wrong is on the other stream, and comes after
@@ -703,7 +704,7 @@ def main():
         if args.join:
             if args.uninstall:
                 raise Stop("Nothing was changed: --uninstall and --join do not go together.")
-            args.join, problem = board_join.read_link(args.terminal)
+            args.join, problem = board_join.read_link(link if args.terminal else None)
             if problem:
                 raise Stop(problem)
         if args.uninstall and args.agent:

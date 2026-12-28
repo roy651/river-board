@@ -14,13 +14,14 @@ concurrency:
 
 jobs:
   bob:
-    name: The one line with IBM Bob, Python ${{ matrix.python }}
+    name: The one line with IBM Bob, Python ${{ matrix.python }}, ${{ matrix.again }}
     runs-on: windows-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         python: ["3.9", "3.12"]
+        again: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,4 +57,4 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: python tests/windows/count.py test_platform test_windows_files_0491 test_acp_client test_agent_bob test_bob_0371 test_bob_alone_0440 test_driver_0420 test_explain_0440 test_overview_0440 test_doctor test_turns test_sessions
+      - run: python tests/windows/count.py test_platform test_driver_0420 test_stops_0450 test_waits_0430 test_send_once

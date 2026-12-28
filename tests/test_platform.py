@@ -349,8 +349,9 @@ class CommandsTest(unittest.TestCase):
             self.assertFalse(agent_bob.runs_copy(other.replace("test_platform", "gone"), self.HOOKS, "stop"))
             self.assertFalse(agent_bob.runs_copy(other, self.HOOKS, "start"))
             self.assertFalse(agent_bob.runs_copy(None, self.HOOKS, "stop"))
-        self.assertTrue(agent_bob.runs_copy('python3 "/a/board_hooks.py" stop --agent bob', "/a/board_hooks.py", "stop"))
-        self.assertFalse(agent_bob.runs_copy('python "/a/board_hooks.py" stop --agent bob', "/a/board_hooks.py", "stop"))
+        with mock.patch.object(os, "name", "posix"):
+            self.assertTrue(agent_bob.runs_copy('python3 "/a/board_hooks.py" stop --agent bob', "/a/board_hooks.py", "stop"))
+            self.assertFalse(agent_bob.runs_copy('python "/a/board_hooks.py" stop --agent bob', "/a/board_hooks.py", "stop"))
 
     def test_a_hook_that_an_earlier_version_wrote_names_its_copy(self):
         found = board_init.COPY_NAMED.search('python3 "' + self.HOOKS.replace("\\", "\\\\") + '" stop --agent bob')

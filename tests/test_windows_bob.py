@@ -107,6 +107,12 @@ class Machine:
     def write(self, collection, data, **more):
         return self.call("POST", "/api/write", {"page": True, "writes": [dict(more, collection=collection, data=data)]})["results"][0]["id"]
 
+    def kept(self):
+        """What tells why a turn did not go as it should."""
+        board = self.project / ".claude" / "board"
+        places = (self.bob / "log.jsonl", board / "server.log", board / "drive.json", board / "update.log", board / "update.json")
+        return "".join("\n--- " + place.name + "\n" + place.read_text(encoding="utf-8", errors="replace")[-3000:] for place in places if place.is_file())
+
     def close(self):
         for kept in (self.project / ".claude" / "board" / "server.json", self.home / ".river-board" / "start.json"):
             if kept.is_file():
@@ -159,7 +165,7 @@ class InstalledTest(unittest.TestCase):
         while time.monotonic() < end and not lines:
             time.sleep(0.5)
             lines = [doc["data"]["text"] for doc in self.machine.call("GET", "/api/docs/talk")["docs"] if doc["data"]["stream"] == card and doc["data"]["who"] == "claude"]
-        self.assertEqual(lines, ["Three files, שלום."], self.machine.call("GET", "/api/docs/items"))
+        self.assertEqual(lines, ["Three files, שלום."], json.dumps(self.machine.call("GET", "/api/docs/items"), indent=1) + self.machine.kept())
 
     def test_the_command_in_every_shell(self):
         path = self.machine.home / ".river-board" / "bin" / "river-board.cmd"
@@ -189,6 +195,11 @@ class LineTest(unittest.TestCase):
         code, said = self.machine.line("--yes", "--no-open")
         self.assertEqual((code, self.machine.call("GET", "/api/ping")["version"]), (0, "9.0.0"), said)
         self.assertEqual([name for name in self.left() if name.startswith(".")], [], "an update left a folder")
+        # What Update now on the page starts, from a server whose PATH has git and no sh.
+        self.machine.publish("9.0.1")
+        script = self.machine.copy / "skills" / "board" / "board_update_now.py"
+        code, said = self.machine.start([str(self.machine.python), str(script), "--project", str(self.machine.project), "--how", "app", "--version", "9.0.1", "--agent", "bob"])
+        self.assertEqual((code, self.machine.call("GET", "/api/ping")["version"]), (0, "9.0.1"), said + self.machine.kept())
         code, said = self.machine.line("--uninstall", "--yes")
         self.assertEqual(code, 0, said)
         self.assertIn("a plugin for IBM Bob", said)
@@ -196,11 +207,9 @@ class LineTest(unittest.TestCase):
         self.assertTrue((self.machine.project / ".claude" / "board.json").is_file())
 
     def test_the_question(self):
-        """install.sh gives the terminal as the standard input and the link in a file. Here a pipe stands for the terminal, as it
+        """install.sh gives the terminal as the standard input. Here a pipe stands for the terminal, as it
         does in Git Bash's own window."""
-        link = self.machine.root / "link"
-        link.write_text("\n")
-        command = [str(self.machine.python), "-B", str(PLUGIN / "skills" / "board" / "board_install.py"), "--terminal", str(link), "--no-open"]
+        command = [str(self.machine.python), "-B", str(PLUGIN / "skills" / "board" / "board_install.py"), "--terminal", "--no-open"]
         for typed in ("n\r\n", ""):
             code, said = self.machine.start(command, typed)
             self.assertEqual((code, self.left()), (1, []), said)

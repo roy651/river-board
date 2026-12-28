@@ -827,8 +827,7 @@ class KilledServerTest(BoardTest):
     def test_a_killed_server(self):
         bob = Path(tempfile.mkdtemp(prefix="board-fakebob-"))
         (bob / "bin").mkdir()
-        (bob / "bin" / "bob").write_text("#!/bin/sh\nexec '" + sys.executable + "' '" + str(TESTS / "fake_bob.py") + "' \"$@\"\n")
-        (bob / "bin" / "bob").chmod(0o755)
+        stand_in(bob / "bin" / "bob", TESTS / "fake_bob.py")
         (bob / "plan.json").write_text(json.dumps({"turns": [[{"permit": "date -u"}], [{"say": "After the kill."}]]}))
         for name in OUTSIDE:
             os.environ.pop(name, None)

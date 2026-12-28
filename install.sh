@@ -127,11 +127,10 @@ main() {
   [ -f "$temporary/copy/$installer" ] ||
     stop "What came from $source is not River Board with an installer. Try again later."
 
-  # A Python for Windows cannot open /dev/tty. There the terminal is its standard input, and the link is in a file of the temporary
-  # folder, which is the person's own.
+  # A Python for Windows cannot open /dev/tty. There the terminal is its standard input, and the link comes in its environment, which
+  # only the person's own programs can read. The installer takes it out before it starts anything.
   if [ -n "$windows" ] && (: </dev/tty) 2>/dev/null; then
-    printf '%s\n' "$link" >"$temporary/link"
-    "$python" -B "$temporary/copy/$installer" --archive "$temporary/copy.tar.gz" --terminal "$temporary/link" "$@" </dev/tty
+    RIVER_BOARD_LINK=$link "$python" -B "$temporary/copy/$installer" --archive "$temporary/copy.tar.gz" --terminal "$@" </dev/tty
     return
   fi
 
