@@ -410,7 +410,7 @@ class SuggestPageTest(PageCase):
                 b.until('document.querySelector("#mysuggestion-disc-%s").textContent.includes("Alice said")' % card)
                 b.press("Put it away")
                 b.until('!document.querySelector("[id^=takesugback-]")')
-                self.assertEqual(self.ask_board(self.alice, "read", card=card)["card"]["suggestions"], [])
+                self.until(lambda: self.ask_board(self.alice, "read", card=card)["card"]["suggestions"] == [])  # her board hears of it after his
                 self.close(a, b)
 
 
