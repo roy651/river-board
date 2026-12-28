@@ -1010,7 +1010,9 @@ class OlderTest(KnowledgeCase):
         self.assertIsNone(self.blake.call("GET", "/api/team")[1]["members"][0].get("knowledge"))
 
     def test_a_board_of_0580_goes_on_and_the_roster_says_that_it_shows_none(self):
-        with mock.patch.object(test_team, "SERVER", before_the_backlog(self) / "board_server.py"):
+        older = before_the_backlog(self)
+        # Its own commands too: a newer board.py would start the server again as the newer one.
+        with mock.patch.object(test_team, "SERVER", older / "board_server.py"), mock.patch.object(test_team, "CLI", older / "board.py"):
             dan = self.joined("Dan")
         card, talk = self.shares(**FINDING), self.opened(self.alice)
         self.until(lambda: talk in self.rows(dan))
