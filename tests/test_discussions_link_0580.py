@@ -239,10 +239,14 @@ class CopyTest(DiscussionCase):
 
     def test_backlog_and_knowledge_are_not_taken_for_discussions(self):
         token = json.loads((self.alice.board_dir / "team.json").read_text())["token"]
-        status, answer = self.hub.call("POST", "/api/shared/create", {"clientId": press(), "kind": "backlog", "title": "Faster search", "blocks": []}, token)
-        self.assertEqual(status, 200, answer)
+        made = {}
+        for kind, body in (("backlog", {"blocks": []}), ("knowledge", {"sort": "finding", "text": "Searches are slow."})):
+            status, made[kind] = self.hub.call("POST", "/api/shared/create", dict({"clientId": press(), "kind": kind, "title": "Faster search"}, **body), token)
+            self.assertEqual(status, 200, made[kind])
         card = self.opened(self.alice)
-        self.assertEqual(set(self.rows(self.alice)), {card})
+        self.until(lambda: made["backlog"]["card"] in self.rows(self.alice))
+        # A card of the backlog says what it is, and knowledge is not here at all.
+        self.assertEqual({card_id: row["kind"] for card_id, row in self.rows(self.alice).items()}, {card: "discussion", made["backlog"]["card"]: "backlog"})
 
 
 class PostTest(DiscussionCase):
