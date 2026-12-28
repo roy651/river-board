@@ -73,6 +73,14 @@ def is_private(card, visibility):
     return visibility == "private"
 
 
+def with_tick(before, card):
+    """The card's fields after a write that is not the person's on the page: a private tick stays as it was, with the field that says who put it there."""
+    if before.get("private") is not True:
+        return card
+    kept = {field: before[field] for field in ("private", "privateBy") if field in before}
+    return dict({field: value for field, value in card.items() if field != "privateBy"}, **kept)
+
+
 def private_above(card_id, cards, visibility):
     """The ids of the cards above this one, nearest first, and the nearest of them that is private, or None."""
     above, parent_id = [], cards[card_id].get("parent")

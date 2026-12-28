@@ -181,13 +181,13 @@ class SharingTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == ["w1", "w9"], 10))
 
     def test_a_restore_on_a_private_team_shares_nothing_until_answered(self):
-        # The review's probe: on a private team a restore brought back a public tick the person had since removed.
+        # On a private team a restore brings back the public tick of a card that has none by now. (A private tick stays, whatever the snapshot has: test_team_faults_0592.)
         alice = self.joined("Alice", "admin", [("w1", {"no": 1, "title": "One", "state": "running", "private": False})])
         bob = self.joined("Bob")
         self.answered(alice, "--all")
         self.assertEqual(alice.cli("team", "visibility", "private").returncode, 0)
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == ["w1"], SYNC), seen(bob, "alice"))
-        write(alice, "w1", private=True)
+        write(alice, "w1", private=None)
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == [], SYNC), seen(bob, "alice"))
         status, _ = alice.call("POST", "/api/write", {"restore": True, "writes": [{"op": "update", "collection": "streams", "doc_id": "w1", "data": {"private": False}}]})
         self.assertEqual(status, 200)

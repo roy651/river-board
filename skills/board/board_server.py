@@ -718,8 +718,9 @@ class Store:
         data = view.see(collection, doc["id"], doc["data"])
         return doc if data is doc["data"] else dict(doc, data=data)
 
-    def write(self, writes, restore=False, by_session=False):
-        """`by_session`: a session's write, so an item made for a card it gives to another session says so."""
+    def write(self, writes, restore=False, by_session=False, by_page=False):
+        """`by_session`: a session's write, so an item made for a card it gives to another session says so. `by_page`: a press of the person's on the board's page, which alone
+        takes the private tick off a card (plan)."""
         with self.lock:
             # Each write is checked against the cards as the writes before it in the batch leave them, so a batch can
             # renumber a card and its children together (see move_under_writes).
@@ -727,7 +728,7 @@ class Store:
             made_before = [self.made_before(write) for write in writes]
             asked, writes = writes, [write for write, before in zip(writes, made_before) if not before]
             for write in writes:
-                planned.append(self.plan(write, restore, cards))
+                planned.append(self.plan(write, restore, cards, by_page))
                 if planned[-1][0] == "streams":
                     collection, doc_id, doc = planned[-1]
                     if doc is None:
@@ -747,6 +748,16 @@ class Store:
                 self.follow_home()
             made = iter(planned)
             return [dict(self.result(write["collection"], write["press"]), again=True) if before else self.result(*next(made)[:2]) for write, before in zip(asked, made_before)]
+
+    def ticks_that_stay(self, writes):
+        """The private cards that these writes would open, if they could: they clear the tick, or set the card whole without it."""
+        found = []
+        for write in writes:
+            data, doc = write.get("data"), self.docs["streams"].get(str(write.get("doc_id", "")))
+            if write.get("collection") == "streams" and write.get("op") in ("set", "update") and isinstance(data, dict) and doc and doc["data"].get("private") is True \
+                    and data.get("private", True if write["op"] == "update" else None) is not True:
+                found.append(doc)
+        return found
 
     def with_private_kept(self, planned):
         """The batch with a private tick for each card that was private only through a card above it, which this batch deletes or takes it
@@ -967,9 +978,10 @@ class Store:
             if self.unseen and not restore:
                 self.unseen.look([(collection, before, doc) for (collection, _, before), (_, _, doc) in zip(done, planned)])
 
-    def plan(self, write, restore=False, cards=None):
+    def plan(self, write, restore=False, cards=None, by_page=False):
         """The document one write leads to, or None for a delete. Refuses a bad write or a stale if_version. A restore
-        skips the parking, schedule and result card checks, since a snapshot keeps cards as they were saved."""
+        skips the parking, schedule and result card checks, since a snapshot keeps cards as they were saved. The private tick of a card
+        stays, a restore's write included, unless the person takes it off on the page (`by_page`)."""
         op, collection = write.get("op"), write.get("collection")
         if collection not in COLLECTIONS:
             raise Refused(400, "unknown collection: " + str(collection))
@@ -1000,6 +1012,8 @@ class Store:
             data = merge(current["data"], data)
         elif op not in ("set", "add"):
             raise Refused(400, "unknown op: " + str(op))
+        if collection == "streams" and current and not by_page:
+            data = board_share.with_tick(current["data"], data)
         # meta/order is the page's manual order of the cards: one field, `ids`, the card ids top first.
         if collection == "meta" and doc_id == "order" and not is_card_order(data):
             raise Refused(400, "meta/order holds only ids, a list of card ids")
@@ -1673,7 +1687,9 @@ class Handler(BaseHTTPRequestHandler):
                     board_ask.check_writes(store, writes)
                     board_links.check_writes(store, writes, merge)
                 notes = [] if person or restore else board_close.check_writes(store, writes)
-                results = store.write(writes, restore=restore, by_session=not person and not restore)
+                by_page = person and not restore and body.get("phone") is not True  # what came from the phone page is not from a press on this one
+                notes += [] if by_page or restore else [board_waits.name_of(doc) + " stays private: only the person takes that off, on the board's page." for doc in store.ticks_that_stay(writes)]
+                results = store.write(writes, restore=restore, by_session=not person and not restore, by_page=by_page)
                 if store.driver:
                     board_trust.note_writes(store.driver, writes, board_driver.driven_adapters())
             self.send_json(200, dict({"results": results}, **({"notes": notes} if notes else {})))
