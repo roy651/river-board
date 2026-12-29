@@ -263,7 +263,7 @@ const result = {}, said = (root) => [...root.querySelectorAll(".said")].map(l =>
 // Each: where it stands, the words are typed, the press, and the box of the words, there again after a refusal.
 const forms = {
   reply: [() => byId("notebar-note-n2"), "ask-note-n2", () => { aimBox(state.streams.find(s => s.id === "note-n2"), "sender"); return byId("send-note-n2"); }],
-  done: [() => byId("src-note-n1-inote-n1"), "teamtext-note-n1", (root) => button(root, "Answer")],
+  done: [() => byId("notebar-note-n1"), "ask-note-n1", () => byId("send-note-n1")],
   held: [() => byId("src-w1-iheld"), "note-held", (root) => button(root, "Send to Alice")],
   send: [() => byId("notebar-w2"), "ask-w2", () => { sendTo("w2", "Alice"); return byId("send-w2"); }],
   tell: [() => byId("tell-note-n2"), "telltext-note-n2", (root) => button(root, "Send and done")],

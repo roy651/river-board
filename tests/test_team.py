@@ -922,7 +922,7 @@ class TeamPageTest(unittest.TestCase):
 
     def team_script(self):
         page = test_board.PAGE.read_text()
-        names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "answersHere", "heldLine", "heldBack", "isUnblockAsk", "teamControls", "takenNote",
+        names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "answersHere", "heldLine", "heldBack", "isUnblockAsk", "teamControls", "inboxControls", "inboxPlace", "inboxBusy", "boxOf", "boxHolds", "takenNote",
                  "cardTeamButtons", "sendForm", "receiversButton", "sendButton", "myId", "andWords", "namesOf", "reaches", "waitChoice", "sentWords", "memberName", "isNoteAnswer", "replyKeys", "moveForm", "hasNumber", "cardLabel", "telling", "pressId", "openPanel", "closePanel", "focusFirst"]
         return self.page_helpers(page) + "\n".join(test_board.page_function(name, page) for name in names) + """
 FakeNode.prototype.addEventListener = function (type, handler) { (this.on = this.on || {})[type] = handler; };
@@ -973,15 +973,10 @@ const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "tea
   result.fyi = buttons(teamItem(item(fyi, { fyi: true })));
   result.answers = buttons(teamItem(item(answers, { fyi: true })));
   result.closed = buttons(teamItem(item(group, { status: "closed", reply: "Taken" })));
-  // Make it a card, under W3, then the box's text as the answer.
-  drafts["team:note-n1"] = { reply: "", under: "w3" };
+  // Make it a card, under W3. The answer goes out from the card's box (test_fyi_notes_0601).
+  drafts["ask:note-n1"] = { reply: "", under: "w3" };
   await button(teamItem(item(group)), "Make it a card").on.click(); await tick();
-  drafts["team:note-n1"] = { reply: "Reviewed", under: "" };
-  await button(teamItem(item(group)), "Answer").on.click(); await tick();
   await button(teamItem(item(fyi, { fyi: true })), "Read").on.click(); await tick();
-  // An answer with an empty box sends nothing.
-  drafts["team:note-n1"] = { reply: "  ", under: "" };
-  await button(teamItem(item(group)), "Answer").on.click(); await tick();
   // The card made from it has its Done in the menu, and its answers in the card's one box (test_one_box_0560).
   const taken = Object.assign({}, group, { state: "idle" });
   state.items = [item(group, { status: "closed" })];
@@ -992,12 +987,12 @@ const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "tea
 })();
 """
         result = self.run_page_code(script)
-        self.assertEqual(result["group"], ["Answer", "Make it a card"])
+        self.assertEqual(result["group"], ["Make it a card"])
         self.assertEqual(result["line"], "From Alice to you, Cara. Alice waits for your answer.")
         # Under: not under a card, or one of the person's open numbered cards; never the note itself, a done card or another note.
         self.assertEqual(result["under"], ["", "w3"])
-        self.assertEqual((result["fyi"], result["answers"], result["closed"]), (["Read"], ["Got it"], []))
-        self.assertEqual(result["calls"], [["take", {"card": "note-n1", "under": "w3"}], ["done", {"card": "note-n1", "text": "Reviewed"}], ["done", {"card": "note-n2"}]])
+        self.assertEqual((result["fyi"], result["answers"], result["closed"]), (["Read", "Make it a card"], ["Got it"], []))
+        self.assertEqual(result["calls"], [["take", {"card": "note-n1", "under": "w3"}], ["done", {"card": "note-n2"}]])
         self.assertIn("Done, tell Alice...", result["taken"])  # asks what to tell her
         self.assertEqual(result["whoNames"], ["Alice", "Claude", "You", "Teammate"])
 
@@ -1036,30 +1031,23 @@ state.streams = [card, parent];
                                            ["send", {"about": {"member": "alice", "card": "a12"}, "to": "all", "text": "Heads up", "fyi": True, "track": False}],
                                            ["moveUnder", "w12", "w20"]])
 
-    def test_a_reply_on_a_tracking_card_and_an_empty_reply(self):
-        """A reply that brought the tracking card back has Got it alone; a reply with an empty box says so."""
+    def test_a_reply_on_a_tracking_card(self):
+        """A reply that brought the tracking card back has Got it alone."""
         script = self.team_script() + """
 const track = { id: "track-n4", no: 12, sub: 1, title: "To Bob: check", state: "you", team: { noteId: "n4", role: "sender", to: [{ id: "bob", name: "Bob" }], status: {} } };
-const group = { id: "note-n1", no: 7, title: "From Alice: Review", state: "incoming", team: { noteId: "n1", role: "recipient", from: { id: "alice", name: "Alice" }, to: [{ id: "bob", name: "Bob" }, { id: "cara", name: "Cara" }], fyi: false } };
-state.streams = [track, group];
+state.streams = [track];
 const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "team", by: { id: "bob", name: "Bob" }, title: "Bob replied", blocks: [{ t: "p", v: "Done by Friday" }], status: "open" }, extra);
-const hint = (node) => find(node, n => n.tag === "span" && textOf(n) === "Write the answer first").length;
 (async () => {
   const shown = teamItem(item(track));
   const result = { track: buttons(shown), line: textOf(shown.children[1]) };
   await button(shown, "Got it").on.click(); await tick();
-  result.before = hint(teamItem(item(group)));
-  drafts["team:note-n1"] = { reply: "  ", under: "" };
-  await button(teamItem(item(group)), "Answer").on.click(); await tick();
-  result.afterReply = hint(teamItem(item(group)));
   result.calls = calls;
   console.log(JSON.stringify(result));
 })();
 """
         result = self.run_page_code(script)
         self.assertEqual((result["track"], result["line"]), (["Got it"], "From Bob, on your note."))
-        self.assertEqual((result["before"], result["afterReply"]), (0, 1))
-        self.assertEqual(result["calls"], [["done", {"card": "track-n4", "seen": ["undefined bob"]}]])  # the empty replies sent nothing
+        self.assertEqual(result["calls"], [["done", {"card": "track-n4", "seen": ["undefined bob"]}]])
 
     def test_move_under_leaves_out_the_current_parent_and_says_why_a_move_is_refused(self):
         script = self.team_script() + """

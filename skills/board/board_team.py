@@ -19,7 +19,7 @@ Files in .claude/board/, all readable by the owner only, and kept out of git by 
 
 team_state.json also keeps the team's visibility as last seen, the person's answer to the sharing question (sharing:
 {answer, at}, or null while the question is open, with ask saying why it is asked), leaving while a leave waits for
-the hub, and skipped, the number of hub events of a kind this version does not know. When the hub says who took the member
+the hub, and skipped, the number of hub events of a kind this version does not know (more of them in board_late.py). When the hub says who took the member
 out, or closed the team: gone, as the hub said it ({why, by, at, until}), and settled once the cards say so (settle_removal).
 
 The board's server runs one TeamLink, with its two threads once the board is on a team. Its receiver keeps one event
@@ -83,6 +83,7 @@ import board_areas
 import board_private
 import board_close
 import board_items
+import board_late
 import board_notes
 import board_platform
 import board_share
@@ -468,6 +469,7 @@ class TeamLink:
         self.cache_generation = 0            # bumped by forget: a cache pass begun before a leave keeps nothing
         self.pass_generation = 0
         self.shared = board_shared.SharedCards(self)
+        self.late = board_late.Late(self)
         if store is not None:
             store.team_key = self.team_key
             store.on_card_done = self.card_done
@@ -708,7 +710,7 @@ class TeamLink:
         try:
             return self.info()
         except LocalFile as error:
-            return {"state": "retrying", "connected": True, "since": "", "outbox": 0, "unsent": 0, "error": str(error), "quarantine": ""}
+            return {"state": "retrying", "connected": True, "since": "", "outbox": 0, "unsent": 0, "error": str(error), "quarantine": "", "quarantineUpTo": ""}
 
     def file_failed(self, error):
         self.error = file_words(error)
@@ -727,7 +729,7 @@ class TeamLink:
 
     def read_info(self):
         """The link's state: connected, retrying, removed from the team or not joined; no token. `quarantine` says how
-        many hub events could not be applied, and why the last one failed."""
+        many hub events could not be applied, and why the last one failed (Late.told)."""
         team = self.team()
         with self.outbox_lock:
             outbox = read_file(self.board_dir / OUTBOX_FILE, [])
@@ -736,7 +738,7 @@ class TeamLink:
         # `connected` goes false only when the hub has not answered for UNREACHED_TOLD_SECONDS; `since` is then when it stopped.
         lost = team is not None and not self.removed() and self.unreached_at is not None and time.time() - self.unreached_at >= UNREACHED_TOLD_SECONDS
         since = datetime.fromtimestamp(self.unreached_at, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z") if lost else ""
-        return dict(public(team) if team else {}, state=state, connected=not lost, since=since, outbox=waiting, error=self.error, quarantine=self.quarantine_line(),
+        return dict(public(team) if team else {}, state=state, connected=not lost, since=since, outbox=waiting, error=self.error, **self.late.told(),
                     joinedAt=(team or {}).get("joinedAt"), unsent=sum(1 for entry in outbox if carries_words(entry)), posts=sum(1 for entry in outbox if entry["path"] == board_shared.LINE), key=self.team_key(),
                     **(dict(self.sharing_info(), **self.permissions()) if team else {}))
 
@@ -783,20 +785,6 @@ class TeamLink:
                     return bool(self.removals()) or self.leaving()
         except LocalFile:
             return True  # not known: the server stays
-
-    def quarantine_line(self):
-        try:
-            lines = (self.board_dir / QUARANTINE_FILE).read_text(encoding="utf-8").splitlines()
-        except OSError:
-            return ""
-        if not lines:
-            return ""
-        try:
-            last = json.loads(lines[-1]).get("error")
-        except ValueError:
-            last = "unreadable"
-        return (str(len(lines)) + " hub event" + ("s" if len(lines) > 1 else "") + " could not be applied; kept in .claude/board/"
-                + QUARANTINE_FILE + ". Last: " + str(last))
 
     # Joining and leaving.
 
@@ -1155,6 +1143,8 @@ class TeamLink:
             try:
                 team = self.team()
                 off = team is None or self.removed()
+                if not off and not self.late.started:
+                    self.late.start()
             except LocalFile as error:
                 self.file_failed(error)
                 time.sleep(1)
@@ -1187,7 +1177,7 @@ class TeamLink:
     def listen(self, team):
         """Reads the hub's stream until it ends. `state` is "connected" from when it is open."""
         connection = connection_to(team["hub"], READ_TIMEOUT)
-        last = self.read_state().get("lastSeq", 0)
+        last = self.late.ask_from(team, self.read_state().get("lastSeq", 0))
         try:
             connection.request("GET", "/events", headers={"X-River-Token": team["token"], "Last-Event-ID": str(last), "X-River-Features": FEATURES})
             response = connection.getresponse()
@@ -1216,6 +1206,8 @@ class TeamLink:
                 elif line == "" and data:
                     self.handle("\n".join(data), seq)
                     data, seq = [], None
+                elif line == ": ping":
+                    self.late.replayed()  # the hub has nothing more to send now
         finally:
             connection.close()
 
@@ -1225,8 +1217,11 @@ class TeamLink:
         it, so a reconnect does not replay it and the next event is applied. A count that cannot be saved does not end the stream:
         the next event saves a higher one, and after a reconnect before that the hub sends this event again, which changes nothing.
         An event that is neither applied nor kept in the quarantine file, as on a full disk, ends the stream (LocalFile) and its count
-        is not saved, nor a higher one: the hub sends it again at the next connect."""
+        is not saved, nor a higher one: the hub sends it again at the next connect. An event that was handled before comes again
+        while the board asks for skipped ones (board_late.py)."""
         seq = int(seq_text) if seq_text and seq_text.isdigit() else None
+        if self.late.comes_again(text, seq):
+            return
         membership = self.cache_generation
         for tries_left in (1, 0):
             try:
@@ -1257,11 +1252,9 @@ class TeamLink:
 
     def quarantine(self, text, seq, error):
         """Keeps the event in the quarantine file, or raises LocalFile."""
-        why = type(error).__name__ + ": " + str(error)
+        why = why_failed(error)
         try:
-            with open(self.board_dir / QUARANTINE_FILE, "a", encoding="utf-8") as file:
-                file.write(json.dumps({"at": now_text(), "seq": seq, "error": why, "event": text}, ensure_ascii=False) + "\n")
-            os.chmod(self.board_dir / QUARANTINE_FILE, 0o600)
+            self.late.keep(text, seq, why)
         except OSError as not_kept:
             print("A hub event could not be applied, nor kept: " + why, file=sys.stderr, flush=True)
             raise LocalFile(self.board_dir / QUARANTINE_FILE, not_kept) from not_kept
@@ -1293,8 +1286,7 @@ class TeamLink:
             self.on_trackers(event)
         else:
             # A newer hub's event: skipped and counted, not quarantined (the quarantine is for events that fail).
-            with self.state_lock:
-                self.update_state(skipped=(self.read_state().get("skipped") or 0) + 1)
+            self.late.skip(event.get("seq"))
 
     # The sender: the outbox in order, and the page's presence.
 
@@ -2705,9 +2697,10 @@ class TeamLink:
         area of the person's card the note is about, else in the one chosen in the note's form (`area`, an entry's id, or
         `session` for that session's own), else in the home session's own area."""
         card_id, under = body.get("card"), body.get("under")
-        self.require_link()
         with self.store.lock:
             card, team = self.recipient_card(card_id)
+            if not team.get("teamLeft"):  # a note of a team the board has left is the person's all the same, and nobody is told
+                self.require_link()
             if card["data"].get("state") != "incoming" or team["role"] != "recipient":
                 raise Refused(409, "only an incoming note is taken")
             at, where = now_text(), ""
@@ -2723,11 +2716,43 @@ class TeamLink:
             self.store.write(close_note(card_id, "Taken", at) + [
                 {"op": "update", "collection": "streams", "doc_id": card_id, "data": dict({"state": "idle"}, **place, **from_note, **touched(at))},
                 talk(card_id, "you", "click", "Made it a card" + where, at)])
-            taken, left = self.store.get("streams", card_id)["data"], team.get("teamLeft")
-            answer = {"taken": card_id, "label": label_of(taken), "area": self.area_of(card_id), "session": taken.get("owner") or self.store.home_session()}
-        if not left:
+            answer = self.place_of(card_id)
+        if not team.get("teamLeft"):
             self.queue("/api/take", {"noteId": team["noteId"]})
         return answer
+
+    def place_of(self, card_id):
+        """What the page says of a note that is a card now: its label, and where it is."""
+        taken = self.store.get("streams", card_id)["data"]
+        return {"taken": card_id, "label": label_of(taken), "area": self.area_of(card_id), "session": taken.get("owner") or self.store.home_session()}
+
+    def take_and_send(self, body):
+        """Send to <agent> on a note in the inbox, one press: the note becomes a card on the place chosen, as with `take`, and the card's agent gets the
+        person's words (`text`, `files`), and the sender's too only with `withNote`, the tick on the page. A press that comes again (`clientId`) changes
+        nothing, and does the rest after a stop in between. A note that is a card already, made in another window, stays where it is, and one that was
+        answered or read there is over: then nothing goes to the agent."""
+        card_id, text, with_note = body.get("card"), body["text"].strip() if isinstance(body.get("text"), str) else "", body.get("withNote") is True
+        press = body["clientId"].lower() if self.is_press(body.get("clientId")) else new_id()
+        if len(text) > TEXT_MAX or not (text or with_note):
+            raise Refused(400, "text is 1 to " + str(TEXT_MAX) + " characters")
+        with self.store.lock:
+            card, _ = self.recipient_card(card_id)
+            if self.store.get("talk", press) or self.store.get("talk", "pass-" + press):
+                return dict(self.place_of(card_id), again=True)
+            if card["data"].get("state") == "incoming":
+                self.take(body)
+            elif card["data"].get("state") == "done" or card["data"].get("archived"):
+                raise Refused(409, "this note was answered or read already, so nothing was sent")
+            files = [file for file in body["files"] if isinstance(file, dict)] if isinstance(body.get("files"), list) else []
+            sent = {}
+            if with_note:
+                sent = self.pass_on({"card": card_id, "item": card_id, "text": text, "files": files, "clientId": press})
+            else:  # as the page writes a note from a card's box
+                at, more = now_text(), {"files": files} if files else {}
+                note = {"stream": card_id, "kind": "question", "askedBy": "you", "title": text[:90], "reply": text, "status": "answered", "order": board_waits.order_now(), "repliedAt": at}
+                line = {"stream": card_id, "item": "", "who": "you", "kind": "note", "text": text, "at": at}
+                self.store.write([{"op": "add", "collection": "items", "press": press, "data": dict(note, **more)}, {"op": "add", "collection": "talk", "press": press, "data": dict(line, **more)}])
+            return dict(self.place_of(card_id), **{key: sent[key] for key in ("there",) if key in sent})
 
     def place_of_taken(self, team, body):
         """{owner, area} for a taken note that goes under no card. The owner is written with the area, so nobody wakes."""
@@ -2780,8 +2805,11 @@ class TeamLink:
         card moves to done: Got it. On a tracking card, Got it closes the reply that brought it back (got_it). An answer to an FYI
         note on the card it was sent from is read with its `item`. `seen` names the replies the page showed: Got it reads those
         alone (read_replies). Without an `item`, a call that has no words and is not the page's question what to tell the sender (`tell`) only reads
-        such answers while there are some: it can be Got it on a page from before 0.45.0, and must not tell a sender anything."""
+        such answers while there are some: it can be Got it on a page from before 0.45.0, and must not tell a sender anything.
+        `inbox`: the text comes from the box of a note in the inbox. When the note is a card meanwhile, made in another window, it goes out as a reply, and the
+        card goes on. `clientId` is the page's id of that press, as in reply."""
         card_id, text = body.get("card"), body.get("text")
+        press = body["clientId"].lower() if self.is_press(body.get("clientId")) else None
         text = text.strip() if isinstance(text, str) and text.strip() else None
         if text and len(text) > TEXT_MAX:
             raise Refused(400, "text is at most " + str(TEXT_MAX) + " characters")
@@ -2802,6 +2830,10 @@ class TeamLink:
             if answers:
                 return self.read_answers(track, answers)
             card, team = self.recipient_card(card_id)
+            if press and self.store.get("talk", "reply-" + press):
+                return {"done": card_id, "again": True}
+            if body.get("inbox") is True and text and card["data"].get("state") not in ("incoming", "done"):
+                return self.reply(body)
             if card["data"].get("state") == "done":
                 raise Refused(409, "the card is done already")
             waiting = self.store.get("items", card_id)
@@ -2819,7 +2851,7 @@ class TeamLink:
             linked = self.team() is not None and not self.removed() and not self.leaving() and not team.get("teamLeft")
             tells = team["role"] == "recipient" and linked and bool(text or not team.get("doneSent"))
             at = now_text()
-            said = talk(card_id, "you", "answer", text, at) if text else talk(card_id, "you", "done", "Got it" if team.get("fyi") or team["role"] == "answers" else "Done", at)
+            said = talk(card_id, "you", "answer", text, at, doc_id="reply-" + press if press else None) if text else talk(card_id, "you", "done", "Got it" if team.get("fyi") or team["role"] == "answers" else "Done", at)
             writes = [{"op": "update", "collection": "streams", "doc_id": card_id,
                        "data": dict({"state": "done", "readAt": at}, **({"team": {"doneSent": True}} if tells else {}), **touched(at))}, said]
             if is_open(self.store.get("items", card_id)):
@@ -2828,7 +2860,7 @@ class TeamLink:
                 if doc["data"].get("stream") == card_id and board_items.is_finish_ask(doc["data"]) and is_open(doc):
                     writes.append({"op": "update", "collection": "items", "doc_id": doc["id"], "data": {"status": "closed", "choice": board_items.READ, "repliedAt": at, "seenAt": at}})
             if tells:  # the outbox first, as in send
-                self.queue("/api/done", {"noteId": team["noteId"], "text": text})
+                self.queue("/api/done", dict({"noteId": team["noteId"], "text": text}, **({"clientId": press} if press else {})))
             self.store.write(writes)
         return {"done": card_id}
 
@@ -2875,11 +2907,14 @@ class TeamLink:
         blocked any more."""
         if self.unwoken is None:
             return
+        self.wake_waiting(self.unwoken)
+        self.unwoken = None
+
+    def wake_waiting(self, card_id):
         with self.store.lock:
-            doc = self.store.get("streams", self.unwoken)
+            doc = self.store.get("streams", card_id)
             if doc is not None and doc["data"].get("state") == "done":
                 self.wake_blocked_by(doc)
-        self.unwoken = None
 
     # Tracking a teammate's card, and cards blocked by a card.
 
@@ -3155,7 +3190,7 @@ class TeamLink:
         blocked by it. An event applied before (its line is there) changes nothing. The line's id holds this board's
         member id, since a new membership's events count from 1 again, and the team's key: another team may give the
         person the same id, and every server calls its first team the same."""
-        line_doc = "hub-tracked-" + self.team_key() + "-" + str((self.team() or {}).get("memberId")) + "-" + str(event["seq"])
+        line_doc = self.tracked_lines() + str(event["seq"])
         with self.store.lock:
             doc = self.store.get("streams", event["target"])
             if doc is None or self.store.get("talk", line_doc):
@@ -3169,6 +3204,10 @@ class TeamLink:
                 label = (event.get("head") or {}).get("label") or blocked_by.get("label")
                 what = name + "'s " + str(label) + (" is done" if event["why"] == "done" else " is no longer shared")
                 self.wake_blocked(doc, what, talk(doc["id"], "team", "note", what + ".", now_text(), by={"id": event["member"], "name": name}, doc_id=line_doc))
+
+    def tracked_lines(self):
+        """What the ids of the chat lines of on_tracked begin with, before the event's number."""
+        return "hub-tracked-" + self.team_key() + "-" + str((self.team() or {}).get("memberId")) + "-"
 
     def tracked_change(self, doc, track, event, name, line_doc):
         """The tracking card hears of a change: a talk line, news, and (unless the change is `any` and the card is
@@ -3844,6 +3883,11 @@ def one_update_each(writes):
         if write["op"] == "update":
             first[key] = joined[-1]
     return joined
+
+
+def why_failed(error):
+    """What the quarantine file says of an event that could not be applied."""
+    return type(error).__name__ + ": " + str(error)
 
 
 def talk(stream, who, kind, text, at, by=None, to=None, doc_id=None):
