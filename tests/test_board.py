@@ -71,7 +71,7 @@ SESSION_FUNCTIONS = ["cardSession", "worksOn", "sessionsAtWork", "sessionNames",
 AREA_FUNCTIONS = ["areaEntries", "cardArea", "areaOf", "ownKey", "tabOf", "inTab", "places", "boardTabs", "allTabs", "isTeamKey", "groupOf", "placeShown", "workerChip", "keptHere", "keepHere", "chosenTab", "chooseTab", "sessionChoiceLabel", "canMoveArea"]
 # The rows of a card's head and of its row in the split view's list (0.52.0).
 HEAD_FUNCTIONS = ["cardPills", "numberedParts", "relationsRow", "relationLine", "sentFromLine", "areaChip", "areaName", "dragsHere"]
-ASK_FUNCTIONS = ["boxOf", "emptyBox", "settleBox", "chosenPeople", "boxLines", "toWhom", "hasNumber", "cardLabel", "askId", "askChip", "isFinishAsk", "isReadAsk", "isSettled"]
+ASK_FUNCTIONS = ["boxOf", "emptyBox", "settleBox", "forgetWho", "inInbox", "startInInbox", "boxAgent", "chosenPeople", "boxLines", "toWhom", "hasNumber", "cardLabel", "askId", "askChip", "isFinishAsk", "isReadAsk", "isSettled"]
 PAGE_CONSTS = ("const AREA_MAX", "const TEAM_TAB", "const ALL_TABS", "let windowTab", "const ASK_LETTERS", "let shownTab")
 # What the drawings ask of the sessions the board runs, for page code that runs by function: none here. The whole page in
 # Chrome shows them (test_driver_page_0420.py).

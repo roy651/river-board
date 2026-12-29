@@ -195,13 +195,13 @@ finish(Object.assign(result, { sends }));
         result = self.probe(self.board([note], [first]), """
 byId("head-note-n1").click(); await wait(50);
 const form = byId("src-note-n1-inote-n1");
-const result = { chip: document.querySelector("#head-note-n1 .areatag").textContent, title: state.streams[0].title, buttons: buttons(form).filter(t => t.length > 1).slice(1), box: !!byId("teamtext-note-n1") };
+const result = { chip: document.querySelector("#head-note-n1 .areatag").textContent, title: state.streams[0].title, buttons: buttons(form).filter(t => t.length > 1).slice(1), box: !!byId("ask-note-n1") };
 button(form, "Read").click(); await wait(30);
 setView("split"); await wait(30); result.row = byId("row-note-n1").querySelector(".areatag").textContent;
 finish(result);
 """)
-        self.assertEqual((result["chip"], result["row"], result["title"], result["buttons"]), ("from Alice's Board development", "from Alice's Board development", "From Alice: Look at this", ["Read"]))
-        self.assertFalse(result["box"])
+        self.assertEqual((result["chip"], result["row"], result["title"], result["buttons"]), ("from Alice's Board development", "from Alice's Board development", "From Alice: Look at this", ["Read", "Make it a card"]))
+        self.assertTrue(result["box"])
         self.assertEqual([(name, body.get("text")) for name, body in result["calls"] if name in ("reply", "done")], [("done", None)])
 
     def test_take_it_goes_to_the_chosen_tabs_area_and_opens_the_card(self):

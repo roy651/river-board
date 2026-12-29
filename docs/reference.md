@@ -2089,12 +2089,16 @@ team's page. The link may be `http` or `https`.
   one wait on that card is for them, the note comes to it as their answer instead of as a card of
   its own. A note that asks for an answer always gets its own card.
 - A note to you lands in the inbox on the team's tab, and on no session's. All shows it too, at the top beside the cards that need you, and it counts in the
-  header's "needs you". A note sent from a card on a board says so among its chips: "from Avery's Design". No session owns an incoming card. It has two buttons:
-  - **Answer** sends the box's text. It ends the wait of the one who asked, and the note leaves your inbox.
+  header's "needs you". A note sent from a card on a board says so among its chips: "from Avery's Design". No session owns an incoming card. It has the box of every card
+    (see [One box](#one-box)) and these buttons:
+  - **Send to**, in the box, starts with the one who wrote. Your words to them end their wait, and the note leaves your inbox. On a note for information they go back as a note, once, to the card it came
+    from, and the note counts as read.
+  - With your agent chosen in it, one press makes the note a card, on the place chosen, and gives your words to the agent there. The colleague's words go along only with the tick "With Avery's note". A line above
+    the box says where the card will be.
   - **Make it a card** puts it on your board, under one of your cards (it is numbered under that card and goes to
     that card's session), else on the board of your card it is about, or the board you choose. The page opens the card and says where it is, and the one who asked sees
     that you work on it. You answer from the card's own box then (see [One box](#one-box)), which leaves the card where it is.
-  - A note for information has **Read** alone, and its sender hears nothing.
+  - A note for information has **Read** too, and its sender hears nothing of that. While your own words stand in the box, Read asks you to send or clear them first.
 - A send empties the box at the press and goes once; a refused one brings the text back. An empty box says "Write the answer first".
 - **A note that looks like it holds a secret is held**, wherever it is on its way to a teammate, by the rules of a shared card. All that goes out is read, also the first line of an earlier note and the area's name: the page says what it looks like, and
   "Send anyway" sends it. The board's own token, its token of the team and an invite link never go out.
@@ -2132,7 +2136,8 @@ opens the list, and never sends. On a board without a team, or when you are alon
 - Writing back to one person leaves the answers of the others as they are, unread.
 - A send that failed stands above the box with the name of the one it was for.
 
-A note in the inbox that is no card yet has a box to its sender, and an ask of your agent keeps its own answer field.
+A note in the inbox that is no card yet has the same box, which starts with its sender. So has an answer whose own card is finished: there the list holds colleagues alone, since no agent works on it.
+Once the note is a card, an empty box starts with your agent, and words that you typed for its sender stay for them. An ask of your agent keeps its own answer field.
 
 ### What your agent sees of a teammate's words
 
@@ -2162,7 +2167,16 @@ reach and go out in order when it is back; each carries an id, so a resend is no
 hub answers with 429 stays in the outbox for the next flush. The server retries after 1 s, then twice as long each
 time, up to 60 s. The team's tab and the team's page show the link's state: connected, retrying, removed from the team (the hub refused
 the token: nothing more is sent, and sends are refused) or not joined. An event the board cannot apply is kept in
-`.claude/board/team_quarantine.jsonl`, the team's tab says so, and the next event is applied.
+`.claude/board/team_quarantine.jsonl`, the team's tab says so, and the next event is applied. Beside that line, **Try again** applies the kept events once more and takes out those that worked. **Dismiss**
+hides the line for the events there are now: a new one shows it again, and the file stays. A newer version tries once by itself when it starts. Events from a team that the board has left stay in the file and are not
+tried.
+
+An event of a kind that this version does not know is skipped and counted, with its number (the newest 200). The first start of a newer version asks the hub for those again, and the count then holds only what is still
+unknown. The hub keeps events for 30 days. A count that a version before 0.60.1 left has no numbers, and goes at the first start of a newer one.
+
+**An event that is applied late never undoes something newer.** Notes, a colleague's words and that somebody left are added whenever they come. A "works on it", or a Done without words, is left out when
+something came on that note since, and a change of a card you follow when a newer one of it came. Of what only says how something was (a teammate's cards, the team's setting, the discussions), the board reads the present state. Who tracks
+a card of yours comes with the next change of that.
 
 ### Shared cards
 

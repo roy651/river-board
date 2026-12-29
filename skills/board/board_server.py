@@ -53,6 +53,7 @@ import board_git
 import board_hooks
 import board_ice
 import board_items
+import board_late
 import board_notes
 import board_overview
 import board_phone_helper
@@ -134,7 +135,7 @@ STAND_IN = """
 
   // What a person's press waits for ends after WAIT_MS without an answer, so that their button comes back. A press has an id,
   // so the same one again writes nothing twice. Explain, and what asks the hub first, may take longer.
-  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "close", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/done", "team/writeback", "team/passon", "shared/list", "shared/read", "shared/mark", "shared/line", "shared/ask", "shared/putaway"].map(name => "/api/" + name);
+  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "close", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/takeandsend", "team/done", "team/writeback", "team/passon", "shared/list", "shared/read", "shared/mark", "shared/line", "shared/ask", "shared/putaway"].map(name => "/api/" + name);
   async function ask(path, options) {
     if (!SENDS.includes(path) && !path.startsWith("/api/docs/")) return fetch(path, options);
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), WAIT_MS);
@@ -300,6 +301,8 @@ STAND_IN = """
       sendItem: (body) => call("POST", "/api/team/send-item", body),
       reply: (body) => call("POST", "/api/team/reply", body),
       take: (body) => call("POST", "/api/team/take", body),
+      // The same, and the card's agent gets the person's words with that press: {card, under or area or session, text, files, withNote, clientId}.
+      takeAndSend: (body) => call("POST", "/api/team/takeandsend", Object.assign({ page: true }, body)),
       done: (body) => call("POST", "/api/team/done", body),
       // Team phase 2: the answer to the sharing question and the admin's default. Teammates' shared cards come from
       // the board's team cache (phase 3), each answer with fetchedAt and hubOk.
@@ -344,6 +347,9 @@ STAND_IN = """
       // An admin takes a member out ({member}), and closes the team this board is on ({name}).
       remove: (body) => call("POST", "/api/team/remove", Object.assign({ page: true }, body)),
       closeOwn: (body) => call("POST", "/api/team/closeown", Object.assign({ page: true }, body)),
+      // The hub's events that could not be applied: once more, or out of sight up to the newest one shown ({upTo}).
+      eventsAgain: () => call("POST", "/api/team/eventsagain", { page: true }),
+      eventsDismiss: (body) => call("POST", "/api/team/eventsdismiss", Object.assign({ page: true }, body)),
     },
     moveUnder: (card, parent) => call("POST", "/api/move-under", { card, parent }),
     // "Move to area...": {card, area (an entry's id) or session (its own area), subs} -> {moved, item}. A card that
@@ -2024,10 +2030,10 @@ class Handler(BaseHTTPRequestHandler):
             return board_team.files_tried(lambda: team.send_item(body))
         if action == "send" and self.headers.get("Origin") is not None and not isinstance(body.get("inTeam"), str):
             raise Refused(409, board_team.OLDER_PAGE)  # a page from before 0.48.0, whose ticks may be from a team the board has left
-        if action == "passon":
+        if action in ("passon", "takeandsend"):
             if body.get("page") is not True and self.headers.get("Origin") is None:
                 raise Refused(403, "only the person passes a teammate's words on to an agent, on the board's page")
-            return team.pass_on(body)
+            return team.pass_on(body) if action == "passon" else board_team.files_tried(lambda: team.take_and_send(body))
         if action in ("send", "reply", "done", "writeback"):  # each writes the outbox first, so nothing is done yet when a file fails
             return board_team.files_tried(lambda: getattr(team, action)(body))
         if action == "share" and body.get("answer") == "choose" and body.get("page") is not True and self.headers.get("Origin") is None:
@@ -2050,6 +2056,10 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("page") is not True or self.headers.get("Origin") is None:
                 raise Refused(403, "only the person takes a member out, closes a team or handles its links, on the board's page")
             return board_teams.BY_THE_PERSON[action](team, body)
+        if action in board_late.ACTIONS:
+            if body.get("page") is not True or self.headers.get("Origin") is None:
+                raise Refused(403, "only the person tries the team's events again or hides the line about them, on the board's page")
+            return board_late.ACTIONS[action](team.late, body)
         raise Refused(404, "no such address")
 
     def content_length(self):
@@ -2489,6 +2499,7 @@ def main():
     write_server_file(server_file, server.server_port, server.token)
     register(project, board_dir.parent / "board.json")
     server.team = board_team.TeamLink(server.store, board_dir, lambda: server.store.count("page"))
+    server.team.late.version = server.version
     server.team.server_tokens = [server.token, board_door.page_key(server.token)]
     threading.Thread(target=stop_when_idle, args=(server.store, args.idle_seconds), daemon=True).start()
     threading.Thread(target=run_server_cards, args=(server.store, server.team, project), daemon=True).start()
