@@ -45,8 +45,9 @@ GIT_SECONDS = 5
 SOURCE = "https://github.com/roy651/river-board"
 INSTALL_LINE = "curl -fsSL " + RAW_HOST + "/roy651/river-board/main/install.sh | sh"
 # On Windows, in Git Bash, the person downloads the script, looks at it and runs it: three lines, one after the other.
+# The shell writes the file: the curl of Git Bash writes none (-o) in a home folder whose name has letters that the machine's old code page has not.
 SCRIPT_KEPT = "~/river-board-install.sh"
-INSTALL_STEPS = ["curl -fsSL " + RAW_HOST + "/roy651/river-board/main/install.sh -o " + SCRIPT_KEPT, "less " + SCRIPT_KEPT, "sh " + SCRIPT_KEPT]
+INSTALL_STEPS = ["curl -fsSL " + RAW_HOST + "/roy651/river-board/main/install.sh > " + SCRIPT_KEPT, "less " + SCRIPT_KEPT, "sh " + SCRIPT_KEPT]
 ON_WINDOWS = "https://github.com/roy651/river-board/blob/main/docs/reference.md#on-windows"
 INSTALL_RECORD = ".river-board-install.json"   # in the folder install.sh keeps: its source, commit and files (board_install.py)
 VERSION = re.compile(r"\d+(\.\d+)*")

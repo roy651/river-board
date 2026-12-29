@@ -579,7 +579,7 @@ class InstallTest(unittest.TestCase):
         machine = Machine(self, agents=("bob", "codex"))
         machine.run("--yes", "--agent", "bob")
         machine.publish("9.0.0")
-        options = board_updates.install_line(machine.app, machine.project, "bob").split("sh -s -- ")[1].split(" --app")[0].split()
+        options = board_updates.update_lines(machine.app, machine.project, "bob")[0].split("sh -s -- ")[1].split(" --app")[0].split()
         code, said = machine.run("--yes", *options)
         self.assertEqual((code, (machine.home / ".codex").exists()), (0, False), said)
         self.assertNotIn("Codex", said)
@@ -750,7 +750,7 @@ class ScriptTest(unittest.TestCase):
 
     def test_on_windows_it_is_three_steps_everywhere(self):
         """Download, look, run, as the README has them. The pipe is for the Mac and Linux, and for an invite, which can go to anybody."""
-        steps = re.search(r"```\n(curl [^`]* -o [^`]*)```", (PLUGIN / "README.md").read_text()).group(1).splitlines()
+        steps = re.search(r"```\n(curl [^`]* > ~[^`]*)```", (PLUGIN / "README.md").read_text()).group(1).splitlines()
         address = "https://github.com/roy651/river-board/blob/main/docs/reference.md#on-windows"
         with mock.patch.object(board_updates.board_platform, "windows", return_value=True), mock.patch.dict(os.environ, {"HOME": "/home/avery"}):
             self.assertEqual(board_updates.install_lines("--agent bob"), steps)
