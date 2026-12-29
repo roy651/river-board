@@ -6,6 +6,14 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.60.1 (2026-12-29)
+
+- **A note "just so you know" is a card like the others.** It has the text box with "Send to", which starts with the one who wrote, and "Make it a card" beside Read. Choose your agent in the box, and one press makes the note a card and gives your words to the agent. The colleague's words go along only when you tick them. An answer to a note whose card is finished has the box too, for colleagues.
+- **A note that waits for your answer has the same box.** The button "Answer" is now "Send to" with the name, and Enter sends.
+- **Copy an invite link again, or remove it.** On Team > Settings each invite that nobody used has "Copy link", when your board made it, and "Remove...". A removed link stops at once, and whoever opens it reads that it was taken back. For a link that was made elsewhere, "New link" makes a new one with the same name and role, and the old one stops. The links that open a new team have the same, for the owner of the server. The team's server needs 0.60.1 for "Remove..." and "New link".
+- **Fixed: two lines about the team's server stayed for good.** "Events of a newer version skipped" goes after the update, and the board gets what it had skipped. Beside "could not be applied" there are now "Try again" and "Dismiss".
+- **Fixed: a colleague's answer to your words on a note "just so you know"** comes to the card you wrote from. Before, it got a card of its own when the colleague's card was finished.
+
 ## 0.60.0 (2026-12-29)
 
 - **Private boards.** In a board's panel (the i on its tab), and in the form for a new board, you choose who sees its cards: the team, or only you. A private board has a lock on its tab, its name stays private too, and every card on it is private from its first moment, whoever makes it. When you move a card from it to a board of the team, or let the team see the board, the page asks first and names who will see what.
