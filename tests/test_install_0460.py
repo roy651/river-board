@@ -477,8 +477,9 @@ class InstallTest(unittest.TestCase):
         self.assertEqual((code, machine.bobs_starts()), (0, []), said)
         self.assertIn("Found: IBM Bob (its version is not known) and Python", said)
         self.assertIn(". The board needs Bob 2.2 or later, and no file says which version this one is.", said)
-        shutil.rmtree(machine.project / ".claude")
-        self.assertIn("Go on there: write your first card. Bob answers on it, if it is new enough.", machine.run("--yes")[1])
+        another = machine.home / "work" / "garden"
+        another.mkdir()
+        self.assertIn("Go on there: write your first card. Bob answers on it, if it is new enough.", machine.run("--yes", folder=another)[1])
 
     def test_claude_code_installs_its_own_plugin(self):
         machine = Machine(self, agents=())
