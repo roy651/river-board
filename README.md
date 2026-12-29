@@ -35,7 +35,7 @@ no sudo and leaves your shell's files alone. To look first, end the line with `s
 [Git for Windows](https://git-scm.com/download/win), in your project's folder, not in PowerShell or cmd:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh -o ~/river-board-install.sh
+curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh > ~/river-board-install.sh
 less ~/river-board-install.sh
 sh ~/river-board-install.sh --agent bob
 ```

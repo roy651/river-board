@@ -483,7 +483,7 @@ Tried on a Windows machine with a stand-in for IBM Bob, not with Bob itself. The
 - Then download the script, look at it, and run it, one line after the other. The file starts with `#!/bin/sh`: when a web page stands in it, stop there. `q` ends the look. In Git Bash, in your project's folder (`cd /c/Users/...`):
 
   ```
-  curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh -o ~/river-board-install.sh
+  curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh > ~/river-board-install.sh
   less ~/river-board-install.sh
   sh ~/river-board-install.sh --agent bob
   ```
