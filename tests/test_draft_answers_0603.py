@@ -37,6 +37,7 @@ class DraftCase(NotesCase):
         note = self.team(self.alice, "send", to=list(to), text="Does it work?", card="w12", **({"fyi": True} if fyi else {"expects": "answer"}))["note"]
         self.arrived(member, note)
         self.team(member, "take", card="note-" + note)
+        self.until(lambda: self.outbox(member) == 0)  # the sender is told of the take first
         return note, "note-" + note
 
     def draft(self, card_id, item_id="ask", member=None, **data):
