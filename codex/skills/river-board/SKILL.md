@@ -79,7 +79,7 @@ writes them by hand. It needs `python3` and a browser on this machine. The page 
 
 | Command | What it does |
 |---|---|
-| `start` | Starts the server when it is not running, and opens the page when no page is open. Prints the address. |
+| `start [--link] [--new-key]` | Starts the server when it is not running, and opens the page when no page is open or a browser without a key asked for it. Prints the address. For the two options see "Open a board". |
 | `get <collection> <id>` | One document, as `{id, data, version}`. |
 | `list <collection>` | Every document of a collection, one per line. |
 | `query <collection> field=value ...` | The documents whose fields equal the values. |
@@ -186,12 +186,20 @@ the commands in the texts of its hooks already name the right Python.
    could not see the page rendered.
 7. Start the waiter (see "Wake-up").
 
+The address alone shows nothing of the board in a browser that has not opened it before. When the person says that the
+page asks for a key, run `board.py start`: it opens the board in their usual browser, also when a page is open elsewhere.
+For another browser, for one that you use yourself to look at the page, or when `start` says "(opened)" and no page
+came, run `board.py start --link`. The address it prints works once and for two minutes: give it to the person in the
+terminal, and never write it on the board. `board.py start --new-key` ends the keys of all browsers and the board's
+token, while waiters, hooks and agents at work go on by themselves. Run it only when the person asks.
+
 The server serves `board.html` from the board's scripts folder at every page load, so a newer page needs no republish.
 The data stays as it is.
 
 The person can install the page as an app: in Chrome, "Install page as app" in the menu's "Cast, save and share"; in
 Edge, "Apps", "Install this site as an app"; in Safari, File, "Add to Dock". The app carries the board's title, its
 icon shows the number of items that need them, and it says how to start the server when the server is not running.
+An app that Safari put in the Dock before 0.60.0, or before a `--new-key`, has to be removed and added again.
 
 ## Resume a board
 
@@ -209,7 +217,8 @@ On `$river-board` in a session that has not used the board yet, or when the pers
    this conversation's waiter listened on and says so on stderr (see "Wake-up"); when there is no such board, or
    several, every command but `boards`, `join` and `meters-setup` refuses with "No board here or in a parent folder"
    and starts nothing: tell the person, and never open a board in a subfolder to make it pass.
-2. Run `board.py start`. It opens the page only when no page is open.
+2. Run `board.py start`. It opens the page only when no page is open or a browser without a key asked for it (see "Open
+   a board").
 3. Run `board.py status`, and read the items and transcript lines of the cards it names (`board.py query items
    stream=<id>`, `board.py query talk stream=<id>`). Keep the cards, the open and answered items, and the newest
    transcript lines in mind. A whole-board read goes to a sub-agent (see "Clerk work").
@@ -382,7 +391,8 @@ parent's number and one of its own under it: `W57.1`, `W57.2`. It holds the pare
 Every item has a readable id: the card's label, a letter for the kind (D decision, A action, Q question; none for any
 other kind) and a number that counts the items of that card, such as `W20.10-D23`. The board's server writes the number
 (`n`) when the item is created; never write it. The page shows the id before the ask's title, a click copies it, and
-the search box and the page's address (`#W20.10-D23`) open the ask.
+the search box and the page's address (`#W20.10-D23`) open the ask. `#W20.10` opens the card. In a text the page makes
+W20.10 and W20.10-D23 links to that card or ask, so write them plainly: not in backticks, and a teammate's as "Avery's W12".
 
 - Always name an ask by this id and its title, in the chat, on a card and in a push: "W20.10-D23, the tab names". Never by
   its document id, and never by a name of your own: the person can find neither. `set`, `update` and `batch` print the id
@@ -639,8 +649,10 @@ change.
   "Parked cards"); `reply`, `click`, `note` (written by the page); `chat` (an exchange that happened in the chat,
   recorded by Codex).
 - A block is one of `{t: "p", v}`, `{t: "h", v}`, `{t: "list", v: [...]}`, `{t: "code", v, label}` (with a Copy
-  button), `{t: "note", v, label}` (a text for another person, see "Team"), `{t: "table", head: [...], rows: [[...]]}`. All
-  text is plain text. The page also reads a table written as `{t: "table", v: [[header cells], [row cells], ...]}`,
+  button), `{t: "note", v, label}` (a text for another person, see "Team"), `{t: "table", head: [...], rows: [[...]]}`. In
+  `p`, `h` and `list` the page shows `**bold**`, `` `code` `` and `[text](https://...)`, as in the Chat. `code`, `note` and
+  a table's cells show and copy as typed, so put no marks there. Titles, `summary`, `news`, `running` and `next` are plain
+  text. The page also reads a table written as `{t: "table", v: [[header cells], [row cells], ...]}`,
   but write `head` and `rows`. A write prints a warning for a `p` block over 400 characters (split it into `h`, `p`
   and `list` blocks) and for a `talk` text or an item's `answer` over 600 characters with no line break.
 - In blocks, items and transcript lines the page turns every `https://` or `http://` address into a link, and shows
@@ -907,7 +919,12 @@ Parked waits on time and the clock wakes it; blocked waits on another card and a
   `you` with a talk line and one open item (`askedBy` "team"). Unblock (the page, or `POST /api/team/unblock`)
   puts it back to `idle`, clears `blocked`, `blockedBy` and `due`, and adds a `resume` line "Unblocked.".
 - A card with a wait of its own (`blockedBy`, or `due` with `waitingOn` and `atDue`) keeps it while it is `you`, and goes back to it when its
-  last ask closes with a note sent, Got it or That is all. So take these fields off when the wait is over.
+  last ask closes with a note sent, Got it or That is all. When a wait you set ended meanwhile, the card goes on then as if
+  it had been blocked (`running`, and your waiter wakes with `"unblocked": true`). The person is asked "Go on with this
+  card?" first when they blocked it, when the board runs your session, and when the other card is gone; their Go on wakes
+  you the same way. A card whose `due` passed falls due, unless `dueHandled` equals it. When a card leaves parking for
+  anything but `you`, the server takes the park's fields off (not on a recurring card). `blockedBy` goes too once you set
+  the card to anything but `blocked` or `you`.
 - A blocked card carries no open ask: the ask is the person's move, so the card is `you`. `board.py check` names a
   blocked card without `blocked`, with an open ask, blocked by a card that is archived or gone, or with no change for 7 days (nudge or unblock). The 24-hour
   stale rule does not apply to blocked cards.
@@ -1091,6 +1108,13 @@ session, and `meta/areas` holds them. With one session and no such area the page
   cards become yours this way, one item of kind `moved` wakes you, also for a whole area: read the cards then
   (`board.py query streams area="<name>"`).
 - Do not write `meta/areas` unless the person asks for it in the chat.
+- On a team, the person can make an area private with the i on its tab (a private board, on the page): then only they see
+  its cards. A card with `privateBy: "board"` is private for that reason. Every card you make or move there is private too:
+  you do nothing for it, and no command opens it. A card you move away stays private.
+- When the person asks you to share a card in a private area, tell them the way on the page: the i on the tab opens the
+  whole area, and when they move the card to an area of the team the page asks whether the team may see it.
+- The name of a private area is private too: write it in no text for the team. An area you make or rename to a name that
+  was private is private. Do not write `private_boards.json`.
 
 ## Several sessions on one board
 
@@ -1229,9 +1253,9 @@ Shared cards:
   chosen option, time). Never items, replies, files, talk lines or pins. Team note cards, the digest card, archived cards
   and anything under a private card, a team note card or the digest card are never shared.
 - A card's `private` is `true`, `false` or absent (the team's default). Only the person takes `true` off or sets `false`, on the board's page: a write of
-  yours that does is taken without it, and the command says so. When they ask you to share a card, name the lock on it. Never set it unless the person
+  yours that does is taken without it, and the command says so. When they ask you to share a card, name the lock on it (in a private area it does not open, see "Areas"). Never set it unless the person
   asks. When the person calls a card personal: `board.py update streams <id> --data '{"private": true}'`. A card a
-  session opens follows the team's default. A card that was private only through the card above it gets its own tick from
+  session opens follows the team's default, except in a private area. A card that was private only through the card above it gets its own tick from
   the board when that card is deleted or it is moved away: leave it.
 - Nothing is shared until the person answers the sharing question on the team's tab. When the person answers it in
   the chat: `board.py team share --new-only` (every card without a tick gets the Private tick; right after a join also
