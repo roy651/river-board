@@ -65,6 +65,7 @@ class DriverTest(BoardTest):
             self.addCleanup(patched.stop)
         self.plan()
         self.open_board()
+        self.store.driver.problems["bob"] = ""   # before Bob's first card: else the board looks at its version now, and what it finds takes the place of what `switch` said meanwhile
         self.put("streams", "card", title="A card", no=1, state="idle", owner="bob")
         self.put("streams", "other", title="Not Bob's", no=2, state="idle")
         self.switch(True)
