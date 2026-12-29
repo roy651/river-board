@@ -62,6 +62,7 @@ AWAY = "the team's server does not answer"
 OLDER_HUB = "the team's server is older than 0.55.0 and keeps no discussions"
 GONE = "this card of the team is not there any more"
 RETRY_FIRST, RETRY_MOST = 2, 60  # seconds until a pass that failed is tried again
+PRESS_WAITS = 2                  # seconds a press waits for the loop that reads the hub just now
 
 
 class Changed(Refused):
@@ -221,20 +222,34 @@ class SharedCards:
                 with self.lock:
                     self.changed = {}
                 self.read_all(membership)
-            while True:
-                with self.lock:
-                    if not self.changed:
-                        break
-                    card_id, stamp = self.changed.popitem()
-                    held = self.cards.get(card_id)
-                if not held or held["card"].get("stamp") != stamp:  # else a press has read it meanwhile
-                    self.fetch(card_id, membership)
+            self.read_changed(membership)
         try:
             self.knowledge.find_shared()
         except (OSError, Refused) as error:  # another board writes there: the next pass looks again
             print("The person's entries were not looked at: " + str(error), file=sys.stderr, flush=True)
         self.said_changed()
         self.work.follow()
+
+    def read_changed(self, membership):
+        while True:
+            with self.lock:
+                if not self.changed:
+                    return
+                card_id, stamp = self.changed.popitem()
+                held = self.cards.get(card_id)
+            if not held or held["card"].get("stamp") != stamp:  # else a press has read it meanwhile
+                self.fetch(card_id, membership)
+
+    def read_for_press(self, card_id, membership):
+        """Reads the card that a press changed. While the loop reads, the loop takes it before its next card, and the page does not wait for the rest: a first compare can read hundreds."""
+        if not self.reading.acquire(blocking=False):
+            self.look_again(card_id)
+            if not self.reading.acquire(timeout=PRESS_WAITS):
+                return
+        try:
+            self.fetch(card_id, membership)
+        finally:
+            self.reading.release()
 
     def read_all(self, membership):
         hello = self.link.ask_hub("GET", "/api/hello")
@@ -257,6 +272,7 @@ class SharedCards:
             else:
                 self.drop(card_id)
         for card_id in due + [card_id for card_id, card in moved.items() if self.backlog.moved_on(card_id, card.get("stamp"))]:
+            self.read_changed(membership)  # what a press waits for comes first
             self.fetch(card_id, membership)
         self.answered(membership)
 
@@ -800,8 +816,7 @@ class SharedCards:
         if status != 200:
             raise Refused(status, str(answer.get("error")))
         try:
-            with self.reading:
-                self.fetch(answer["card"], membership)
+            self.read_for_press(answer["card"], membership)
         except (Refused, OSError, http.client.HTTPException):
             self.compare_all()  # it is done, and the next pass brings it
         self.said_changed()

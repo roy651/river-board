@@ -18,6 +18,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills" / "board"))
 import board_knowledge  # noqa: E402
 import board_server  # noqa: E402
+import board_shared  # noqa: E402
 import board_team  # noqa: E402
 import board_uses  # noqa: E402
 import test_team  # noqa: E402
@@ -75,6 +76,39 @@ class ListTest(unittest.TestCase):
             page.join(10)
         self.assertTrue(free, "the list holds the lock of the discussions while it waits for the store's")
         self.assertEqual(list(lists[0]["kept"]), [self.entry])
+
+    def test_a_press_does_not_wait_until_every_card_of_the_team_is_read(self):
+        """A first compare reads each card with a request of its own. A press on one of them comes before the rest."""
+        alice, at, cards = {"id": "alice", "name": "Alice"}, "2026-12-29T01:00:00Z", ["card-" + str(number) * 8 for number in range(5)]
+        closed, read, reached, goes_on = set(), [], threading.Event(), threading.Event()
+        card = lambda card_id: {"id": card_id, "kind": "discussion", "title": "Shoes", "state": "closed" if card_id in closed else "open", "stamp": "2" if card_id in closed else "1", "owner": alice, "ownerAt": at,
+                                "createdBy": alice, "createdAt": at, "updatedAt": at, "summary": {"version": 1, "title": "Shoes", "blocks": [], "by": alice, "at": at}}
+
+        def hub(address, token, method, path, body=None, timeout=10):
+            if method == "POST":
+                closed.add(body["card"])
+                return 200, {"card": body["card"]}
+            if path in ("/api/hello", "/api/shared"):
+                return 200, {"can": [board_shared.FEATURE], "cards": [card(card_id) for card_id in cards]}
+            read.append(path.split("id=")[1])
+            if len(read) == 2:
+                reached.set()
+                goes_on.wait(10)
+            return 200, {"card": card(read[-1]), "lines": [], "withdrawn": []}
+
+        self.shared.link.state = "connected"
+        with mock.patch.object(board_team, "hub_request", hub), mock.patch.object(board_shared, "PRESS_WAITS", 0.1):
+            loop, page = (threading.Thread(target=act, daemon=True) for act in (self.shared.follow_hub, lambda: self.shared.act("close", {"card": cards[0], "outcome": "Done", "press": "p" * 24})))
+            loop.start()
+            self.assertTrue(reached.wait(10))
+            page.start()
+            page.join(5)
+            waits = page.is_alive()
+            goes_on.set()
+            loop.join(10)
+        self.assertFalse(waits, "the press waits for the whole compare")
+        self.assertEqual(read, cards[:2] + cards[:1] + cards[2:])
+        self.assertEqual(self.shared.one({"card": cards[0]})["card"]["state"], "closed")
 
 
 class OrderTest(KnowledgeCase):
