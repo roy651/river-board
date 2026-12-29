@@ -121,7 +121,7 @@ class TeamChangeTest(test_teams_board.BoardsTest):
         self.ok(self.alice, "POST", "/api/team/leave", {})
         self.draft("before", {"t": "note", "v": "One"}, to=["dan"])
         self.assertEqual(self.item("before")["toTeam"], "")
-        self.join(self.alice, link=self.ok(self.mia, "POST", "/api/team/invite", {"name": "Alice"})["link"])
+        self.join(self.alice, link=self.link(self.mia, "invite", name="Alice"))
         self.team(self.alice, lambda answer: any(member["id"] == "dan" for member in answer["members"] or []))
         self.assertEqual(self.press("before", to=["dan"], draft={"v": "One", "to": ["dan"]}), OLDER)  # a page that ticks by the ids of the draft
         self.assertEqual(self.press("before", to=["dan"], draft={"v": "One", "to": ["dan"]}, inTeam=self.key)[0], 409)  # ticked in the team before

@@ -46,6 +46,12 @@ class BoardsTest(unittest.TestCase):
         self.assertEqual(status, 200, (path, answer))
         return answer
 
+    def link(self, board, action, **body):
+        """A link that the person makes on this board's page: an "invite", or a "pass", which opens a team."""
+        status, answer = of_the_page(board, action, **body)
+        self.assertEqual(status, 200, (action, answer))
+        return answer["link"]
+
     def refused(self, board, path, body):
         status, answer = board.call("POST", path, body)
         self.assertGreaterEqual(status, 400, answer)
@@ -64,7 +70,7 @@ class BoardsTest(unittest.TestCase):
     def opened(self, title, team):
         """A new board on a new team, opened with a link Alice made."""
         board = self.board(title)
-        link = self.ok(self.alice, "POST", "/api/team/pass", {})["link"]
+        link = self.link(self.alice, "pass")
         self.ok(board, "POST", "/api/team/open", {"link": link, "team": team, "name": title, "timeZone": "Europe/Oslo"})
         return self.connected(board)
 
@@ -77,7 +83,7 @@ class BoardsTest(unittest.TestCase):
 
 class OpenTest(BoardsTest):
     def test_opening_a_team_from_a_board(self):
-        board, link = self.board("Mia"), self.ok(self.alice, "POST", "/api/team/pass", {})["link"]
+        board, link = self.board("Mia"), self.link(self.alice, "pass")
         self.assertRegex(link, r"/join/[\w-]{32}\.open$")
         self.assertEqual(self.refused(board, "/api/team/open", {"link": link, "team": " ", "name": "Mia"}), (400, "a new team needs a name for the team"))
         self.assertEqual(self.refused(board, "/api/team/open", {"link": link, "team": "Platform"}), (400, "a new team needs a name for you"))
@@ -104,7 +110,7 @@ class OpenTest(BoardsTest):
         teams = {row["name"]: row for row in self.ok(self.alice, "GET", "/api/team/server")["teams"]}
         self.assertEqual({name: row["members"] for name, row in teams.items()}, {"Team": 1, "Platform": 1})
         self.assertEqual(mia.call("GET", "/api/team/server")[0], 403)
-        self.assertEqual(mia.call("POST", "/api/team/pass", {})[0], 403)
+        self.assertEqual(of_the_page(mia, "pass"), (403, {"error": "only the owner of this server may do this"}))
         self.ok(self.alice, "POST", "/api/team/rename", {"name": "Core"})
         self.assertEqual(self.team(self.alice, lambda answer: answer["name"] == "Core")["name"], "Core")
         self.assertEqual(self.team(mia)["name"], "Platform")
@@ -145,7 +151,7 @@ class LeaveTest(BoardsTest):
     def next_team(self):
         """Mia's team, with another Dan. Gives (his board, a function that makes Alice leave and join it)."""
         self.mia = self.opened("Mia", "Platform")
-        invite = lambda name: self.ok(self.mia, "POST", "/api/team/invite", {"name": name})["link"]
+        invite = lambda name: self.link(self.mia, "invite", name=name)
         dan = self.join(self.board("Dan"), link=invite("Dan"))
 
         def change(board=self.alice, name="Alice"):
@@ -218,7 +224,7 @@ class LeaveTest(BoardsTest):
         self.old_draft("no-team")
         self.alice.start()
         self.assertIsNone(self.item("no-team")["to"])
-        self.join(self.alice, link=self.ok(self.mia, "POST", "/api/team/invite", {"name": "Alice"})["link"])
+        self.join(self.alice, link=self.link(self.mia, "invite", name="Alice"))
         # So is one that an old snapshot brings back.
         restored = {"stream": "w1", "kind": "ask", "title": "Send Dan this", "status": "open", "to": "dan", "order": 1, "options": [], "blocks": [{"t": "note", "v": "Only for the first Dan"}]}
         self.ok(self.alice, "POST", "/api/write", {"restore": True, "writes": [{"op": "set", "collection": "items", "doc_id": "restored", "data": restored}]})
@@ -359,7 +365,7 @@ class LeaveTest(BoardsTest):
     def test_a_card_with_a_link_or_a_token_stays_at_home(self):
         self.ok(self.alice, "POST", "/api/team/share", {"answer": "all"})
         token = json.loads((self.alice.board_dir / "team.json").read_text())["token"]
-        texts = {"s1": self.ok(self.alice, "POST", "/api/team/invite", {"name": "Noa", "role": "admin"})["link"], "s2": self.ok(self.alice, "POST", "/api/team/pass", {})["link"],
+        texts = {"s1": self.link(self.alice, "invite", name="Noa", role="admin"), "s2": self.link(self.alice, "pass"),
                  "s3": "X-River-Token: " + "aB3dE5" * 7 + ".first", "s4": token.split(".")[0]}
         for n, (card_id, text) in enumerate(texts.items()):
             self.write(self.alice, card_id, no=30 + n, title="With a secret", state="idle", summary="Send Noa " + text + " today")
@@ -430,7 +436,7 @@ class LeaveTest(BoardsTest):
         self.assertTrue(wait_until(lambda: {note, told, quiet} <= set(alice.docs("streams")), 10))
         self.ok(alice, "POST", "/api/team/take", {"card": note})
         mia = self.opened("Mia", "Platform")
-        invite = lambda name: self.ok(mia, "POST", "/api/team/invite", {"name": name})["link"]
+        invite = lambda name: self.link(mia, "invite", name=name)
         other_dan = self.join(self.board("Dan"), link=invite("Dan"))
         self.ok(alice, "POST", "/api/team/leave", {})
         self.join(alice, link=invite("Alice"))
@@ -459,7 +465,7 @@ class LeaveTest(BoardsTest):
         self.ok(self.alice, "POST", "/api/write", {"writes": [{"op": "set", "collection": "talk", "doc_id": "hub-tracked-alice-" + str(n), "data": {
             "stream": "w1", "item": "", "who": "team", "kind": "note", "text": "Old", "at": "2026-12-01T10:00:00Z"}} for n in range(1, 40)]})
         mia = self.opened("Mia", "Platform")
-        invite = lambda name: self.ok(mia, "POST", "/api/team/invite", {"name": name})["link"]
+        invite = lambda name: self.link(mia, "invite", name=name)
         other_dan = self.join(self.board("Dan"), link=invite("Dan"))
         self.ok(other_dan, "POST", "/api/team/share", {"answer": "all"})
         self.write(other_dan, "w3", no=3, title="Another gate", state="running")

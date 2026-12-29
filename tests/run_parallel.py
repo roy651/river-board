@@ -44,6 +44,8 @@ SECONDS = {
     "test_discussions_link_0580": 90,
     "test_members_0591": 75,
     "test_members_page_0591": 65,
+    "test_invites_page_0601": 65,
+    "test_invites_0601": 45,
     "test_private_boards_page_0600": 75,
     "test_install_0460": 210,
     "test_team_change_0480": 205,

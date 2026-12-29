@@ -329,7 +329,7 @@ def without_secret(doc, own_tokens):
 
 def own_tokens(data_dir):
     """This board's own tokens, which no page may show: its server's, the page's key (board_door.py), and the one it is on its
-    team with, also without the team's id at the end (`<secret>.<team id>`)."""
+    team with, also without the team's id at the end (`<secret>.<team id>`). And those in the links it keeps for the team's people to come."""
     found = []
     for name in ("server.json", "team.json"):
         try:
@@ -337,6 +337,10 @@ def own_tokens(data_dir):
             found += [token] + ([token.rpartition(".")[0]] if "." in token else []) + ([board_door.page_key(token)] if name == "server.json" else [])
         except (OSError, ValueError, KeyError, TypeError):
             pass
+    try:
+        found += board_share.link_tokens(json.loads((data_dir.parent / "team_links.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
     return found
 
 

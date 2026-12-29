@@ -53,7 +53,6 @@ import board_git
 import board_hooks
 import board_ice
 import board_items
-import board_join
 import board_notes
 import board_overview
 import board_phone_helper
@@ -335,6 +334,12 @@ STAND_IN = """
       rename: (body) => call("POST", "/api/team/rename", body),
       server: () => call("GET", "/api/team/server"),
       pass: () => call("POST", "/api/team/pass", {}),
+      passes: () => call("GET", "/api/team/passes"),
+      // The links that let somebody onto the team (kind "invites") or open one ("passes"): one this board made, again ({id} -> {link, line}),
+      // the end of one ({kind, id}), and a new one in its place ({kind, id}, answered as a new one is).
+      copyLink: (body) => call("POST", "/api/team/copylink", Object.assign({ page: true }, body)),
+      removeLink: (body) => call("POST", "/api/team/removelink", Object.assign({ page: true }, body)),
+      renewLink: (body) => call("POST", "/api/team/renewlink", Object.assign({ page: true }, body)),
       close: (body) => call("POST", "/api/team/close", Object.assign({ page: true }, body)),
       // An admin takes a member out ({member}), and closes the team this board is on ({name}).
       remove: (body) => call("POST", "/api/team/remove", Object.assign({ page: true }, body)),
@@ -1700,7 +1705,9 @@ class Handler(BaseHTTPRequestHandler):
                 answer.update(self.server.team.cached_team())
             self.send_json(200, answer)
         elif url.path == "/api/team/invites":
-            self.send_json(200, self.server.team.ask_hub("GET", "/api/invites"))
+            self.send_json(200, self.server.team.read_links("invites"))
+        elif url.path == "/api/team/passes":
+            self.send_json(200, self.server.team.read_links("passes"))  # the links that open a team, for the server's owner
         elif url.path == "/api/team/server":
             self.send_json(200, board_teams.server(self.server.team))  # the server's teams, for its owner
         elif url.path in ("/api/team/overview", "/api/team/cards", "/api/team/card", "/api/team/insights"):
@@ -2013,9 +2020,6 @@ class Handler(BaseHTTPRequestHandler):
             return team.join(body.get("link"), body.get("timeZone"))
         if action == "leave":
             return team.leave()
-        if action == "invite":
-            made = team.ask_hub("POST", "/api/invites", {"name": body.get("name"), "role": body.get("role") or "member"})
-            return dict(made, line=board_join.install_line(made.get("link")))
         if action == "send-item":
             return board_team.files_tried(lambda: team.send_item(body))
         if action == "send" and self.headers.get("Origin") is not None and not isinstance(body.get("inTeam"), str):
@@ -2038,9 +2042,13 @@ class Handler(BaseHTTPRequestHandler):
             return team.set_role(body)
         if action in board_teams.ACTIONS:
             return board_teams.ACTIONS[action](team, body)
+        if action in board_teams.MAKES_A_LINK:
+            if self.headers.get("Origin") is None:
+                raise Refused(403, "only the person makes a link to the team, on the board's page")
+            return board_teams.MAKES_A_LINK[action](team, body)
         if action in board_teams.BY_THE_PERSON:
             if body.get("page") is not True or self.headers.get("Origin") is None:
-                raise Refused(403, "only the person takes a member out or closes a team, on the board's page")
+                raise Refused(403, "only the person takes a member out, closes a team or handles its links, on the board's page")
             return board_teams.BY_THE_PERSON[action](team, body)
         raise Refused(404, "no such address")
 
@@ -2430,7 +2438,7 @@ class BoardHTTPServer(ThreadingHTTPServer):
             self.token = secrets.token_urlsafe(32)
             write_server_file(self.store.data_dir.parent / "server.json", self.server_port, self.token)
             self.door.forget_keys()
-        self.team.own_tokens = [self.token, board_door.page_key(self.token)]
+        self.team.server_tokens = [self.token, board_door.page_key(self.token)]
         self.files.forget_tickets()
         with self.store.lock:
             self.store.broadcast(None)
@@ -2481,7 +2489,7 @@ def main():
     write_server_file(server_file, server.server_port, server.token)
     register(project, board_dir.parent / "board.json")
     server.team = board_team.TeamLink(server.store, board_dir, lambda: server.store.count("page"))
-    server.team.own_tokens = [server.token, board_door.page_key(server.token)]
+    server.team.server_tokens = [server.token, board_door.page_key(server.token)]
     threading.Thread(target=stop_when_idle, args=(server.store, args.idle_seconds), daemon=True).start()
     threading.Thread(target=run_server_cards, args=(server.store, server.team, project), daemon=True).start()
     threading.Thread(target=sync_work, args=(server.store,), daemon=True).start()

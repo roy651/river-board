@@ -147,9 +147,11 @@ class RemoveTest(HubTest):
         self.ok("POST", "/api/send", {"clientId": "to-dan-here", "to": ["dan"], "text": "hi"}, self.mia)
         self.ok("POST", "/api/send", {"clientId": "from-dan-here", "to": ["mia"], "text": "hi"}, self.dan)
         card = self.ok("POST", "/api/shared/create", {"clientId": "a-card-here", "kind": "discussion", "title": "Prices", "blocks": []}, self.dan)["card"]
+        invite = self.ok("POST", "/api/invites", {"name": "Gil"}, self.mia)["invite"]["id"]
         bodies = {"/api/presence": {"page": True}, "/api/send": {"to": ["mia"], "text": "late"}, "/api/reply": {"noteId": "to-dan-here", "text": "late"}, "/api/take": {"noteId": "to-dan-here"},
                   "/api/done": {"noteId": "to-dan-here"}, "/api/cards": {"put": [{"id": "w2", "card": shared("w2")}]}, "/api/track": {"member": "mia", "card": "w1", "target": "t", "filter": {"kind": "any"}},
                   "/api/untrack": {"member": "mia", "card": "w1", "target": "t"}, "/api/ended": {"noteId": "from-dan-here"}, "/api/leave": {}, "/api/invites": {"name": "Dan", "role": "admin"}, "/api/remove": {"member": "eve"},
+                  "/api/invites/remove": {"id": invite}, "/api/invites/renew": {"id": invite},
                   "/api/role": {"member": "eve", "admin": True}, "/api/team": {"name": "Mine", "visibility": "private"}, "/api/close": {"name": "Platform"}}
         writes = {path for (method, path), access in river_hub.ROUTES.items() if method == "POST" and access in ("member", "admin")}
         bodies.update({path: {"card": card, "text": "late", "names": [], "kind": "discussion", "title": "late", "blocks": [], "version": 1, "state": "closed", "outcome": "x"} for path in writes if path.startswith("/api/shared/")})
@@ -174,8 +176,10 @@ class RemoveTest(HubTest):
         self.assertNotIn("dan", self.server.teams.hubs[self.team_id].seen)
 
     def test_an_owner_who_left_meanwhile_opens_and_closes_nothing(self):
+        made = self.ok("POST", "/api/passes", {}, self.owner)["id"]
         real = river_hub.Handler.body
-        for number, (path, said) in enumerate((("/api/passes", {}), ("/api/teams", {"team": "Mine", "name": "Alice"}), ("/api/teams/close", {"team": self.team_id, "name": "Platform"}))):
+        for number, (path, said) in enumerate((("/api/passes", {}), ("/api/teams", {"team": "Mine", "name": "Alice"}), ("/api/teams/close", {"team": self.team_id, "name": "Platform"}),
+                                               ("/api/passes/remove", {"id": made}), ("/api/passes/renew", {"id": made}))):
             owner = self.hub.member("Olga", "admin")[1]
             who = self.ok("GET", "/api/me", token=owner)["id"]
             for left, wanted in ((False, 403), (True, 401)):
@@ -191,7 +195,8 @@ class RemoveTest(HubTest):
                 with self.subTest(path=path, left=left), mock.patch.object(river_hub.Handler, "body", body):
                     self.assertEqual(self.call("POST", path, said, owner)[0], wanted)
         self.assertEqual({path.name for path in (self.hub.root / "teams").iterdir()}, {"first", self.team_id})
-        self.assertFalse(list((self.hub.root / "passes").glob("*.json"))[1:])  # the one that opened Platform
+        self.assertEqual([(record["id"] == made, bool(record["usedAt"]), record.get("removedAt")) for record in sorted(river_hub.link_records(self.hub.root / "passes"), key=lambda one: one["id"] == made)],
+                         [(False, True, None), (True, False, None)])  # the one that opened Platform, and `made`
 
     def test_an_admin_who_is_none_any_more_removes_nobody(self):
         real = river_hub.Handler.body
@@ -400,11 +405,11 @@ class BoardTest(PersonsBoard):
     def test_closing_a_team_from_the_board(self):
         """Mia opens a team on Alice's server, and closes it. Both of its boards say so, and Alice's team goes on."""
         mia = test_team.Board(self, "Mia").start()
-        link = self.team(self.alice, "pass")["link"]
+        link = self.page(self.alice, "pass")["link"]
         self.team(mia, "open", link=link, team="Platform", name="Mia")
         dan = test_team.Board(self, "Dan").start()
         self.until(lambda: mia.team_state() == "connected")
-        self.team(dan, "join", link=self.team(mia, "invite", name="Dan")["link"])
+        self.team(dan, "join", link=self.page(mia, "invite", name="Dan")["link"])
         self.until(lambda: dan.team_state() == "connected" and "Dan" in self.names(mia))
         self.assertEqual(self.page(mia, "closeown", 409, name="Plat"), {"error": "that is not the team's name: nothing was closed"})
         self.assertEqual(self.page(mia, "closeown", name="Platform")["keptDays"], 30)

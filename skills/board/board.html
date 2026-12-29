@@ -4954,7 +4954,7 @@ function teamChanged(link) {
   Object.assign(teamForm, { inviteName: "", inviteRole: "member", made: null, invites: null, choosing: null, area: "", areasError: "", rolesError: "" }, NOTHING_ENDS);
   Object.assign(teamView, { overview: null, all: null, panel: null, card: null, gone: "", track: null, waitOn: null, insights: undefined, insightsAt: null, decisions: "" });
   Object.assign(teamView.filter, { people: [], states: [], area: "", text: "", tracked: false, count: "" });
-  Object.assign(serverForm, { rename: null, teams: null, error: "", made: null, closing: "", closeName: "" });
+  Object.assign(serverForm, { rename: null, teams: null, error: "", passes: null, made: null, closing: "", closeName: "" });
   for (const id of Object.keys(drafts)) if (id.startsWith("blockedby:")) delete drafts[id];
   if (teamOn) teamRefresh();
 }
@@ -7561,7 +7561,7 @@ function reloadWaitsFor() {
       || changed(reminding) || changed(scheduling) || Object.keys(drafts).some(key => /^(blockedby|reopen):/.test(key) && draftInReach(key))) return "an open form";
   if (dragging || sendingNow.size || callsOpen || Date.now() - callEndedAt < RELOAD_LOOKS_MS) return "a write";
   // The Team page comes back on its tab, but at the top and without the card or the form that was open on it, or the link of a new invite or for a new team.
-  if (teamOn && (teamView.panel || teamForm.choosing || teamForm.made || teamForm.removing || teamForm.closing || serverForm.made || serverForm.closing || window.scrollY > 0)) return "the Team page";
+  if (teamOn && (teamView.panel || teamForm.choosing || teamForm.made || teamForm.removing || teamForm.closing || teamForm.linkAsk || serverForm.made || serverForm.closing || window.scrollY > 0)) return "the Team page";
   // What its forms hold outlives a switch to the Board tab, but not a reload: a link not copied yet, the cards ticked while the sharing question is open, a phrase to track.
   const uncopied = [teamForm.made, serverForm.made].some(made => made && !made.copied), track = teamView.track;
   const ticked = !!team && !!team.link && team.link.sharing === "asking" && Object.values(teamForm.choosing || {}).some(Boolean);
@@ -7602,7 +7602,7 @@ window.fetch = (...call) => {
   callsOpen++;
   return plainFetch(...call).finally(() => { callsOpen--; callEndedAt = Date.now(); });
 };
-// The box of a link that is shown once. `copied` is noted for reloadWaitsFor, by the button or by hand.
+// The box of a link that was just made. `copied` is noted for reloadWaitsFor, by the button or by hand.
 function linkBox(made) {
   const box = codeBox({ t: "code", v: made.link }), copied = () => { (made.copiedFor || made).copied = true; };
   box.querySelector(".copy").addEventListener("click", copied); box.addEventListener("copy", copied);
@@ -10708,9 +10708,10 @@ explainDialog.addEventListener("close", () => {
 // server reads the hub every 15 seconds while the Team view shows.
 let teamOn = false;
 // `removing`: the member the admin is asked about, and `removed` the name of the last one taken out. `closing`: the question about closing the team is open,
-// `closeName` is what is typed in it. `endError`: why the last press on either did nothing.
-const NOTHING_ENDS = { removing: "", removed: "", closing: false, closeName: "", endError: "" };
-const teamForm = Object.assign({ link: "", inviteName: "", inviteRole: "member", made: null, invites: null, choosing: null, area: "", areasError: "", rolesError: "" }, NOTHING_ENDS);
+// `closeName` is what is typed in it. `linkAsk`: the link that the last press was about, {act: "remove", "renew" or "copy", kind, id}; the first two ask before they do
+// it. `linkDone`: {kind, text}, what was done to a link. `endError`: why the last press on any of these did nothing.
+const NOTHING_ENDS = { removing: "", removed: "", closing: false, closeName: "", linkAsk: null, linkDone: null, endError: "" };
+const teamForm = Object.assign({ link: "", inviteName: "", inviteRole: "member", made: null, invites: null, canRemove: false, choosing: null, area: "", areasError: "", rolesError: "" }, NOTHING_ENDS);
 const TEAM_TABS = [["cards", "Cards"], ["people", "People"], ["insights", "Insights"], ["settings", "Settings"]];
 // What the Team page shows. `all`: every teammate's list forms by member id (null until read). `panel`: the card open in
 // the side panel, {member, id}, and `card` its whole form as the copy holds it. `track`: the open Track form {member,
@@ -10932,7 +10933,7 @@ function linkParts(link) {
 // Several teams on one server (river_hub.py). On no team: the two ways onto one. For an admin: the team's name. For the
 // server's owner: the section "This server", with the teams and a link that lets someone open another. The owner sees no
 // card of a team they are not on.
-const serverForm = { openLink: "", openTeam: "", openName: "", rename: null, teams: null, most: 0, error: "", made: null, closing: "", closeName: "" };
+const serverForm = { openLink: "", openTeam: "", openName: "", rename: null, teams: null, most: 0, error: "", passes: null, made: null, closing: "", closeName: "" };
 // What is typed in its forms, and not kept over a reload.
 function serverWords() {
   const { openLink, openTeam, openName, closeName, rename } = serverForm;
@@ -10985,6 +10986,12 @@ function renameParts(link) {
 async function loadServer() {
   try { const answer = await window.board.team.server(); Object.assign(serverForm, { teams: answer.teams, most: answer.most, error: "" }); }
   catch (e) { serverForm.error = "The teams could not be read: " + (e && e.message || "unknown error") + "."; }
+  await loadPasses();
+}
+// `passes`: the links that open a team, null before the first answer, and false from a server that has no list of them.
+async function loadPasses() {
+  try { serverForm.passes = (await window.board.team.passes()).passes; }
+  catch (e) { if (e && e.message === "no such address") serverForm.passes = false; }
   render();
 }
 function sizeText(bytes) { return bytes < 1024 * 1024 ? Math.ceil(bytes / 1024) + " KB" : (bytes / 1024 / 1024).toFixed(1) + " MB"; }
@@ -11006,8 +11013,11 @@ function serverParts() {
   const make = el("button", null, "Let someone open a team"), row = el("div", "row"); make.id = "serverPass";
   make.disabled = !!(f.teams && f.most && f.teams.length >= f.most);
   if (make.disabled) make.title = "The server holds " + f.most + " teams, the most it takes.";
-  make.addEventListener("click", () => teamCall("pass", undefined, make).then((made) => { f.made = made; render(); }, () => {}));
+  make.addEventListener("click", () => teamCall("pass", undefined, make).then((made) => { teamForm.linkDone = null; f.made = made; loadPasses(); }, () => {}));
+  if (f.passes && f.passes.length) box.append(el("div", "sub", "Links to open a team"), plainTable("serverPasses", ["Made", "Expires", "Used", ""], f.passes.map(i => [showTime(i.createdAt, "day"), ...linkCells("passes", i, true)])));
+  box.append(...linkQuestion("passes"));
   row.append(make); box.append(row);
+  if (f.passes === false) box.append(el("div", "hint", "To see the links you made and to remove one, this server needs river-board 0.60.1 or newer."));
   if (f.made) box.append(linkBox(f.made), el("div", "hint", "It opens one team, once, until " + showTime(f.made.expiresAt, "day") + ". They paste it on their board: +, Open a new team."));
   return [box];
 }
@@ -11768,19 +11778,20 @@ function removeParts(members) {
   row.append(go, cancel); form.append(el("div", null, "Remove " + m.name + " from " + teamName(team.link) + "?"), list, ...endError(), row);
   return [form];
 }
-function endError() { if (!teamForm.endError) return []; const why = el("div", "err", teamForm.endError); why.id = "teamEndError"; why.setAttribute("role", "alert"); return [why]; }
+function endError() { if (!teamForm.endError) return []; const why = el("div", "err", teamForm.endError); why.id = "teamEndError"; why.tabIndex = -1; why.setAttribute("role", "alert"); return [why]; }
 // Removing somebody and closing the team need the hub's answer: without it nothing waits here to go out later. The list is drawn from what the hub says then.
-async function endCall(action, body, button, done) {
+// `after` reads again what the press changed, and `then` is where the keyboard goes once it is done.
+async function endCall(action, body, button, done, after = loadTeam, then = "memberRemoved") {
   await sendOnce("team-end", async () => {
     button.disabled = true; teamForm.endError = "";
-    try { await window.board.team[action](body); done(); }
+    try { await done(await window.board.team[action](body)); }
     catch (e) {
       const why = String(e && e.message || "unknown error");
       teamForm.endError = why.startsWith("the hub did not answer") ? "The team's server did not answer. Nothing waits here to be sent later: press again once it answers." : "The server refused: " + why + ".";
     }
-    await loadTeam();
+    await after();
   });
-  focusFirst(...(teamForm.endError ? ["memberRemoveGo", "teamCloseGo"] : ["memberRemoved"]), "teamTab-settings");
+  focusFirst(...(teamForm.endError ? ["memberRemoveGo", "teamCloseGo", "linkGo", "teamEndError"] : [then]), "teamTab-settings");
 }
 // An admin closes the team this board is on. The hub refuses it for the team of the server's owner, so the button says so before.
 function closeParts(link) {
@@ -11810,19 +11821,59 @@ async function saveRole(member, key, tick) {
   try { await window.board.team.setRole({ member, [key]: tick.checked }); teamForm.rolesError = ""; await loadTeam(); }
   catch (e) { teamForm.rolesError = "Not changed: " + (e && e.message || "unknown error") + "."; render(); }
 }
+// The links that let somebody onto the team (kind "invites"), and for the owner of the server those that open one ("passes"). The board keeps
+// the ones it made (`kept`), and gives one to a press here. The server has none, so for any other link there is only a new one in its place.
+function linkCells(kind, i, canRemove) {
+  const td = el("td"), row = el("div", "row"), ranOut = !i.usedAt && Date.parse(i.expiresAt) <= Date.now(), whose = linkWhose(kind, i);
+  const button = (act, words, label, press) => { const b = el("button", "small", words); b.id = "link-" + act + "-" + i.id; b.setAttribute("aria-label", label); b.disabled = sendingNow.has("team-end"); b.addEventListener("click", () => press(b)); row.append(b); };
+  const ask = (act) => { Object.assign(teamForm, NOTHING_ENDS, { linkAsk: { act, kind, id: i.id } }); render(); focusFirst("linkNo"); };
+  if (!i.usedAt && !ranOut && i.kept) button("copy", "Copy link", "Copy link: " + whose, (b) => copyKeptLink(kind, i, b));
+  if (!i.usedAt && !ranOut && !i.kept && canRemove) button("renew", "New link", "Make a new link in place of " + whose, () => ask("renew"));
+  if (!i.usedAt && canRemove) button("remove", "Remove...", "Remove " + whose, () => ask("remove"));
+  td.append(row);
+  return [ranOut ? "Ran out" : showTime(i.expiresAt, "day"), i.usedAt ? showTime(i.usedAt, "day") : "", td];
+}
+function linkWhose(kind, i) { return kind === "invites" ? "the invite for " + i.name : "the link made on " + showTime(i.createdAt, "day"); }
+function linkRows(kind) { return (kind === "invites" ? teamForm.invites : serverForm.passes) || []; }
+function linkForm(kind) { return kind === "invites" ? teamForm : serverForm; }
+function loadLinks(kind) { return kind === "invites" ? loadInvites() : loadPasses(); }
+async function copyKeptLink(kind, i, button) {
+  Object.assign(teamForm, NOTHING_ENDS, { linkAsk: { act: "copy", kind, id: i.id } });
+  await endCall("copyLink", { id: i.id }, button, async (answer) => {
+    Object.assign(teamForm, NOTHING_ENDS);
+    // A browser that does not let the page copy, after the wait for the answer: the link shows as a new one does, with a button of its own.
+    try { await navigator.clipboard.writeText(answer.link); teamForm.linkDone = { kind, text: "Copied: " + linkWhose(kind, i) + "." }; }
+    catch (e) { linkForm(kind).made = Object.assign({ invite: i, expiresAt: i.expiresAt }, answer); teamForm.linkDone = { kind, text: "Your browser did not let the page copy the link. It stands below." }; }
+  }, () => loadLinks(kind), "link-copy-" + i.id);
+}
+// Under a list of links: what the last press did, or the question before a link ends.
+function linkQuestion(kind) {
+  const f = teamForm, ask = f.linkAsk;
+  if (f.linkDone && f.linkDone.kind === kind) { const done = el("div", "hint", f.linkDone.text); done.id = "linkDone"; done.tabIndex = -1; done.setAttribute("role", "status"); return [done]; }
+  if (!ask || ask.kind !== kind) return [];
+  const i = linkRows(kind).find(one => one.id === ask.id && !one.usedAt);
+  if (!i || ask.act === "copy") return endError();  // it was used or taken back meanwhile, and the server said so
+  const whose = linkWhose(kind, i), renews = ask.act === "renew", ranOut = Date.parse(i.expiresAt) <= Date.now(), title = renews ? "Make a new link in place of " + whose + "?" : "Remove " + whose + "?";
+  const form = el("div", "teamform"), row = el("div", "row"), go = el("button", "primary", renews ? "Make a new link" : "Remove"), cancel = el("button", null, "Cancel");
+  form.id = "linkQuestion"; form.setAttribute("role", "group"); form.setAttribute("aria-label", title); go.id = "linkGo"; cancel.id = "linkNo"; go.disabled = sendingNow.has("team-end");
+  go.addEventListener("click", () => endCall(ask.act + "Link", { kind, id: i.id }, go, (answer) => {
+    const shown = linkForm(kind);
+    if (renews) shown.made = answer;
+    else if (shown.made && (shown.made.invite || shown.made).id === i.id) shown.made = null;
+    Object.assign(f, NOTHING_ENDS, { linkDone: { kind, text: renews ? "The old link does not work any more. The new one stands below." : "Removed: " + whose + "." } });
+  }, () => loadLinks(kind), "linkDone"));
+  cancel.addEventListener("click", () => { Object.assign(f, NOTHING_ENDS); render(); focusFirst("link-" + ask.act + "-" + i.id); });
+  row.append(go, cancel);
+  form.append(el("div", null, title), el("div", null, renews ? "The link you or somebody sent stops working." : ranOut ? "The link has run out already." : "The link stops working at once. Whoever opens it reads that it was taken back."), ...endError(), row);
+  return [form];
+}
 function adminParts() {
-  const parts = [el("div", "sub", "Invites")];
+  const parts = [el("div", "sub", "Invites")], can = teamForm.canRemove;
   if (teamForm.invites) {
-    const table = el("table", "teamtable"), headRow = el("tr");
-    for (const h of ["Name", "Role", "Expires", "Used"]) headRow.append(el("th", null, h));
-    table.append(headRow);
-    for (const i of teamForm.invites) {
-      const tr = el("tr");
-      tr.append(el("td", null, i.name), el("td", null, roleWords(i) || "member"), el("td", null, showTime(i.expiresAt, "day")), el("td", null, i.usedAt ? showTime(i.usedAt, "day") : ""));
-      table.append(tr);
-    }
-    const box = el("div", "tablebox"); box.append(table); parts.push(box);
+    parts.push(plainTable("teamInvites", ["Name", "Role", "Expires", "Used", ""], teamForm.invites.map(i => [i.name, roleWords(i) || "member", ...linkCells("invites", i, can)])));
+    if (!can && teamForm.invites.some(i => !i.usedAt)) { const why = el("div", "hint", "To remove an invite from here, the team's server needs river-board 0.60.1 or newer. Whoever runs the server updates it."); why.id = "teamInvitesOld"; parts.push(why); }
   }
+  parts.push(...linkQuestion("invites"));
   const name = el("input", "line remindwait"); name.id = "teamInviteName"; name.placeholder = "Their name"; name.value = teamForm.inviteName;
   name.addEventListener("input", () => { teamForm.inviteName = name.value; });
   const role = el("select", "line teamunder"); role.id = "teamInviteRole";
@@ -11832,7 +11883,7 @@ function adminParts() {
   make.addEventListener("click", async () => {
     if (!teamForm.inviteName.trim()) return;
     make.disabled = true;
-    try { teamForm.made = await window.board.team.invite({ name: teamForm.inviteName.trim(), role: teamForm.inviteRole }); teamForm.inviteName = ""; clearSendFailure(); await loadInvites(); }
+    try { teamForm.made = await window.board.team.invite({ name: teamForm.inviteName.trim(), role: teamForm.inviteRole }); teamForm.inviteName = ""; teamForm.linkDone = null; clearSendFailure(); await loadInvites(); }
     catch (e) { make.disabled = false; fail(e); }
   });
   const row = el("div", "row"); row.append(name, role, make); parts.push(row);
@@ -11843,7 +11894,8 @@ function adminParts() {
   return parts;
 }
 async function loadInvites() {
-  try { teamForm.invites = (await window.board.team.invites()).invites; } catch (e) { teamForm.invites = null; }
+  // `canRemove`: the hub takes an invite back. One before 0.60.1 does not.
+  try { const answer = await window.board.team.invites(); Object.assign(teamForm, { invites: answer.invites, canRemove: answer.canRemove === true }); } catch (e) { teamForm.invites = null; }
   render();
 }
 function showTeamPage(on, tab) {

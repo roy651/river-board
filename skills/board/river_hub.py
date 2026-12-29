@@ -35,6 +35,7 @@ its last number in events/<id>.seq), the answers already given per member to eac
 change of a member's shared cards in the last 190 days (changes/<id>.jsonl). A removed member leaves a tombstone,
 removed/<id>.json, and its event log, change log and client ids move beside it: its id is never given again. Its
 shared cards are deleted. Tokens are never stored: a member, a tombstone and an invite keep only the SHA-256 of their token.
+An invite that an admin took back keeps its file too, with `removedAt`, so that whoever comes with the link reads why.
 A token that was good and is not any more gets a 401 with `gone` {why, by, at}: removed, left, or closed (with `until`).
 
 Shared cards: a member's board sends its cards' shared forms with POST /api/cards (puts and drops, keyed by card id,
@@ -376,6 +377,57 @@ def new_invite(data, name, role, days=INVITE_DAYS, team_id="first", by=None):
 def public_invite(invite):
     invite = with_permissions(invite)
     return {key: invite.get(key) for key in ("id", "name", "role", "admin", "manager", "createdAt", "expiresAt", "usedAt")}
+
+
+# An invite (invites/) and a link that opens a team (passes/) are files of the same shape: id, tokenHash, expiresAt, usedAt, and
+# `removedAt` once somebody took it back.
+
+INVITE_TAKEN_BACK = "This invite was taken back. Ask an admin of the team for a new one."
+PASS_TAKEN_BACK = "This link was taken back. Ask the owner of the server for a new one."
+
+
+def link_records(folder):
+    return [record for record in (read_json(path) for path in sorted(folder.glob("*.json"))) if isinstance(record, dict)]
+
+
+def listed_links(folder):
+    """Those a list shows: one that was taken back is not among them."""
+    return [record for record in link_records(folder) if not record.get("removedAt")]
+
+
+def link_record(folder, token):
+    """The record of the link with this token, or None."""
+    wanted = token_hash(token)
+    return next((record for record in link_records(folder) if hmac.compare_digest(record.get("tokenHash", ""), wanted)), None)
+
+
+def take_back(folder, record_id):
+    """Ends a link nobody used, and gives its record as it was before. Called with the lock that a join, or the opening of a team,
+    takes. The file stays with its hash, so that whoever comes with the link reads why. A hub before 0.60.1 does not know
+    `removedAt`: it refuses the link as one that ran out."""
+    record = next((one for one in link_records(folder) if one.get("id") == record_id), None)
+    if record is None:
+        raise Refused(404, "no such link")
+    if record.get("usedAt"):
+        raise Refused(409, "this link was used already")
+    if not record.get("removedAt"):
+        at = now_text()
+        write_json(folder / (record["id"] + ".json"), dict(record, removedAt=at, expiresAt=at))
+    return record
+
+
+def take_back_for_new(folder, record_id):
+    """take_back, before a new link takes the old one's place. Of two who ask at once, one gets the new link."""
+    record = take_back(folder, record_id)
+    if record.get("removedAt"):
+        raise Refused(409, "this link was taken back already")
+    return record
+
+
+def role_of(invite):
+    """The role an invite was made with, as new_invite takes it."""
+    held = with_permissions(invite)
+    return next(role for role, permissions in ROLES.items() if all(held[key] == (key in permissions) for key in PERMISSIONS))
 
 
 def remove_member(data, member_id, by=None, left=False):
@@ -2541,6 +2593,7 @@ How to go back to it: docs/reference.md of river-board, "Several teams on one se
 # "/join/" stands for every address that starts with it. tests/test_hub_teams.py tries each row with another team's token.
 ROUTES = {
     ("GET", "/api/hello"): "anyone",
+    ("GET", "/join/"): "anyone",
     ("POST", "/join/"): "anyone",
     ("GET", "/api/me"): "member",
     ("GET", "/api/members"): "member",
@@ -2581,6 +2634,8 @@ ROUTES = {
     ("POST", "/api/leave"): "member",
     ("GET", "/api/invites"): "admin",
     ("POST", "/api/invites"): "admin",
+    ("POST", "/api/invites/remove"): "admin",
+    ("POST", "/api/invites/renew"): "admin",
     ("POST", "/api/remove"): "admin",
     ("POST", "/api/close"): "admin",
     ("POST", "/api/role"): "admin",
@@ -2588,7 +2643,10 @@ ROUTES = {
     ("GET", "/api/teams"): "owner",
     ("POST", "/api/teams"): "owner or pass",
     ("POST", "/api/teams/close"): "owner",
+    ("GET", "/api/passes"): "owner",
     ("POST", "/api/passes"): "owner",
+    ("POST", "/api/passes/remove"): "owner",
+    ("POST", "/api/passes/renew"): "owner",
 }
 
 
@@ -2929,15 +2987,19 @@ class Teams:
         self.save_pass(made)
         return made, token
 
+    @property
+    def passes(self):
+        return self.root / "passes"
+
     def save_pass(self, record):
-        write_json(self.root / "passes" / (record["id"] + ".json"), record)
+        write_json(self.passes / (record["id"] + ".json"), record)
 
     def usable_pass(self, token):
-        wanted = token_hash(token)
-        passes = [record for record in (read_json(path) for path in (self.root / "passes").glob("*.json")) if isinstance(record, dict)]
-        found = next((record for record in passes if hmac.compare_digest(record.get("tokenHash", ""), wanted)), None)
+        found = link_record(self.passes, token)
         if found is None:
             raise Refused(404, "no such link to open a team")
+        if found.get("removedAt"):
+            raise Refused(410, PASS_TAKEN_BACK)
         if found.get("usedAt"):
             raise Refused(410, "this link was used already: ask the owner of the server for a new one")
         if parse_time(found["expiresAt"]) <= datetime.now(timezone.utc):
@@ -3139,6 +3201,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def route_get(self, url):
         member = self.enter("GET", url.path)
+        if url.path.startswith("/join/"):
+            self.opened_in_browser(unquote(url.path[len("/join/"):]))
+            return
         if url.path == "/api/hello":  # no token needed, so it names no team
             self.send_json(200, {"hub": "river-hub", "fields": list(CARD_OPTIONAL_KEYS) + [DECISION_IDS], "can": ["shared", "thread", "ended", "decline"]})
             return
@@ -3151,8 +3216,8 @@ class Handler(BaseHTTPRequestHandler):
             owner = self.server.teams.owner_on(hub.id)
             self.send_json(200, {"team": team_info(data), "members": hub.roster(member), "server": {"owner": owner == member["id"], "ownerHere": owner}})
         elif url.path == "/api/invites":
-            invites = [read_json(path) for path in sorted((data / "invites").glob("*.json"))]
-            self.send_json(200, {"invites": [public_invite(i) for i in invites if isinstance(i, dict)]})
+            # `canRemove`: this hub takes an invite back. One before 0.60.1 does not send it.
+            self.send_json(200, {"invites": [public_invite(invite) for invite in listed_links(data / "invites")], "canRemove": True})
         elif url.path == "/events":
             self.send_events(member)
         elif url.path == "/api/cards/mine":
@@ -3194,6 +3259,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, hub.shared.read(*[query_value(url, name) for name in ("id", "from", "version")]))
         elif url.path == "/api/teams":
             self.send_json(200, {"teams": self.server.teams.listed(), "most": TEAMS_MAX})
+        elif url.path == "/api/passes":
+            self.send_json(200, {"passes": [{key: made.get(key) for key in ("id", "createdAt", "expiresAt", "usedAt")} for made in listed_links(self.server.teams.passes)]})
         else:
             raise Refused(404, "no such address")
 
@@ -3212,7 +3279,20 @@ class Handler(BaseHTTPRequestHandler):
             with hub.lock:
                 still_admin(data, member)
                 invite, token = new_invite(data, body.get("name"), body.get("role") or "member", team_id=hub.id, by=member["id"])
-            self.send_json(200, {"invite": public_invite(invite), "link": self.address() + "/join/" + token})
+            self.send_invite(invite, token)
+            return
+        if url.path == "/api/invites/remove":
+            with hub.lock:
+                still_admin(data, member)
+                take_back(data / "invites", body.get("id"))
+            self.send_json(200, {"removed": body.get("id")})
+            return
+        if url.path == "/api/invites/renew":
+            with hub.lock:
+                still_admin(data, member)
+                old = take_back_for_new(data / "invites", body.get("id"))
+                invite, token = new_invite(data, old["name"], role_of(old), team_id=hub.id, by=member["id"])
+            self.send_invite(invite, token)
             return
         if url.path == "/api/remove":
             with hub.lock:
@@ -3276,7 +3356,16 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/passes":
             with self.server.teams.still_owner(hub, member):
                 made, token = self.server.teams.new_pass()
-            self.send_json(200, {"link": self.address() + "/join/" + token + PASS_END, "expiresAt": made["expiresAt"]})
+            self.send_pass(made, token)
+        elif url.path == "/api/passes/remove":
+            with self.server.teams.still_owner(hub, member):
+                take_back(self.server.teams.passes, body.get("id"))
+            self.send_json(200, {"removed": body.get("id")})
+        elif url.path == "/api/passes/renew":
+            with self.server.teams.still_owner(hub, member):
+                take_back_for_new(self.server.teams.passes, body.get("id"))
+                made, token = self.server.teams.new_pass()
+            self.send_pass(made, token)
         elif url.path == "/api/teams/close":
             with self.server.teams.still_owner(hub, member):
                 answer = self.server.teams.close(body.get("team"), body.get("name"))
@@ -3297,12 +3386,12 @@ class Handler(BaseHTTPRequestHandler):
             raise Refused(404, "no such invite")
         data = hub.data
         with hub.lock:
-            wanted = token_hash(token)
-            invites = [i for i in (read_json(path) for path in (data / "invites").glob("*.json")) if isinstance(i, dict)]
-            invite = next((i for i in invites if hmac.compare_digest(i.get("tokenHash", ""), wanted)), None)
+            invite = link_record(data / "invites", token)
             if invite is None:
                 teams.count_failed(address)
                 raise Refused(404, "no such invite")
+            if invite.get("removedAt"):
+                raise Refused(410, INVITE_TAKEN_BACK)
             if invite.get("usedAt"):
                 raise Refused(410, "this invite was used already")
             if datetime.fromisoformat(invite["expiresAt"].replace("Z", "+00:00")) <= datetime.now(timezone.utc):
@@ -3321,6 +3410,25 @@ class Handler(BaseHTTPRequestHandler):
             write_json(data / "invites" / (invite["id"] + ".json"), invite)
         teams.first_owner(hub.id, member)
         return {"member": {key: member[key] for key in ("id", "name", "role")}, "token": member_token, "team": team_info(data)}
+
+    def opened_in_browser(self, token):
+        """GET /join/<token>: a person opened the link in place of pasting it on their board. One that was taken back says so. Any
+        other gets the same answer whether it is good or not, and is not used up."""
+        teams = self.server.teams
+        if token.endswith(PASS_END):
+            record, words = link_record(teams.passes, token[:-len(PASS_END)]), PASS_TAKEN_BACK
+        else:
+            hub = teams.hub_of(token)
+            record, words = link_record(hub.data / "invites", token) if hub else None, INVITE_TAKEN_BACK
+        if record is None or not record.get("removedAt"):
+            raise Refused(404, "no such address")
+        self.send_body(410, "text/plain; charset=utf-8", words.encode("utf-8"))
+
+    def send_invite(self, invite, token):
+        self.send_json(200, {"invite": public_invite(invite), "link": self.address() + "/join/" + token})
+
+    def send_pass(self, made, token):
+        self.send_json(200, {"id": made["id"], "link": self.address() + "/join/" + token + PASS_END, "expiresAt": made["expiresAt"]})
 
     def open_team(self, owner, body):
         """POST /api/teams {team, name, timeZone, pass}: a new team and its first admin's token, answered as a join is.
@@ -3384,9 +3492,11 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
 
     def send_json(self, status, payload):
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_body(status, "application/json", json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+
+    def send_body(self, status, kind, body):
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)

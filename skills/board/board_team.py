@@ -2,6 +2,7 @@
 
 Files in .claude/board/, all readable by the owner only, and kept out of git by .claude/board/.gitignore:
   team.json              {hub, memberId, name, role, token, team, joinedAt}, written by `board.py team join`
+  team_links.json        {id: {kind, link, expiresAt}}: the links this board made for people who come to the team (kept_links)
   team_state.json        {lastSeq, removed}: the number of the last hub event handled, sent as Last-Event-ID on a
                          reconnect, and whether the hub refused the token (the member was removed)
   outbox.json            the changes not yet taken by the hub, oldest first, each {clientId, path, body}
@@ -96,9 +97,10 @@ from snapshot import DOC_ID
 TEAM_FILE, STATE_FILE, OUTBOX_FILE, QUARANTINE_FILE = "team.json", "team_state.json", "outbox.json", "team_quarantine.jsonl"
 SHARED_FILE, REMOVALS_FILE, SENT_FILE = "team_shared.json", "team_removals.json", "team_sent.json"
 SENT_KEPT = 500            # FYI notes remembered, the newest
+LINKS_FILE = "team_links.json"
 RESTORED_FILE = "team_restored"  # there while a restore's sharing question is not in team_state.json yet
 CACHE_FILE = "team_cache.json"  # in data/; its name in .gitignore matches it there
-TEAM_FILES = (TEAM_FILE, STATE_FILE, OUTBOX_FILE, QUARANTINE_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, RESTORED_FILE, CACHE_FILE, "team_cards/", "team_cards.json", "team_marks.json")  # the last three: board_shared.py
+TEAM_FILES = (TEAM_FILE, STATE_FILE, OUTBOX_FILE, QUARANTINE_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, RESTORED_FILE, LINKS_FILE, CACHE_FILE, "team_cards/", "team_cards.json", "team_marks.json")  # the last three: board_shared.py
 FEATURES = "cards,shared,backlog,knowledge"  # announced on the event stream, so the hub sends this board the team event, and those of discussions
 QUIET_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_QUIET_SECONDS", 5))  # cards go out after this long without a change ...
 COMPARE_LATER_SECONDS = 300  # after a put whose answer was lost: its bytes may reach the hub after a removal of the same card
@@ -448,7 +450,7 @@ class TeamLink:
         self.over_before = set()             # the cards left out for the 2,000 cap at the last compare
         self.findings = {}                   # card id -> the secret check's open findings at its last judging
         self.hub_fields = set()              # the optional form keys the hub takes, from its hello at each full compare
-        self.own_tokens = []                 # this board's server token, never shared (set by board_server.py)
+        self.server_tokens = []              # this board's server token and its page's key, never shared (set by board_server.py)
         # The team cache (see the module's docstring). cache_lock guards `cache` and `cache_tasks` and is never held
         # across a hub call. hub_ok: the last hub read answered; fetchedAt in the cache: when it last did.
         self.cache_lock = threading.Lock()
@@ -594,6 +596,8 @@ class TeamLink:
             if team is not None and not self.still_on(team):
                 return
             self.update_state(removed=True, **({"gone": gone} if gone else {}))
+            with contextlib.suppress(OSError):  # in use for a moment, on Windows: it goes with the others then (forget_files)
+                (self.board_dir / LINKS_FILE).unlink(missing_ok=True)
             self.state, self.error = REMOVED, "" if self.gone() else "the hub refused this board's token (" + str(status) + "): leave, then join with a new invite"
         self.shared.wake.set()  # its copy goes
         self.wake.set()
@@ -894,7 +898,7 @@ class TeamLink:
         """Deletes the team's files (the quarantine file stays for reading): team.json first, since with it the board would be on the team, and team_state.json last, since it says to the next start that a
         stop came in between (finish_forgetting)."""
         with self.outbox_lock, self.state_lock, self.share_lock:
-            for name in (TEAM_FILE, OUTBOX_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, RESTORED_FILE):
+            for name in (TEAM_FILE, LINKS_FILE, OUTBOX_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, RESTORED_FILE):
                 (self.board_dir / name).unlink(missing_ok=True)
             self.dirty, self.reconcile_due, self.compare_later = {}, False, None
             self.restore_unasked, self.unjudged, self.untracks, self.unwoken = False, set(), [], None
@@ -1084,6 +1088,55 @@ class TeamLink:
         if status != 200:
             raise Refused(status, str(answer.get("error")))
         return answer
+
+    # The links this board made for others: an invite, and for the server's owner a link that opens a team. The hub keeps only their
+    # hashes, so this file is the one place that can show a link again. Each lets somebody onto the team. It goes to the person's
+    # press on the page and nowhere else, and leaves the file once it is of no use. state_lock is held for each change of the file.
+
+    @property
+    def own_tokens(self):
+        """What lets somebody into this board or onto its team, and so never leaves it."""
+        return self.server_tokens + board_share.link_tokens(self.kept_links())
+
+    def kept_links(self):
+        """{id: {kind: "invites" or "passes", link, expiresAt}} of those that have not run out."""
+        now = datetime.now(timezone.utc)
+        return {link_id: one for link_id, one in read_file(self.board_dir / LINKS_FILE, {}).items() if parse_utc(one["expiresAt"]) > now}
+
+    def keep_link(self, team, link_id, kind, link, expires_at):
+        """Keeps a link the hub just made for `team`, unless the board has left that team meanwhile."""
+        with self.state_lock:
+            if self.still_on(team) and not self.removed():
+                private_write(self.board_dir / LINKS_FILE, dict(self.kept_links(), **{link_id: {"kind": kind, "link": link, "expiresAt": expires_at}}))
+
+    def drop_links(self, ids=()):
+        """Takes these links out of the file, and those that ran out."""
+        with self.state_lock:
+            path = self.board_dir / LINKS_FILE
+            before, left = read_file(path, {}), {link_id: one for link_id, one in self.kept_links().items() if link_id not in ids}
+            if left and left != before:
+                private_write(path, left)
+            elif not left:
+                path.unlink(missing_ok=True)
+
+    def read_links(self, kind):
+        """The hub's list of the invites, or of the links that open a team, each with `kept`: whether this board can show the link again.
+        One that the list has not, or has as used, goes from the file. A link made while the hub answered is not in the list yet, and stays."""
+        before = self.kept_links()
+        answer = self.ask_hub("GET", "/api/" + kind)
+        usable = {row["id"] for row in answer[kind] if not row.get("usedAt")}
+        self.drop_links([link_id for link_id, one in before.items() if one["kind"] == kind and link_id not in usable])
+        kept = self.kept_links()
+        return dict(answer, **{kind: [dict(row, kept=row["id"] in kept) for row in answer[kind]]})
+
+    def look_after_links(self):
+        """With each poll of the cache: a link that was used, taken back by somebody else, or ran out goes from the file."""
+        self.drop_links()
+        for kind in sorted({one["kind"] for one in self.kept_links().values()}):
+            try:
+                self.read_links(kind)
+            except Refused:
+                pass  # the hub is away, or this person is no admin now: the next poll looks again
 
     # The receiver: one stream, events applied in order, the number of the last one kept.
 
@@ -2107,6 +2160,8 @@ class TeamLink:
             insights = self.insights_due(poll)
             try:
                 self.refresh_cache(poll, insights)
+                if poll:
+                    self.look_after_links()
             except LocalFile as error:  # the hub is fine: its last answer stays, and the next pass syncs in full
                 self.full_due = True
                 self.file_failed(error)

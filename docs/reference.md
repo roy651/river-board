@@ -1835,7 +1835,8 @@ admin who joins. `river_hub.py owner --data ~/river-hub --name <member> [--team 
 Team > Settings has a section "This server":
 
 - the teams, each with its number of members, its size and its last use. The owner sees no member's name and no card of a team they are not on.
-- "Let someone open a team": a link that opens one team, once, within 7 days. The server keeps only its hash.
+- "Let someone open a team": a link that opens one team, once, within 7 days. The server keeps only its hash. The links made so far are listed, with Copy link, New link
+  and Remove as for an invite (see [Permissions](#permissions)).
 - "Close...", which asks for the team's name. The team's tokens stop at once, and its boards say that the owner of the server closed it.
   Its folder is renamed to `closed/<id>.<date>` and deleted 30 days later. To bring a team back before that, stop the hub,
   move the folder to `teams/<id>` and start it. Everybody needs a new invite then, since their boards have ended with the team:
@@ -1860,7 +1861,7 @@ The data folder:
 |---|---|
 | `teams/<id>/` | One team: `team.json`, `members/`, `invites/`, `notes/`, `events/`, `clients/`, `cards/`, `changes/`, `tracks/`, `features/`, `removed/`, `shared/` (see "Team cards"). The first team's id is `first` |
 | `closed/<id>.<date>/` | A closed team, for 30 days. Its `closing.json` says when, and which admin closed it (`by` is null for the owner of the server) |
-| `passes/<id>.json` | The links that open a team, as hashes |
+| `passes/<id>.json` | The links that open a team, as hashes. One that was taken back has `removedAt`, as an invite does |
 | `server.json`, `hub.json` | The owner; the port, address and pid of the hub that runs |
 | `hub.lock` | Held while a hub runs here, so that a second one does not start (not on Windows) |
 | `before-teams/` | After an upgrade: the data as the older hub left it |
@@ -1872,9 +1873,12 @@ is `/join/<secret>.open`. The check for secrets knows all of them, also on board
 API: `ROUTES` in `river_hub.py` lists every address and who may use it. `POST /api/teams {pass, team, name, timeZone}` answers as a join
 does; the owner's own token makes a pass unnecessary. For the owner: `GET /api/teams`, `POST /api/passes` (`{link, expiresAt}`),
 `POST /api/teams/close {team, name}`. For an admin: `POST /api/team {name}`, and since 0.59.1 `POST /api/close {name}`, which closes the team of the token it came with and no other.
+Since 0.60.1 an admin has `POST /api/invites/remove {id}` and `/api/invites/renew {id}` (answered as `POST /api/invites`), and the owner `GET /api/passes`, `POST /api/passes/remove {id}` and `/renew {id}`.
+`GET /api/invites` says `canRemove: true` then. `GET /join/<link>` answers a link that was taken back in words, and any other with 404.
 `/api/members` carries `server: {owner, ownerHere}`: whether you own the server, and since 0.59.1 the id of the member of this team who does, or null.
 `GET /api/hello` no longer names the team. On your board's server: `POST /api/team/open {link, team, name}`, `/rename {name}`, `/pass`,
-`/close {team, name}` and `GET /api/team/server`. `POST /api/team/remove {member}`, `/closeown {name}` and `/close` answer the page alone: a guard against an agent that does it by mistake,
+`/close {team, name}`, `GET /api/team/server` and `GET /api/team/passes`. `POST /api/team/remove {member}`, `/closeown {name}`, `/close`, and what makes, gives, renews or removes a link (`/invite`, `/pass`, `/copylink {id}`,
+`/renewlink {kind, id}`, `/removelink {kind, id}`) answer the page alone: a guard against an agent that does it by mistake,
 not against a program on your machine that means to.
 
 A 401 for a token that was a member's once has `gone: {why, by, at}` since 0.59.1: `why` is `removed`, `left` or `closed`, `by` the admin as `{id, name}` or null, and
@@ -1997,7 +2001,17 @@ done, and nothing waits to go out later. They can come back with a new invite, a
 
 **An invite link works as long as the admin who made it is one** (since 0.59.1). When they are removed, leave, or lose the permission, the links they made and nobody used are refused, also those for other people, and whoever
 opens one reads that they should ask an admin for a new link. A link made on the server's machine has no maker and goes on. One made before the server was updated carries no maker either: it goes on until it expires, 7 days at most.
-A link that another admin made for somebody you removed still works, and the page takes no link back.
+A link that another admin made for somebody you removed still works, until an admin removes it.
+
+**Copying, renewing and removing a link** (since 0.60.1), beside each invite on Team > Settings that nobody used:
+
+- **Copy link**: for a link that this board made. The team's server keeps only a hash, so the board keeps its own links in `.claude/board/team_links.json`, readable by you
+  only, and shows one to a press on the page and to nothing else: no command, agent, snapshot, phone copy or log has it. A link leaves the file when it was used, has run out or was removed, and all of them when you leave the team.
+- **New link**: for one made by another admin, on another computer, on the server's machine or before 0.60.1. After a question it makes a new link with the same name and role, and the old one stops in the same step.
+- **Remove...**: any admin, for any invite nobody used. It asks first. The link stops at once, and whoever opens it or joins with it reads "This invite was taken back. Ask an admin of the team for a new one."
+
+An invite that has run out says "Ran out" and can only be removed. One that was used stays in the list. When somebody joins at the moment an admin removes the invite, one of the two happens, never both.
+With a server before 0.60.1 there is only Copy link, and the page says what the server needs. The owner of the server has the same three beside the links that open a team, under "This server".
 
 A person may hold both. On Team > Settings an admin has two boxes per person, and the invite form offers the four combinations. On the hub's machine, `river_hub.py role --data ~/river-hub --name Avery --manager on [--admin off]` does the same.
 
@@ -2710,7 +2724,7 @@ seen.
 - Phase 1 speaks plain HTTP inside the VPN. Put the hub behind TLS before anyone from outside that network joins.
 - A member token is sent as a header on every request to the hub. Anyone with `team.json` can act as you: it is
   written readable by you only, and the page never receives it.
-- Invites are one-time and expire after 7 days. Removing a member revokes the token at once, and closes its open stream within 15 seconds.
+- Invites are one-time and expire after 7 days. The board that made one keeps the link until then in `team_links.json`: who can read that file can join in the person's place. Removing a member revokes the token at once, and closes its open stream within 15 seconds.
 - The hub checks the token before it reads a request's body, closes a connection idle for 30 seconds, serves at most
   256 connections at once, and closes a stream that falls 1000 events behind (the board reconnects for the rest). It
   keeps the answer to each client id for 30 days.
@@ -2740,7 +2754,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_ask.py` | Asking one's own agent on a discussion: the card behind it, what goes along, and what is left at the end |
 | `skills/board/board_backlog.py` | The team backlog on this board: new cards, moving one to the person's board, and one of theirs to the backlog |
 | `skills/board/board_links.py` | Work cards of a team card: the tie, and what the hub is told of how each stands |
-| `skills/board/board_teams.py` | Several teams on one server, from a board: opening a team, the owner's list, the team's name, removing a member and closing the team |
+| `skills/board/board_teams.py` | Several teams on one server, from a board: opening a team, the owner's list, the team's name, removing a member, closing the team, and the links that let somebody onto it |
 | `skills/board/board_cards.py` | Card numbers: the next sub under a number, moving a card under another card, and moving a card to another session |
 | `skills/board/board_private.py` | Private boards: which boards only the person sees, the tick their cards get with every write, and the questions before one is opened |
 | `skills/board/board_areas.py` | Areas: the entries of `meta/areas`, the rule that keeps a card's area and owner in step, and moving a card to an area |

@@ -73,9 +73,10 @@ class ServerTest(unittest.TestCase):
 
 
 # One line per route of river_hub.ROUTES: the requests that name the other team's people, cards, notes and links. In them
-# {other} is "one" or "two", the team that is asked about by a member of the other; {invite} and {pass} its links' secrets.
+# {other} is "one" or "two", the team that is asked about by a member of the other; {invite} and {pass} its links' secrets, {invite_id} the id of the first.
 MATRIX = {
     ("GET", "/api/hello"): [("/api/hello", None)],
+    ("GET", "/join/"): [("/join/{invite}.{mine}", None), ("/join/{invite}", None), ("/join/{invite}.open", None)],
     ("POST", "/join/"): [("/join/{invite}.{mine}", {}), ("/join/{invite}", {}), ("/join/{invite}.open", {})],
     ("GET", "/api/me"): [("/api/me", None)],
     ("GET", "/api/members"): [("/api/members", None)],
@@ -99,6 +100,8 @@ MATRIX = {
     ("POST", "/api/untrack"): [("/api/untrack", {"member": "alice", "card": "card-{other}", "target": "follow"})],
     ("GET", "/api/invites"): [("/api/invites", None)],
     ("POST", "/api/invites"): [("/api/invites", {"name": "New"})],
+    ("POST", "/api/invites/remove"): [("/api/invites/remove", {"id": "{invite_id}"})],
+    ("POST", "/api/invites/renew"): [("/api/invites/renew", {"id": "{invite_id}"})],
     ("POST", "/api/remove"): [("/api/remove", {"member": "only-{other}"})],
     ("POST", "/api/close"): [("/api/close", {"team": "{other_id}", "name": "Name of {other}"})],
     ("POST", "/api/role"): [("/api/role", {"member": "only-{other}", "admin": True})],
@@ -106,7 +109,10 @@ MATRIX = {
     ("GET", "/api/teams"): [("/api/teams", None)],
     ("POST", "/api/teams"): [("/api/teams", {"pass": "{pass}", "team": "X", "name": "X"})],
     ("POST", "/api/teams/close"): [("/api/teams/close", {"team": "{other_id}", "name": "Name of {other}"})],
+    ("GET", "/api/passes"): [("/api/passes", None)],
     ("POST", "/api/passes"): [("/api/passes", {})],
+    ("POST", "/api/passes/remove"): [("/api/passes/remove", {"id": "{invite_id}"})],
+    ("POST", "/api/passes/renew"): [("/api/passes/renew", {"id": "{invite_id}"})],
     ("GET", "/api/shared"): [("/api/shared", None)],
     ("GET", "/api/shared/card"): [("/api/shared/card?id=shared-{other}-1&from=1&version=1", None)],
     ("POST", "/api/shared/create"): [("/api/shared/create", {"clientId": "cross-create-1", "kind": "discussion", "title": "hi", "blocks": []})],
@@ -144,14 +150,14 @@ class ApartTest(ServerTest):
         self.ids = {"one": "first", "two": two}
         self.tokens = {"one": {"alice": self.hub.member("Alice", "admin")[1]}, "two": {"alice": alice_two}}
         self.ok("POST", "/api/team", {"name": "Name of one"}, owner)
-        self.invites, self.passes = {}, self.pass_token(owner)
+        self.invites, self.invite_ids, self.passes = {}, {}, self.pass_token(owner)
         for team, tokens in self.tokens.items():
             word, admin = self.WORD[team], tokens["alice"]
             self.ok("POST", "/api/role", {"member": "alice", "manager": True}, admin)
             tokens["dan"] = self.person(admin, "Dan")
             tokens["only"] = self.person(admin, "Only " + team)
-            link = self.ok("POST", "/api/invites", {"name": word}, admin)["link"]
-            self.invites[team] = urlparse(link).path[len("/join/"):].split(".")[0]
+            made = self.ok("POST", "/api/invites", {"name": word}, admin)
+            self.invites[team], self.invite_ids[team] = urlparse(made["link"]).path[len("/join/"):].split(".")[0], made["invite"]["id"]
             self.ok("POST", "/api/team", {"areas": [word]}, admin)
             card = shared("card-" + team, title=word, news=word, state="blocked", blocked="Waiting on Dan, " + word, area=word,
                           decisions=[{"title": word, "choice": word, "at": "2026-12-01T10:00:00Z"}], blocks=[{"t": "p", "v": word}])
@@ -162,7 +168,7 @@ class ApartTest(ServerTest):
 
     def filled(self, value, mine, other):
         """A request of the matrix, with the names of the other team in it."""
-        words = {"{mine}": self.ids[mine], "{other_id}": self.ids[other], "{other}": other, "{invite}": self.invites[other], "{pass}": self.passes}
+        words = {"{mine}": self.ids[mine], "{other_id}": self.ids[other], "{other}": other, "{invite}": self.invites[other], "{invite_id}": self.invite_ids[other], "{pass}": self.passes}
         if isinstance(value, dict):
             return {key: self.filled(item, mine, other) for key, item in value.items()}
         if isinstance(value, list):

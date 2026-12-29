@@ -43,9 +43,9 @@ class MembersPageTest(PersonsBoard, PeopleCase):
     def platform(self):
         """Mia's team on Alice's server, with Dan."""
         mia, dan = test_team.Board(self, "Mia").start(), test_team.Board(self, "Dan").start()
-        self.team(mia, "open", link=self.team(self.alice, "pass")["link"], team="Platform", name="Mia")
+        self.team(mia, "open", link=self.page(self.alice, "pass")["link"], team="Platform", name="Mia")
         self.until(lambda: mia.team_state() == "connected")
-        self.team(dan, "join", link=self.team(mia, "invite", name="Dan")["link"])
+        self.team(dan, "join", link=self.page(mia, "invite", name="Dan")["link"])
         self.until(lambda: dan.team_state() == "connected" and "Dan" in self.names(mia))
         for member in (mia, dan):
             self.team(member, "share", answer="all")
