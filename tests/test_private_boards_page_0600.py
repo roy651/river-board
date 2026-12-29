@@ -92,7 +92,7 @@ class PrivateBoardsPageTest(BacklogCase):
         a.until('document.querySelector("#head-w1 .sharemark").textContent === "Private, as this board is"')
         self.panel(a, "Hiring")
         a.click("#sees-the-team")
-        self.assertEqual(self.asked(a), ["Make Hiring public?", "Your team will see the cards on Hiring: Blake.", "1 card becomes visible: W1.", "1 card with your own Private tick stays private."])
+        self.assertEqual(self.asked(a), ["Make Hiring public?", "Your team will see the cards on Hiring: Blake.", "1 card becomes visible: W1.", "1 card that you made private yourself stays private."])
         self.write(self.alice, "streams", "w4", no=4, title="Made meanwhile", area="Hiring", state="idle")
         a.click("#sees-yes")
         a.until('document.getElementById("seesBody").textContent.includes("have changed since")')

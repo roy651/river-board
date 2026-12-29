@@ -832,7 +832,7 @@ class TeamLink:
             self.restore_unasked = False
         self.insights_read_at = float("-inf")  # the new team's insights at the cache's next pass
         self.start(joined=True)
-        return dict(public(team), sharing="only cards you tick public" if self.sharing_on() else "waits for your choice on the team's tab")
+        return dict(public(team), sharing="only cards you make public" if self.sharing_on() else "waits for your choice on the team's tab")
 
     def leave(self):
         """Tells the hub this member leaves. When the hub confirms (or says the member is gone already), the board
@@ -2008,11 +2008,13 @@ class TeamLink:
     # The sharing question and the team's default.
 
     def share(self, body):
-        """The person's answer to the sharing question: new-only (every card with no tick of its own gets the Private
-        tick, without touching updatedAt), all, or choose (with `cards`, the ids to share; the others get the tick).
-        Explicit ticks are never overwritten, but after a join a card ticked public before it counts as one with no tick. The ticks are written first and the answer after, so a crash between
+        """The person's answer to the sharing question: new-only (every card gets the Private tick, also one that was public when the question came,
+        without touching updatedAt), all, or choose (with `cards`, the ids to share; the others get the tick). No answer takes a Private
+        tick off. The ticks are written first and the answer after, so a crash between
         them leaves the question open, never sharing on with the ticks missing. `private`: the boards that become private with the answer,
-        each {area} or {session}. They are written in one batch with the ticks, so none of their cards is ever shared."""
+        each {area} or {session}. They are written in one batch with the ticks, so none of their cards is ever shared.
+        `seen`, which goes with `private`: which card stood on which board as the person saw it (board_private.seen_on). A card made or moved since
+        gets the tick whatever the answer is, and a line in its chat. So do the cards of a board that was removed meanwhile."""
         self.require_link()
         answer, chosen = body.get("answer"), body.get("cards")
         if answer not in ("new-only", "all", "choose"):
@@ -2022,25 +2024,34 @@ class TeamLink:
         closed = body.get("private", [])
         if not (isinstance(closed, list) and all(isinstance(place, dict) for place in closed)):
             raise Refused(400, "private is a list of boards")
+        if closed and "seen" not in body:
+            raise Refused(400, "private needs seen: the cards on each board")
         chosen = set(chosen or [])
         visibility = self.visibility()
-        joining = self.joining()  # ticks of an earlier team count for nothing yet
+        asking = not self.sharing_on()  # the same answer once more, when nothing is asked, leaves the cards that are public by then
         with self.store.lock:
-            writes, boards, entries, home = [], self.store.private_boards, self.store.areas(), self.store.home_session()
+            writes, lines, boards, entries, home = [], [], self.store.private_boards, self.store.areas(), self.store.home_session()
+            seen = board_private.seen_on(body["seen"], home) if "seen" in body else None
             for place in closed:
+                if place.get("area") and not any(entry["id"] == place["area"] for entry in entries):
+                    continue  # removed meanwhile: its cards stand on another board than the person saw
                 boards = board_private.with_board(boards, board_private.place_of(self.store, place), entries, home, True)
             for card_id, doc in self.store.docs["streams"].items():
                 if board_private.is_on_one(boards, doc["data"], entries, home):
                     continue  # its board ticks it
                 private = doc["data"].get("private")
-                if private is True or (private is False and (not joining or answer == "all" or card_id in chosen)):
+                if private is True or (private is False and not asking):
                     continue
-                if answer == "new-only" or (answer == "choose" and card_id not in chosen):
+                changed = seen is not None and doc["data"].get("team") is None and seen.get(card_id) != board_private.key_of(doc["data"], entries, home)
+                if changed and not board_share.is_private(doc["data"], visibility):
+                    lines.append({"op": "set", "collection": "talk", "doc_id": self.store.new_id("talk"), "data": {"stream": card_id, "item": "", "who": "board", "kind": "update", "at": now_text(),
+                                  "text": ("It came from another board" if card_id in seen else "It was made") + " while you chose what your team sees. It stays private."}})
+                if changed or answer == "new-only" or (answer == "choose" and card_id not in chosen):
                     writes.append({"op": "update", "collection": "streams", "doc_id": card_id, "data": {"private": True}})
-                elif answer == "choose" and visibility == "private":
+                elif answer == "choose" and visibility == "private" and private is None:
                     writes.append({"op": "update", "collection": "streams", "doc_id": card_id, "data": {"private": False}})
             if writes or closed:
-                self.store.write(writes, by_page=answer == "choose", boards=boards)  # which the page alone sends (board_server.team_action)
+                self.store.write(writes + lines, by_page=answer == "choose", boards=boards)  # which the page alone sends (board_server.team_action)
         self.update_state(sharing={"answer": answer, "at": now_text()}, ask=None, joining=False)
         self.restore_was_asked()
         self.reconcile_due = True

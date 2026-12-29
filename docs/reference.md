@@ -2193,19 +2193,20 @@ card. A digest result stays home even when it is moved out of the digest card. D
   title row keep a card off the hub; a private card keeps its children private too ("private through W20"). When that
   card is deleted, or a child is moved away from it, the child gets a Private tick of its own, and a line in its chat says so. Only you
   take the tick off, on the page: what a session, a command, a snapshot or the phone page writes leaves it, and the command says so.
-  Nor does any of them tick a card public. On a
-  private team only cards ticked public are shared. Turning a card private removes it from the hub at once; the
+  Nor does any of them make a card public. On a
+  private team only the cards you make public are shared. Turning a card private removes it from the hub at once; the
   card shows "removal pending" until the hub confirms. What a teammate already saw cannot be unseen.
 - Nothing is shared until you answer once, on the team's tab. The question lists your boards, each with Public or
-  Private, and then asks about the cards that are there now on the public ones: Share new cards only (they get the
-  Private tick, without showing as new), Share all my cards, or Choose... One press sends all of it. The boards you
+  Private, and then asks about the cards that are there now on the public ones: Share new cards only (every card that is there gets the
+  Private tick, also one that was public, without showing as new), Share all my cards, or Choose... (what you leave unticked becomes private). One press sends all of it. The boards you
   chose as Private are [private](#private-boards) before anything is shared, so nothing of them goes out, also when the board stops in
-  between: then it asks again. A board that was private stays so. The others start as Public, and as Private on a team whose cards are private by default. When you make one
-  private and the board goes away before you answered, the choice starts anew and says so. The question comes back after a restore
+  between: then it asks again. A board that was private stays so. The others start as Public, and as Private on a team whose cards are private by default. The answer
+  covers what you saw: a card that left a board you chose as Private, that stood on a board which was removed, or that was made or moved while you pressed, stays private, whatever the answer. The question
+  says how many came from a private board, and a line in the chat of each card says why. The question comes back after a restore
   from a snapshot and when the admin switches the team from private to public. Your boards then stand as they are. `board.py team share --new-only |
   --all` answers it too.
-  After a join the cards you ticked public before count as cards without a tick, since that tick was for another team. On a private
-  team the question comes only when there are such cards.
+  After a join the cards you made public before count as any other card, since that was for another team. On a private
+  team the question comes only when there are such cards, and only they can go out.
 - Before a card leaves the Mac, a check looks for secrets of known shapes (private keys, GitHub, GitLab, Slack,
   Anthropic, OpenAI, Stripe, Hugging Face, Google and AWS keys, JWTs, Bearer and Basic headers, credentials in an
   address, invite links, key and password assignments, environment lines, the board's own tokens). A match holds the
@@ -2249,7 +2250,7 @@ board has a lock on its tab, and its cards say "Private, as this board is".
 - **How it works**: a private board gives each of its cards the Private tick, `private: true`, with `privateBy: "board"`. The board's server does it in the same write
   that makes the card or moves it there, whoever writes it. So all that holds for a private card holds for these.
 - **Making a board private** asks first: how many cards leave the team, a card under one of them on another board too, how many of them a colleague follows, and how many are work cards of the
-  team. They leave at once, as a card you tick yourself does. What colleagues saw they have seen. On a team whose cards are private by default, a public tick on that board is lost, and the question says so.
+  team. They leave at once, as a card you tick yourself does. What colleagues saw they have seen. On a team whose cards are private by default, a card you made public on that board loses that, and the question says so.
 - **The name of a private board** is private as well: no note, answer or card tells it to the team. That holds for each name it had while it was private.
 - **Making it public** asks first too, and names the people and the cards that become visible. Cards you ticked private yourself stay private, and one that looks like
   it holds a secret stays back. When a card or a colleague came in between, the board asks again. While the team's server does not answer, a board is not opened, since nobody can say who is on the team.
@@ -2266,9 +2267,9 @@ board has a lock on its tab, and its cards say "Private, as this board is".
 - **An older version** on the same folder keeps the cards private that are private. A card that it makes on a private board while it runs has no tick, so the team sees it
   until the newer version starts again and takes it back.
 
-API, for the page alone: `POST /api/who-sees/go-on`, and `/ask` and `/set` with `{area or session, private}`, and `seen` from the answer of `ask` to let the team see it. `ask` with
+API, for the page alone: `POST /api/who-sees/go-on`, and `/ask` and `/set` with `{area or session, private}`, and `seen` from the answer of `ask` to make it public. `ask` with
 `{card, area or session, subs}` is about a move, and `POST /api/move-area` takes its `seen` as `open`. `POST /api/team/share` takes `private`, a list of `{area}` or `{session}`: the boards that become private with the
-answer.
+answer, and with it `seen`, `[{area or session, cards: [ids]}]`: which card stood on which board. A session of "" is the home session. A card that is not where `seen` has it stays private.
 
 ### The team's tab
 
@@ -2634,7 +2635,7 @@ The page says before you leave what stops, what stays and how many cards end. On
 - Notes you received stay. You can finish them, but no words go out from them any more, also when you join another team
   (`team.teamLeft` on the card): the other team may have a member with the same id.
 - What you gave for that team ends with it: a public tick, "Share anyway" on a card that looks like it holds a secret, and what the board wrote on your cards of a colleague's ("Waiting on Blake's W12").
-- When you join the next team, the cards you ticked public while you were on none are not shared with it until you answer the question how to share.
+- When you join the next team, the cards you made public while you were on none are not shared with it until you answer the question how to share.
 
 #### Removed, or the team was closed
 

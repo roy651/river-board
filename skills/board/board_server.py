@@ -800,7 +800,7 @@ class Store:
             if private is True and wanted.get("private") is not True:
                 said.append(name + " stays private: only the person takes that off, on the board's page.")
             elif wanted.get("private") is False and private is not False:
-                said.append(name + " is not ticked public: only the person does that, on the board's page.")
+                said.append(name + " does not become public: only the person does that, on the board's page.")
         return said
 
     def with_private_kept(self, planned):

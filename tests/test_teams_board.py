@@ -639,8 +639,9 @@ result.sent = calls.filter(c => c[0] === "share").map(c => c[1]); finish(result)
         self.assertEqual(result["all"], ["Public", "Private", "Share nothing"])  # the boards of a private team start private
         self.assertEqual((result["buttons"], result["first"]), (["Share none of them", "Share all 2", "Choose..."], "Share none of them"))
         self.assertEqual(result["list"], ["W1 Ticked one", "W2 Ticked two"])
-        self.assertIn({"answer": "new-only"}, result["sent"])
-        self.assertIn({"answer": "choose", "cards": ["p1"]}, result["sent"])
+        stood = [{"session": "", "cards": ["p1", "p2", "w3"]}]
+        self.assertIn({"answer": "new-only", "seen": stood}, result["sent"])
+        self.assertIn({"answer": "choose", "cards": ["p1"], "seen": stood}, result["sent"])
 
     def test_a_card_that_followed_a_team_left_does_not_say_tracking(self):
         track = {"member": "alice", "card": "a12", "filter": {"kind": "any"}, "label": "W12"}

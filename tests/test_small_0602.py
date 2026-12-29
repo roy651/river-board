@@ -33,12 +33,21 @@ class AnswerTest(BoardsCase):
             self.presses("w%d" % no, "set", no=no, title=title, **more)
         self.asks_again()
 
+    def share(self, answer, private=(), seen=None, **more):
+        """The answer as the page sends it: `seen` is where the cards stand now, unless the test says otherwise."""
+        self.link.share(dict({"answer": answer, "private": list(private), "seen": self.seen() if seen is None else seen}, **more))
+
+    def seen(self):
+        boards = {"Hiring": {"area": "h"}, "Web shop": {"area": "w"}, "Servers": {"area": "s"}}
+        cards = {card_id: doc["data"] for card_id, doc in self.store.docs["streams"].items()}
+        return [dict(boards.get(card.get("area")) or {"session": card.get("owner", "")}, cards=[card_id]) for card_id, card in cards.items()]
+
     def asks_again(self, ask="join", **state):
         self.link.update_state(sharing=None, ask=ask, joining=True, **state)
 
     def test_the_cards_of_a_private_board_stay_and_the_others_go(self):
         self.assertEqual(self.on_team(), [])
-        self.link.share({"answer": "all", "private": [{"area": "h"}]})
+        self.share("all", [{"area": "h"}])
         self.assertEqual(self.tick_of("w1", "w2", "w3", "w4", "w5"), [BY_BOARD, NONE, NONE, OWN, BY_BOARD])
         self.assertEqual((self.on_team(), self.store.private_boards["areas"]), (["w2", "w3"], {"h": ["Hiring"]}))
         self.write("w6", "set", no=6, title="Six", area="Hiring")
@@ -49,12 +58,12 @@ class AnswerTest(BoardsCase):
     def test_every_answer_with_every_kind_of_board(self):
         for answer, seen in (("all", ["w1", "w2", "w5"]), ("new-only", []), ("choose", ["w2"])):
             with self.subTest(answer):
-                self.link.share({"answer": answer, "cards": ["w2", "w3"], "private": [{"session": "ops"}]})
+                self.share(answer, [{"session": "ops"}], cards=["w2", "w3"])
                 self.assertEqual((self.on_team(), self.tick_of("w3")), (seen, BY_BOARD))
                 self.setUp()
 
     def test_the_boards_tick_and_not_the_persons_stands_on_a_card_after_new_only(self):
-        self.link.share({"answer": "new-only", "private": [{"area": "h"}]})
+        self.share("new-only", [{"area": "h"}])
         self.assertEqual(self.tick_of("w1", "w2", "w4"), [BY_BOARD, OWN, OWN])
 
     def test_a_board_private_from_before_stays_private_unsaid(self):
@@ -65,11 +74,11 @@ class AnswerTest(BoardsCase):
     def test_a_private_team(self):
         self.asks_again("ticked", visibility="private")
         self.presses("w2", private=False)
-        self.link.share({"answer": "all", "private": [{"area": "h"}]})
+        self.share("all", [{"area": "h"}])
         self.assertEqual((self.on_team(), self.tick_of("w5")), (["w2"], BY_BOARD))
 
     def test_a_break_at_any_place_shares_nothing(self):
-        answer = {"answer": "all", "private": [{"area": "h"}]}
+        answer = {"answer": "all", "private": [{"area": "h"}], "seen": self.seen()}
         persist = board_server.Store.persist
 
         def breaks(store, collection, doc_id, doc):
@@ -93,17 +102,54 @@ class AnswerTest(BoardsCase):
         class Stopped(BaseException):
             pass
         with mock.patch.object(board_server.Store, "persist", side_effect=Stopped), self.assertRaises(Stopped):
-            self.link.share({"answer": "all", "private": [{"area": "h"}]})
+            self.share("all", [{"area": "h"}])
         self.again()
         self.assertEqual((self.on_team(), self.link.sharing_info()["sharing"]), ([], "asking"))
         self.link.share({"answer": "all"})
         self.assertEqual((self.on_team(), self.tick_of("w1", "w5")), (["w2", "w3"], [BY_BOARD, BY_BOARD]))
 
-    def test_a_board_that_is_gone_refuses_the_whole_answer(self):
-        for wrong in ([{"area": "h"}, {"area": "gone"}], [{}], ["h"], "h"):
+    def test_what_makes_no_sense_is_refused_and_leaves_the_question_open(self):
+        for wrong in ({"private": [{}]}, {"private": ["h"]}, {"private": "h"}, {"seen": "h"}, {"seen": [{"area": "h"}]}):
             with self.subTest(wrong), self.assertRaises(Refused):
-                self.link.share({"answer": "all", "private": wrong})
+                self.link.share(dict({"answer": "all", "private": [{"area": "h"}], "seen": self.seen()}, **wrong))
+        with self.assertRaises(Refused):
+            self.link.share({"answer": "all", "private": [{"area": "h"}]})  # without what the person saw
         self.assertEqual((self.on_team(), self.link.sharing_info()["sharing"], self.tick_of("w1")), ([], "asking", NONE))
+
+    CAME, MADE = "It came from another board while you chose what your team sees. It stays private.", "It was made while you chose what your team sees. It stays private."
+
+    def test_a_card_that_moved_or_was_made_since_stays_private_and_says_why(self):
+        for answer in ("all", "choose"):
+            with self.subTest(answer):
+                seen = self.seen()
+                self.presses("w1", area="Web shop")                             # from the board chosen as Private
+                self.write("w2", area=None, owner="ops")                       # from one public board to another
+                self.write("w6", "set", no=6, title="Six", area="Web shop")
+                self.share(answer, [{"area": "h"}], seen=seen, cards=["w1", "w2", "w3", "w6"])
+                self.assertEqual((self.on_team(), self.tick_of("w1", "w2", "w6")), (["w3"], [OWN, OWN, OWN]))
+                self.assertEqual([self.said(one) for one in ("w1", "w2", "w3", "w6")], [[self.CAME], [self.CAME], [], [self.MADE]])
+                self.setUp()
+
+    def test_a_board_that_was_removed_since(self):
+        seen = self.seen()
+        self.areas(("w", "Web shop", "home"), ("s", "Servers", "ops"))
+        self.share("all", [{"area": "h"}], seen=seen)
+        self.assertEqual((self.on_team(), self.tick_of("w1", "w5"), self.said("w1"), self.said("w4")), (["w2", "w3"], [OWN, OWN], [self.CAME], []))
+
+    def test_a_session_that_is_not_there(self):
+        seen = [{"session": "nobody", "cards": ["w1"]}, {"area": "w", "cards": ["w2"]}]
+        self.share("all", [{"session": "nobody"}], seen=seen)
+        self.assertEqual(self.on_team(), ["w2"])
+
+    def test_a_card_that_was_public_becomes_private_with_new_only_and_when_it_is_not_ticked(self):
+        for ask, visibility in (("restore", "public"), ("restore", "private"), ("public", "public"), ("join", "public"), ("ticked", "private")):
+            for answer, seen in (("new-only", []), ("choose", ["w2"])):
+                with self.subTest(ask=ask, visibility=visibility, answer=answer):
+                    self.presses("w2", private=False)
+                    self.link.update_state(sharing=None, ask=ask, joining=ask in ("join", "ticked"), visibility=visibility)
+                    self.share(answer, cards=["w2"])
+                    self.assertEqual((self.on_team(), self.tick_of("w5")), (seen, OWN))
+                    self.setUp()
 
 
 class JoinTest(PrivateCase):
@@ -116,12 +162,15 @@ class JoinTest(PrivateCase):
         for no, title, more in ((1, "Quince", {"area": "Salaries"}), (2, "Walnut", {"area": "Photos"}), (3, "Lemon", {})):
             self.write(self.cara, "streams", "c%d" % no, no=no, title=title, state="idle", **more)
 
+    def stood(self):
+        return [{"area": self.own["Salaries"], "cards": ["c1"]}, {"area": self.own["Photos"], "cards": ["c2"]}, {"session": "", "cards": ["c3"]}]
+
     def test_nothing_goes_before_the_answer_and_nothing_of_the_private_board_after_it(self):
         self.assertEqual(self.cara.call("GET", "/api/team")[1]["link"]["sharing"], "asking")
         self.restarted(self.cara)
         self.until(lambda: self.cara.team_state() == "connected")
         self.assertEqual([word for word in ("Quince", "Walnut", "Lemon", "Salaries") if self.wire.has(word)], [])
-        self.page("/api/team/share", member=self.cara, answer="all", private=[{"area": self.own["Salaries"]}])
+        self.page("/api/team/share", member=self.cara, answer="all", private=[{"area": self.own["Salaries"]}], seen=self.stood())
         self.until(lambda: self.on_server("Walnut") and self.on_server("Lemon"), 20)
         self.write(self.cara, "streams", "c4", no=4, title="Medlar", area="Salaries", state="idle")
         self.write(self.cara, "streams", "c5", no=5, title="Cherry", area="Photos", state="idle")
@@ -130,7 +179,7 @@ class JoinTest(PrivateCase):
 
     def test_a_way_to_the_team_that_is_cut_in_between(self):
         self.wire.cuts()
-        self.page("/api/team/share", member=self.cara, answer="all", private=[{"area": self.own["Salaries"]}])
+        self.page("/api/team/share", member=self.cara, answer="all", private=[{"area": self.own["Salaries"]}], seen=self.stood())
         self.restarted(self.cara)
         self.assertEqual([self.cara.card(one).get("privateBy") for one in ("c1", "c2")], ["board", None])
         self.wire.cut.clear()
@@ -139,9 +188,22 @@ class JoinTest(PrivateCase):
 
     def test_only_a_press_on_the_page_makes_a_board_private(self):
         place = [{"area": self.own["Salaries"]}]
-        self.page("/api/team/share", 403, origin=False, member=self.cara, answer="new-only", private=place)
-        self.page("/api/team/share", 403, member=self.cara, answer="new-only", private=place, page=False)
+        self.page("/api/team/share", 403, origin=False, member=self.cara, answer="new-only", private=place, seen=self.stood())
+        self.page("/api/team/share", 403, member=self.cara, answer="new-only", private=place, seen=self.stood(), page=False)
         self.assertEqual(self.cara.call("GET", "/api/team")[1]["link"]["sharing"], "asking")
+
+    @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
+    @unittest.skipIf(os.name == "nt", "the browser is driven over a pipe")
+    def test_a_session_moves_a_card_away_from_a_board_chosen_as_private(self):
+        page = Person(self, self.cara, "Cara")
+        page.click('[id^="tab-t:"]')
+        page.click('[id="pickPrivate-a:%s"]' % self.own["Salaries"])
+        self.assertEqual(self.cara.cli("update", "streams", "c1", "--data", json.dumps({"area": "Photos"})).returncode, 0)
+        page.until('document.getElementById("consentStays") && document.getElementById("consentStays").textContent === "1 card that came from a private board stays private."')
+        page.click("#consent-all")
+        self.until(lambda: self.on_server("Walnut") and self.on_server("Lemon"), 20)
+        self.assertEqual((self.cara.card("c1")["area"], self.cara.card("c1")["private"]), ("Photos", True))
+        self.assertEqual([word for word in ("Quince", "Salaries") if self.wire.has(word)], [])
 
     @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
     @unittest.skipIf(os.name == "nt", "the browser is driven over a pipe")
@@ -161,7 +223,8 @@ class JoinTest(PrivateCase):
 class QuestionTest(WaysCase):
     ROWS = """const box = document.getElementById("teamConsent"); return [...box.querySelectorAll(".boardpicks .pickname")].map(name => [name.textContent, name.nextSibling.textContent, [...name.nextSibling.nextSibling.children].filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.textContent).join()]);"""
     CHOICES = 'return [...document.querySelectorAll("#teamConsent .choice button")].map(b => b.textContent);'
-    SENT = 'return calls.filter(c => c[0] === "share").map(c => c[1]);'
+    SENT = 'return calls.filter(c => c[0] === "share").map(c => { const { seen, ...rest } = c[1]; return rest; });'
+    SEEN = 'return calls.filter(c => c[0] === "share").map(c => Object.fromEntries(c[1].seen.map(one => ["area" in one ? "a:" + one.area : "s:" + one.session, one.cards])));'
 
     def asked(self, boards=(), ask="join", private=(), streams=None, **link):
         """The page with the home session's own board and these, a card on each and two on the home board."""
@@ -233,15 +296,75 @@ class QuestionTest(WaysCase):
                     self.assertEqual([row[2] for row in page.run(self.ROWS)], ["Public", "Private", "Public"])
                     self.assertEqual(page.run('return document.getElementById("teamConsent").textContent.includes("Public: your team sees the cards you make public.");'), visibility == "private")
 
-    def test_a_board_that_goes_away_asks_for_a_new_look(self):
+    STAYS = 'const line = document.getElementById("consentStays"); return line && line.textContent;'
+
+    def test_the_cards_of_a_board_that_was_removed_stay_private(self):
         page = self.asked(["Hiring", "Web shop"])
         page.click('[id="pickPrivate-a:b0"]')
-        page.click('[id="pickPrivate-a:b1"]')
-        page.run('state.meta.find(m => m.id === "areas").areas.shift(); delete state.streams.find(s => s.id === "b0").area; render();')
-        self.assertEqual(page.run(self.ROWS), [["home", "3 cards", "Public"], ["Web shop", "1 card", "Public"]])
-        self.assertEqual(page.run('return document.querySelector("#teamConsent .err").textContent;'), "Your boards have changed. Choose again.")
-        page.click('[id="pickPrivate-a:b1"]')
-        self.assertEqual(page.run('return document.querySelectorAll("#teamConsent .err").length;'), 0)
+        gone = 'state.meta.find(m => m.id === "areas").areas.shift(); delete state.streams.find(s => s.id === "b0").area; render();'
+        page.run(gone)
+        self.assertEqual((page.run(self.ROWS), page.run(self.STAYS)), ([["home", "3 cards", "Public"], ["Web shop", "1 card", "Public"]], "1 card that came from a private board stays private."))
+        page.press("Choose...")
+        self.assertEqual(page.run('return document.querySelectorAll("#teamConsent input").length;'), 3)
+        page.click("#consent-all")
+        self.assertEqual((page.run(self.SENT), page.run(self.SEEN)), ([{"answer": "all"}], [{"s:": ["w1", "w2"], "a:b0": ["b0"], "a:b1": ["b1"]}]))
+        # On a private team a board starts as Private: nobody pressed it, and its cards stay back as well.
+        streams = [card("w1", 1, "idle", private=False), card("b0", 3, "idle", area="Hiring", private=False)]
+        page = self.asked(["Hiring"], ask="ticked", streams=streams, visibility="private")
+        page.click('[id="pickPublic-s:"]')
+        page.run(gone)
+        self.assertEqual((page.run(self.ROWS), page.run(self.CHOICES), page.run(self.STAYS)), ([["home", "2 cards, 1 public", "Public"]], ["Share none of them", "Share it", "Choose..."], "1 card that came from a private board stays private."))
+        page.press("Share it")
+        self.assertEqual(page.run(self.SEEN), [{"s:": ["w1"], "a:b0": ["b0"]}])
+
+    def test_a_board_made_public_again_in_the_question_frees_its_cards(self):
+        page = self.asked(["Hiring", "Web shop"])
+        page.click('[id="pickPrivate-a:b0"]')
+        page.run('state.streams.find(s => s.id === "b0").area = "Web shop"; render();')
+        self.assertIsNotNone(page.run(self.STAYS))
+        page.click('[id="pickPublic-a:b0"]')
+        self.assertIsNone(page.run(self.STAYS))
+        page.press("Share all my cards")
+        self.assertEqual(page.run(self.SEEN), [{"s:": ["w1", "w2"], "a:b1": ["b0", "b1"]}])
+
+    def test_the_words_of_a_private_team_after_a_restore(self):
+        streams = [card("w1", 1, "idle", private=False), card("w2", 2, "idle")]
+        page = self.asked(ask="restore", streams=streams, visibility="private")
+        self.assertEqual((page.run(self.ROWS), page.run(self.CHOICES)), ([["home", "2 cards, 1 public", "Public"]], ["Share none of them", "Share it", "Choose..."]))
+
+    def test_an_archived_card_that_is_public_is_counted_alike_everywhere(self):
+        streams = [card("w1", 1, "idle", private=False), card("w2", 2, "done", archived=True, private=False)]
+        page = self.asked(ask="ticked", streams=streams, visibility="private")
+        page.click('[id="pickPublic-s:"]')
+        self.assertEqual((page.run(self.ROWS), page.run(self.CHOICES)[1]), ([["home", "2 cards, 2 public", "Public"]], "Share all 2"))
+        page.press("Choose...")
+        self.assertEqual(page.run('return [...document.querySelectorAll("#teamConsent label")].map(l => l.textContent.trim());'), ["W1 Card w1", "W2 Card w2 (archived)"])
+
+    def test_a_home_session_without_a_name_cannot_make_its_board_private(self):
+        page = self.asked(ask="ticked", streams=[card("w1", 1, "idle", private=False)], visibility="private")
+        page.run('listening.home = ""; listening.sessions = []; render();')
+        self.assertEqual((page.run(self.ROWS)[0][1:], page.run('return document.getElementById("pickPrivate-s:").disabled;')), (["1 card, 1 public", "Public"], True))
+        page.press("Share none of them")
+        self.assertEqual((page.run(self.SENT), page.run(self.SEEN)), ([{"answer": "new-only"}], [{"s:": ["w1"]}]))
+
+    def test_the_line_under_public_and_private(self):
+        page = self.asked(["Hiring"])
+        page.run('window.board.whoSees = {}; render();')
+        words = lambda visibility, sharing: page.run("Object.assign(team.link, { visibility: '%s', sharing: '%s' }); return [visibilityWords(false), visibilityWords(true)];" % (visibility, sharing))
+        waits = " Nothing is shared before you answer the question on the team's tab."
+        public, private, only = "Your team sees the cards. You can make single cards private.", "Your team sees only the cards you make public.", "Only you see the cards."
+        self.assertEqual([words("public", "on"), words("private", "on"), words("public", "asking"), words("private", "asking")], [[public, only], [private, only], [public + waits, only], [private + waits, only]])
+        # In the form for a new board, and in a board's panel.
+        page.run('Object.assign(team.link, { visibility: "private", sharing: "on" }); render();')
+        page.click("#newStream")
+        page.click("#addArea")
+        self.assertEqual(page.run('return document.getElementById("areaSeesWords").textContent;'), private)
+        page.run('const pick = document.getElementById("areaSees"); pick.value = "me"; pick.dispatchEvent(new Event("change"));')
+        self.assertEqual(page.run('return document.getElementById("areaSeesWords").textContent;'), only)
+        page.key("Escape")
+        page.click('[id="tab-a:b0"]')
+        page.click('[id="info-a:b0"]')
+        page.until('document.getElementById("placeSees").textContent.endsWith("' + private + '")')
 
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
@@ -290,6 +413,26 @@ class ForwardTest(WaysCase):
         page.click("#stepForward")
         page.wait(400)
         self.assertEqual((sorted(page.open_cards()), page.run(self.ARROWS)), (["w3", "w4"], ["on", "grey"]))
+
+    def test_a_card_deleted_since_is_no_way_ahead(self):
+        for view in ("stacked", "split"):
+            with self.subTest(view):
+                page = Still(self, self.cards())
+                page.view(view)
+                page.press_card("w3")
+                page.press_card("w4")
+                if view == "stacked":
+                    page.press_card("w3")  # closed, so that w4 alone is open there
+                    page.press_card("w1")
+                page.back(-1)
+                self.app(page)
+                self.assertEqual(page.run(self.ARROWS)[1], "on")
+                gone = "w1" if view == "stacked" else "w4"
+                page.run('state.streams = state.streams.filter(s => s.id !== "%s"); render(); drawSteps();' % gone)
+                before = page.open_cards()
+                self.assertEqual((page.run(self.ARROWS)[1] in ("grey", "none"), page.open_cards()), (True, before))
+                page.run("history.forward(); await new Promise(done => setTimeout(done, 300));")  # the browser's own key
+                self.assertEqual(page.open_cards(), before)
 
     def test_a_tab_of_the_browser_has_no_arrows(self):
         page = Still(self, self.cards())

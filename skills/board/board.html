@@ -1294,7 +1294,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
   <form class="newform" id="newForm" hidden>
     <label class="sub" for="nsTitle" id="nsHeading">New work stream</label>
     <input class="line" id="nsTitle" type="text" maxlength="90" placeholder="A short title that will stay">
-    <label class="check" id="nsPrivateRow" hidden title="Teammates do not see a private card, nor the cards under it. The check for secrets before sharing catches known shapes only."><input type="checkbox" id="nsPrivate"> <span id="nsPrivateWords">Private: only you see it</span></label>
+    <label class="check" id="nsPrivateRow" hidden title="Only you see a private card and the cards under it. The check for secrets before sharing catches known shapes only."><input type="checkbox" id="nsPrivate"> <span id="nsPrivateWords">Private: only you see it</span></label>
     <div class="stack" id="nsAreaRow" hidden>
       <label class="sub" for="nsArea">Board</label>
       <select class="line" id="nsArea"></select>
@@ -5034,7 +5034,7 @@ function teamChanged(link) {
   }
   if (before === undefined || before === key) return;
   leaveDiscs(before);
-  Object.assign(teamForm, { inviteName: "", inviteRole: "member", made: null, invites: null, choosing: null, boards: null, boardsChanged: false, area: "", areasError: "", rolesError: "" }, NOTHING_ENDS);
+  Object.assign(teamForm, { inviteName: "", inviteRole: "member", made: null, invites: null, choosing: null, boards: null, stands: null, area: "", areasError: "", rolesError: "" }, NOTHING_ENDS);
   Object.assign(teamView, { overview: null, all: null, panel: null, card: null, gone: "", track: null, waitOn: null, insights: undefined, insightsAt: null, decisions: "" });
   Object.assign(teamView.filter, { people: [], states: [], area: "", text: "", tracked: false, count: "" });
   Object.assign(serverForm, { rename: null, teams: null, error: "", passes: null, made: null, closing: "", closeName: "" });
@@ -5641,7 +5641,7 @@ function seenThen(asked, name) {
   return ["Your team will see the cards on " + name + (asked.people.length ? ": " + allNames(asked.people) + "." : ". Nobody else is on it yet."),
     cards.length ? plural(cards.length, "card") + (cards.length === 1 ? " becomes" : " become") + " visible: " + labels.join(", ") + (cards.length > SHOWN ? " and " + (cards.length - SHOWN) + " more" : "") + "." : "No card becomes visible now.",
     asked.held ? plural(asked.held, "card") + (asked.held === 1 ? " looks" : " look") + " like holding a secret, or too large, and " + (asked.held === 1 ? "stays" : "stay") + " back until you look at it." : "",
-    asked.own ? plural(asked.own, "card") + " with your own Private tick " + (asked.own === 1 ? "stays" : "stay") + " private." : "",
+    asked.own ? plural(asked.own, "card") + " that you made private yourself " + (asked.own === 1 ? "stays" : "stay") + " private." : "",
     team.link.sharing === "asking" ? "Nothing goes out before you answered the question on the team's tab." : ""];
 }
 // The press on "Public" or "Private" in a board's panel.
@@ -6776,7 +6776,7 @@ function shareMarks(s, isOpen) {
   if (!sharingShown() || s.team || s.archived) return [];
   const marks = [], block = sharedBlock(s), mark = (team.link.marks || {})[s.id];
   if (isOpen && boardsTick(s)) { const m = el("span", "sharemark quiet", boardsTick(s)); m.title = "Private: only you see the cards on this board."; marks.push(m); }
-  if (block.startsWith("private through")) { const m = el("span", "sharemark quiet", block); m.title = "Teammates do not see this card while its parent is private."; marks.push(m); }
+  if (block.startsWith("private through")) { const m = el("span", "sharemark quiet", block); m.title = "Only you see this card while its parent is private."; marks.push(m); }
   if (mark) { const m = el("span", "sharemark", mark.status === "removal pending" ? "removal pending" : "not shared"); m.title = shareMarkText(mark); marks.push(m); }
   return marks;
 }
@@ -7931,7 +7931,8 @@ function placeSees(place) {
 }
 // What Public and Private mean for a board. On a team whose cards are private by default a card needs the person's tick on a public board too.
 function visibilityWords(isPrivate) {
-  return isPrivate ? "Only you see the cards." : team.link.visibility === "private" ? "Your team sees only the cards you make public." : "Your team sees the cards. You can make single cards private.";
+  return isPrivate ? "Only you see the cards." : (team.link.visibility === "private" ? "Your team sees only the cards you make public." : "Your team sees the cards. You can make single cards private.")
+    + (team.link.sharing === "asking" ? " Nothing is shared before you answer the question on the team's tab." : "");
 }
 // Rename, Give to another session (an area's, while the page knows another session) and Remove (not for the home session), or the
 // form that one of them opened. A button stays through a drawing that changes nothing in it (drawPlacePanel), so what it needs of
@@ -9919,11 +9920,17 @@ window.addEventListener("popstate", (ev) => {
   if (!place) { drawSteps(); return; }
   // A card that was opened and closed again leaves two places that look the same: a press that shows nothing new goes one step on. Not so right after a link, whose jump
   // may only begin.
-  const showsNothing = looksOf(place) === looksOf(left) && !(isBack && was.target && Date.now() - steppedAt < JUMP_BEGINS_MS);
+  const showsNothing = isGone(place) || looksOf(place) === looksOf(left) && !(isBack && was.target && Date.now() - steppedAt < JUMP_BEGINS_MS);
   if (showsNothing && (!isBack || stepLine.indexOf(stepAt.step) > 0)) history.go(isBack ? -1 : 1); else goToStep(place);
   drawSteps();
 });
-function looksOf(place) { const { at, split, y, query, team, key } = place; return JSON.stringify([key, query, team, split ? [at.card, at.cardTab, at.pane] : [at.open, y]]); }
+function looksOf(place) { const { at, split, y, query, team, key } = place; return JSON.stringify([key, query, team, split ? [at.card, at.cardTab, at.pane] : [at.open && Object.fromEntries(Object.entries(at.open).filter(([id]) => isThere(id))), y]]); }
+// A card that was deleted since is no place to go to. A discussion may only not be read yet.
+function isThere(id) { return id.startsWith(DISC) || state.streams.some(s => s.id === id); }
+function isGone(place) {
+  const { at, split, team } = place, open = Object.keys(at.open || {});
+  return !team && (split ? !!at.card && !isThere(at.card) : open.length > 0 && !open.some(isThere));
+}
 window.addEventListener("pagehide", () => {
   if (state.loaded < COLLECTIONS.length) return;
   steps.set(stepAt.step, placeNow());
@@ -9934,7 +9941,7 @@ window.addEventListener("pagehide", () => {
 const asApp = window.matchMedia("(display-mode: standalone), (display-mode: window-controls-overlay)"), stepBack = document.getElementById("stepBack"), stepForward = document.getElementById("stepForward");
 function drawSteps() {
   const isApp = asApp.matches || navigator.standalone === true, line = isApp ? stepLine : [], at = line.indexOf(stepAt.step), now = line.length > 1 && state.loaded >= COLLECTIONS.length ? looksOf(placeNow()) : "";
-  const leads = (way) => way.some(step => !steps.has(step) || looksOf(steps.get(step)) !== now), isBack = leads(line.slice(0, Math.max(0, at))), isAhead = leads(line.slice(at + 1)), off = !isBack && !isAhead;
+  const leads = (way) => way.some(step => !steps.has(step) || !isGone(steps.get(step)) && looksOf(steps.get(step)) !== now), isBack = leads(line.slice(0, Math.max(0, at))), isAhead = leads(line.slice(at + 1)), off = !isBack && !isAhead;
   stepBack.disabled = !isBack; stepForward.disabled = !isAhead;
   if (stepBack.hidden === off) return;
   stepBack.hidden = stepForward.hidden = off; fitHeader();
@@ -10791,7 +10798,7 @@ let teamOn = false;
 // `closeName` is what is typed in it. `linkAsk`: the link that the last press was about, {act: "remove", "renew" or "copy", kind, id}; the first two ask before they do
 // it. `linkDone`: {kind, text}, what was done to a link. `endError`: why the last press on any of these did nothing.
 const NOTHING_ENDS = { removing: "", removed: "", closing: false, closeName: "", linkAsk: null, linkDone: null, endError: "" };
-const teamForm = Object.assign({ link: "", inviteName: "", inviteRole: "member", made: null, invites: null, invitesOld: false, canRemove: false, choosing: null, boards: null, boardsChanged: false, area: "", areasError: "", rolesError: "" }, NOTHING_ENDS);
+const teamForm = Object.assign({ link: "", inviteName: "", inviteRole: "member", made: null, invites: null, invitesOld: false, canRemove: false, choosing: null, boards: null, stands: null, area: "", areasError: "", rolesError: "" }, NOTHING_ENDS);
 const TEAM_TABS = [["cards", "Cards"], ["people", "People"], ["insights", "Insights"], ["settings", "Settings"]];
 // What the Team page shows. `all`: every teammate's list forms by member id (null until read). `panel`: the card open in
 // the side panel, {member, id}, and `card` its whole form as the copy holds it. `track`: the open Track form {member,
@@ -11146,16 +11153,16 @@ function shortStamp(ms) { return showTime(ms, showTime(ms, "day") === showTime(D
 // and after the admin switched the team from private to public. Nothing new is shared until it is answered.
 function consentParts(link) {
   const box = el("div", "consent"); box.id = "teamConsent";
-  const onlyTicked = link.ask === "ticked", ticked = link.ticked || 0, places = boardTabs();  // on a private team only the cards ticked public are in question
-  const picks = teamForm.boards || (teamForm.boards = {}), changed = Object.keys(picks).some(key => picks[key] && !places.some(p => p.key === key));
-  if (changed) { teamForm.boards = {}; teamForm.boardsChanged = true; return consentParts(link); }  // its cards may stand on another board now
+  const onlyPublic = link.visibility === "private", ticked = link.ticked || 0, places = boardTabs();  // on a private team only the cards made public are in question
+  noteStands(link);
   const why = { restore: "This board was restored from a snapshot, so a card may have lost its Private tick.", public: "The admin made the team's cards public by default.",
     ticked: "Your team sees only the cards you make public. " + (ticked === 1 ? "One card is" : ticked + " cards are") + " public from before you joined." }[link.ask] || "Your team's cards are public by default.";
   box.append(el("div", null, why + " Nothing is shared until you answer."));
-  if (teamForm.boardsChanged) { const line = el("div", "err", "Your boards have changed. Choose again."); line.setAttribute("role", "status"); box.append(line); }
   const list = el("div", "boardpicks");
   for (const place of places) list.append(...boardPick(link, place));
-  box.append(el("div", "sub", places.length === 1 ? "Your board" : "Your boards"), list, el("div", "hint", "Public: your team sees " + (link.visibility === "private" ? "the cards you make public" : "the cards") + ". Private: only you."));
+  box.append(el("div", "sub", places.length === 1 ? "Your board" : "Your boards"), list, el("div", "hint", "Public: your team sees " + (onlyPublic ? "the cards you make public" : "the cards") + ". Private: only you."));
+  const stays = state.streams.filter(s => !s.team && !s.archived && !ownPrivate(s) && teamForm.stands[s.id] !== tabOf(s)).length;
+  if (stays) { const line = el("div", "hint", plural(stays, "card") + " that came from a private board " + (stays === 1 ? "stays" : "stay") + " private."); line.id = "consentStays"; line.setAttribute("role", "status"); box.append(line); }
   const isShared = places.filter(p => !pickedPrivate(link, p.key)), choice = (label, text, answer) => {
     const row = el("div", "choice"), b = el("button", answer === "new-only" ? "primary" : null, label); b.id = "consent-" + answer;
     b.addEventListener("click", () => {
@@ -11166,15 +11173,15 @@ function consentParts(link) {
   };
   if (!isShared.length) { box.append(choice("Share nothing", "Every board you have now is private. You can change one later in its panel, the i on its tab.", "new-only")); return box; }
   box.append(el("div", "sub", "The cards that are there now" + (isShared.length < places.length ? ", on your public " + (isShared.length === 1 ? "board" : "boards") : "")));
-  if (onlyTicked) {
+  if (onlyPublic) {
     const count = state.streams.filter(s => mayGo(link, s)).length;
     box.append(count ? choice("Share none of them", "They become private. You make public again what this team may see.", "new-only") : choice("Share nothing", "This team sees what you make public from now on.", "new-only"));
-    if (count) box.append(choice(count === 1 ? "Share it" : "Share all " + count, "This team sees the cards that are public.", "all"), choice("Choose...", "A list of them, all unticked.", "choose"));
+    if (count) box.append(choice(count === 1 ? "Share it" : "Share all " + count, "Your team sees the cards that are public.", "all"), choice("Choose...", "A list of them, all unticked. What you do not tick becomes private.", "choose"));
   } else {
     if (ticked && link.ask === "join") box.append(el("div", "hint", (ticked === 1 ? "The card you made public before counts" : "The " + ticked + " cards you made public before count") + " as any other here: this may be another team."));
-    box.append(choice("Share new cards only", "The cards that are there become private. " + (link.visibility === "private" ? "New ones too, until you make one public." : "New ones are public."), "new-only"),
+    box.append(choice("Share new cards only", "The cards that are there become private. New ones are public.", "new-only"),
       choice("Share all my cards", "Open and done cards, not archived ones, not team notes.", "all"),
-      choice("Choose...", "A list of your cards, all unticked.", "choose"),
+      choice("Choose...", "A list of your cards, all unticked. What you do not tick becomes private.", "choose"),
       el("div", "hint", "New cards under an existing private card stay private with it."));
   }
   if (teamForm.choosing) box.append(...chooseCards(link));
@@ -11182,34 +11189,43 @@ function consentParts(link) {
 }
 // Whether the board with this tab becomes private with the answer. One that is private stays so. The others start as the team's default says, but for a
 // question that comes later than the join: a board that is the team's stays the team's there, until the person says otherwise.
-function pickedPrivate(link, key) { const picks = teamForm.boards || {}; return isPrivateBoard(key) || (key in picks ? picks[key] : link.ask === "ticked"); }
+// The home session's own board cannot become private before that session has a name.
+function pickedPrivate(link, key) { const picks = teamForm.boards || {}; return isPrivateBoard(key) || !(key === HOME_TAB && !listening.home) && (key in picks ? picks[key] : link.ask === "ticked"); }
+// Which board each card counts as on: the one it stands on, but a card that left a board chosen as Private while the question was open still counts as there, also when
+// that board was removed. The answer goes out with it, and the board's server keeps private each card that stands elsewhere by then (board_team.share).
+function noteStands(link) {
+  const before = teamForm.stands || {};
+  teamForm.stands = Object.fromEntries(state.streams.filter(s => !s.team).map(s => [s.id, before[s.id] && pickedPrivate(link, before[s.id]) ? before[s.id] : tabOf(s)]));
+}
 // A board in the question: its name, its cards, and Public or Private.
 function boardPick(link, place) {
-  const cards = state.streams.filter(s => !s.archived && !s.team && tabOf(s) === place.key), open = cards.filter(s => s.private === false).length, was = isPrivateBoard(place.key), isPrivate = pickedPrivate(link, place.key);
-  const name = el("span", "pickname", place.name), count = el("span", "hint", plural(cards.length, "card") + (link.ask === "ticked" ? ", " + open + " public" : "")), both = el("span", "opts"); name.title = place.name;
+  const onlyPublic = link.visibility === "private", cards = state.streams.filter(s => !s.team && tabOf(s) === place.key && (!s.archived || onlyPublic && s.private === false)), open = cards.filter(s => s.private === false && teamForm.stands[s.id] === place.key).length, was = isPrivateBoard(place.key), isPrivate = pickedPrivate(link, place.key);
+  const name = el("span", "pickname", place.name), count = el("span", "hint", plural(cards.length, "card") + (onlyPublic ? ", " + open + " public" : "")), both = el("span", "opts"); name.title = place.name;
   both.setAttribute("role", "group"); both.setAttribute("aria-label", "Visibility of " + place.name);
   both.append(...[["Public", false], ["Private", true]].map(([label, makes]) => {
-    const b = el("button", "opt", label); b.type = "button"; b.id = "pick" + label + "-" + place.key; b.setAttribute("aria-pressed", String(isPrivate === makes)); b.disabled = was && !makes;
-    if (b.disabled) b.title = "This board is private already. Make it public in its panel, the i on its tab.";
-    b.addEventListener("click", () => { Object.assign(teamForm, { boardsChanged: false }); teamForm.boards[place.key] = makes; render(); });
+    const b = el("button", "opt", label); b.type = "button"; b.id = "pick" + label + "-" + place.key; b.setAttribute("aria-pressed", String(isPrivate === makes)); b.disabled = was ? !makes : makes && !place.session;
+    if (b.disabled) b.title = was ? "This board is private already. Make it public in its panel, the i on its tab." : "This board can become private once a session has opened it.";
+    b.addEventListener("click", () => { teamForm.boards = Object.assign({}, teamForm.boards, { [place.key]: makes }); render(); });
     return b;
   }));
   return [name, count, both];
 }
-// A card that is in question: on a board that stays public, and on a private team one that is ticked public.
-function mayGo(link, s) { return !s.team && !pickedPrivate(link, tabOf(s)) && (link.ask === "ticked" ? s.private === false : !s.archived); }
+// A card that is in question: on a board that stays public, and on a private team one that is public, also an archived one, which can come back.
+function mayGo(link, s) { return !s.team && !pickedPrivate(link, teamForm.stands[s.id]) && (link.visibility === "private" ? s.private === false : !s.archived); }
 // The boards go with the answer, in one press: the board's server makes them private before it shares anything (board_team.share).
 function answerSharing(link, answer, button) {
-  const closed = boardTabs().filter(p => !isPrivateBoard(p.key) && pickedPrivate(link, p.key)).map(target);
-  return teamCall("share", Object.assign(answer, closed.length ? { private: closed } : {}), button).then(() => { Object.assign(teamForm, { choosing: null, boards: null, boardsChanged: false }); return loadTeam(); }, () => {});
+  const closed = boardTabs().filter(p => !isPrivateBoard(p.key) && pickedPrivate(link, p.key)).map(target), stood = {};
+  for (const [id, key] of Object.entries(teamForm.stands)) (stood[key] = stood[key] || []).push(id);
+  const seen = Object.entries(stood).map(([key, cards]) => Object.assign(key.startsWith("a:") ? { area: key.slice(2) } : { session: key.slice(HOME_TAB.length) }, { cards }));  // the home session's own board is ""
+  return teamCall("share", Object.assign(answer, { seen }, closed.length ? { private: closed } : {}), button).then(() => { Object.assign(teamForm, { choosing: null, boards: null, stands: null }); return loadTeam(); }, () => {});
 }
-// The cards to choose from: all of them, or on a private team the ones ticked public before.
+// The cards to choose from: all of them, or on a private team the ones that are public.
 function chooseCards(link) {
     const list = el("div", "stack"), cards = state.streams.filter(s => mayGo(link, s)).sort((a, b) => (a.no || 0) - (b.no || 0) || (a.sub || 0) - (b.sub || 0));
     for (const s of cards) {
       const l = el("label", "check"), tick = el("input"); tick.type = "checkbox"; tick.checked = !!teamForm.choosing[s.id];
       tick.addEventListener("change", () => { teamForm.choosing[s.id] = tick.checked; });
-      l.append(tick, document.createTextNode(" " + (hasNumber(s) ? cardLabel(s) + " " : "") + (s.title || s.id))); list.append(l);
+      l.append(tick, document.createTextNode(" " + (hasNumber(s) ? cardLabel(s) + " " : "") + (s.title || s.id) + (s.archived ? " (archived)" : ""))); list.append(l);
     }
     const share = el("button", "primary", "Share the ticked cards");
     share.addEventListener("click", () => answerSharing(link, { answer: "choose", cards: cards.map(s => s.id).filter(id => teamForm.choosing[id]) }, share));
@@ -11816,7 +11832,7 @@ function yourSharingParts(link) {
 function defaultParts(link) {
   const row = el("div", "row"), other = link.visibility === "private" ? "public" : "private";
   const b = el("button", null, "Make it " + other); b.id = "teamDefault";
-  b.title = other === "public" ? "Every member is asked again before anything of theirs is shared." : "Cards without a tick stop being shared at once.";
+  b.title = other === "public" ? "Every member is asked again before anything of theirs is shared." : "Your team sees only the cards that somebody made public, from then on.";
   b.addEventListener("click", () => { if (confirm("Change the team's visibility to " + other + "?")) teamCall("visibility", { visibility: other }, b).then(() => { teamView.overview = null; loadTeam(); }, () => {}); });
   row.append(el("span", "sub", "Visibility: " + (other === "public" ? "Private" : "Public")), b);
   return [row, el("div", "hint", other === "public" ? "Your team sees only the cards that somebody makes public." : "Your team sees the cards. Everybody can make single cards and boards private.")];
