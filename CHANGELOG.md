@@ -15,6 +15,8 @@ plugin.json has no heading here.
 - **Bold and code show in the text of cards and asks**, as in the Chat. A `**` in a path stays. The phone page shows them too, once your session has published it again.
 - **The board's address alone shows nothing of the board any more.** Before, another user of the same computer who found the address had the whole board. Now your browser has a key: `board.py start` opens the board there, and from then on it opens by itself, also from a bookmark, in a second tab, in the installed app and after an update.
 - **A new address when the old one is taken.** When another program took the board's address while the board was not running, the board opens at a new address with a new key. Make bookmarks and installed apps again then.
+- **Fixed: the board could stand still** when a discussion or a backlog card ended in the moment the page asked for the list, for somebody who uses a colleague's item of knowledge. It gave no answer then until its server was started again. This was so since 0.59.0.
+- **Fixed: a press on a discussion, a backlog card or an item of the team's knowledge** no longer waits while the board reads all cards of the team.
 - **Fixed: a card no longer stands still when its wait ended while it asked you something.** After your last press it goes on by itself, and one whose date has passed falls due. It asks "Go on with this card?" first when you blocked it yourself, when the board runs the agent, or when the card it waited for is gone.
 - **Fixed: a scroll in Session stays.** The page undid it when something new was drawn at that moment, or while older turns were read.
 - **Fixed: an old reminder stays gone.** A card that left parking early does not come back as overdue.
