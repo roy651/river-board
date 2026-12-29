@@ -87,7 +87,10 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
+      # Each in a step of its own: PowerShell goes on after a command that failed, and the step has the result of the last one.
       - name: Tests
-        run: |
-          python -m unittest discover -v -s tests/windows
-          python -m unittest discover -s tests -p test_platform.py
+        run: python -m unittest discover -v -s tests/windows
+
+      - name: Tests of what differs between the systems
+        if: ${{ !cancelled() }}
+        run: python -m unittest discover -s tests -p test_platform.py

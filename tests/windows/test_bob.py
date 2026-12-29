@@ -402,7 +402,7 @@ class LineTest(unittest.TestCase):
         """Each typed as it stands there, but that a server on this machine has the file. The last one asks, and the answer comes from the keyboard."""
         lines = re.search(r"```\n(curl [^`]* -o [^`]*)```", (PLUGIN / "README.md").read_text(encoding="utf-8")).group(1).splitlines()
         self.assertEqual(len(lines), 3)
-        with contextlib.closing(http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Files, directory=str(PLUGIN)))) as server:
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Files, directory=str(PLUGIN))) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             address = re.search(r"https://\S+/main/", lines[0]).group(0)
             code, said = self.machine.start([str(git_bash()), "-c", lines[0].replace(address, "http://127.0.0.1:" + str(server.server_address[1]) + "/")])
