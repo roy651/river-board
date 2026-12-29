@@ -289,6 +289,7 @@ class Session:
         self.ended = ""              # when this process's last turn ended
         self.busy_since, self.busy_at = None, ""   # as the clock of this process counts, and for the page
         self.is_new = False          # the conversation has no turn yet
+        self.version = None          # the one the agent said when it started
         self.environment = None      # of the agent's process, for the hooks the board runs itself (board_handover.py)
         self.turning = False         # from a turn's start to its end
         self.now = None              # the Turn whose prompt runs
@@ -533,7 +534,7 @@ class Session:
         if self.client and not self.client.gone and sid == self.sid and alone == self.alone and prompted <= self.ended:
             return
         self.disconnect()
-        self.alone, self.is_new = alone, False
+        self.alone, self.is_new, self.version = alone, False, None
         executable = self.adapter.cli_executable()
         if not executable:
             raise Hold("missing")
@@ -554,7 +555,7 @@ class Session:
         self.client = board_watch.watched(self, [executable] + self.adapter.DRIVE_COMMAND + (self.adapter.DRIVE_ALONE if alone else []), folder, environment)
         started = self.client.call("initialize", {"protocolVersion": PROTOCOL, "clientInfo": {"name": "river-board", "version": "1"},
                                                   "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False, "elicitation": {"form": {}}}}, START_SECONDS)
-        version = (started.get("agentInfo") or {}).get("version")
+        version = self.version = (started.get("agentInfo") or {}).get("version")
         if (version_tuple(version) or (0, 0)) < self.adapter.DRIVE_MIN_VERSION:
             raise Hold("update", str(version or "older"))
         self.spent, place = None, dict({"cwd": folder, "mcpServers": []}, **self.place_in(folder))
@@ -637,7 +638,7 @@ class Session:
                 print("The board's turn of " + self.name + " failed: " + repr(error), file=sys.stderr, flush=True)
             self.disconnect()
             if turn is None:
-                doubt = self.adapter.version_doubt() if hasattr(self.adapter, "version_doubt") else ""
+                doubt = self.adapter.version_doubt() if not self.version and hasattr(self.adapter, "version_doubt") else ""   # one that started has said its version
                 self.hold(waiting, "failed", (self.adapter.SHORT_NAME + " did not start: " + str(error) + ". " + doubt).rstrip())
             elif self.driver.cut_off(self, waiting) and not turn.started:
                 return 1

@@ -130,7 +130,7 @@ def ask(adapter, driver, task, role, prompt, seconds):
     slot = driver.take_slot()
     if slot is None:
         raise Failed(429, name + " ran " + str(driver.turns_an_hour()) + " turns in the last hour, the most the board starts by itself. Try again later.")
-    folder, client, sid, asked, acted = tempfile.mkdtemp(prefix="river-board-closed-"), None, None, False, False
+    folder, client, sid, asked, acted, version = tempfile.mkdtemp(prefix="river-board-closed-"), None, None, False, False, None
     try:
         client = start(adapter, folder)
         clients.add(client)
@@ -157,7 +157,7 @@ def ask(adapter, driver, task, role, prompt, seconds):
             raise Failed(502, board_unable.in_a_sentence(adapter, why))
         raise Failed(502, name + " could not answer: " + board_unable.words_of(adapter, error.text)[:REASON_MAX].rstrip(".") + ".")
     except (AgentGone, OSError):
-        doubt = adapter.version_doubt() if hasattr(adapter, "version_doubt") else ""
+        doubt = adapter.version_doubt() if not version and hasattr(adapter, "version_doubt") else ""   # one that started has said its version
         raise Failed(502, (name + " ended before it answered. Try again. " + doubt).rstrip())
     finally:
         if not asked:

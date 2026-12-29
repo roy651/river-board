@@ -135,10 +135,15 @@ class ExplainThroughBobTest(test_driver_0420.DriverTest):
         self.says({"say": "x"}, version="2.1.0")
         self.assertEqual(self.explain()[1]["error"], "Explain needs Bob 2.2 or later, and this one is 2.1.0. Update it with npm install -g @ibm/bob@latest, then try again.")
         self.assertEqual(self.started(), 0)
-        for step, said in (({"die": True}, "Bob ended before it answered. Try again. The board needs Bob 2.2 or later, and no file says which version this one is."), ({"error": {"code": -32603, "message": "No coins left."}}, "Bob could not answer: No coins left."),
+        for step, said in (({"die": True}, "Bob ended before it answered. Try again."), ({"error": {"code": -32603, "message": "No coins left."}}, "Bob could not answer: No coins left."),
                            ({"stop": "max_tokens"}, "Bob stopped early: max_tokens."), ({"say": "```\nno"}, "Bob's answer could not be read. Try again.")):
             self.says(step)
             self.assertEqual(self.explain()[1]["error"], said)
+        bob = self.bob / "bin" / "bob"
+        stand_in = bob.read_text()
+        bob.write_text("#!/bin/sh\nexit 1\n")   # as a Bob 1, which does not know `acp`
+        self.assertEqual(self.explain()[1]["error"], "Bob ended before it answered. Try again. The board needs Bob 2.2 or later, and no file says which version this one is.")
+        bob.write_text(stand_in)
         with mock.patch.object(board_explain, "CLOSED_TURN_SECONDS", 0.5):
             self.says({"sleep": 5})
             self.assertEqual(self.explain()[1]["error"], "Bob did not answer within 0.5 seconds. Try again.")
