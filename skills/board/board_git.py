@@ -14,7 +14,7 @@ from pathlib import Path
 
 GIT_SECONDS = 5
 FOLDER, POINTER = ".claude/board", ".claude/board.json"
-TOKENS = ("server.json", "team.json")
+TOKENS = ("server.json", "team.json", "team_links.json")
 
 
 def in_repository(project):
@@ -106,7 +106,8 @@ def tracked_line(project):
     tokens = [name for name in TOKENS if any(path.endswith("/" + name) for path in files)]
     detail = "git tracks " + str(len(files)) + " file" + ("" if len(files) == 1 else "s") + " of this board"
     if tokens:
-        detail += ", among them " + " and ".join(tokens) + ", which " + ("holds a token" if len(tokens) == 1 else "hold tokens") + ": who has it can write to this board"
+        detail += ", among them " + " and ".join(tokens) + ", which " + ("holds a token" if len(tokens) == 1 else "hold tokens") + ": who has " + ("it" if len(tokens) == 1 else "them") + " can " \
+            + " and ".join((["write to this board"] if tokens != ["team_links.json"] else []) + (["join your team"] if "team_links.json" in tokens else []))
     folder = shlex.quote(str(project))
     fix = ("Take them out of git, which leaves the files here: git -C " + folder + " rm -r -q --cached " + FOLDER + " && echo '*' >> " + shlex.quote(str(Path(project) / FOLDER / ".gitignore"))
            + " and commit.")

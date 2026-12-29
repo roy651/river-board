@@ -2006,11 +2006,11 @@ A link that another admin made for somebody you removed still works, until an ad
 **Copying, renewing and removing a link** (since 0.60.1), beside each invite on Team > Settings that nobody used:
 
 - **Copy link**: for a link that this board made. The team's server keeps only a hash, so the board keeps its own links in `.claude/board/team_links.json`, readable by you
-  only, and shows one to a press on the page and to nothing else: no command, agent, snapshot, phone copy or log has it. A link leaves the file when it was used, has run out or was removed, and all of them when you leave the team.
+  only, and shows one to a press on the page and to nothing else: no command, agent, snapshot, phone copy or log has it. A link leaves the file when it was used, has run out or was removed, and all of them when you press Leave, also while the server is away.
 - **New link**: for one made by another admin, on another computer, on the server's machine or before 0.60.1. After a question it makes a new link with the same name and role, and the old one stops in the same step.
 - **Remove...**: any admin, for any invite nobody used. It asks first. The link stops at once, and whoever opens it or joins with it reads "This invite was taken back. Ask an admin of the team for a new one."
 
-An invite that has run out says "Ran out" and can only be removed. One that was used stays in the list. When somebody joins at the moment an admin removes the invite, one of the two happens, never both.
+The one made first stands first. Two invites for one name say when they were made, and so does each link that opens a team. An invite that has run out says "Ran out" and can only be removed. One that was used stays in the list. When somebody joins at the moment an admin removes the invite, one of the two happens, never both.
 With a server before 0.60.1 there is only Copy link, and the page says what the server needs. The owner of the server has the same three beside the links that open a team, under "This server".
 
 A person may hold both. On Team > Settings an admin has two boxes per person, and the invite form offers the four combinations. On the hub's machine, `river_hub.py role --data ~/river-hub --name Avery --manager on [--admin off]` does the same.

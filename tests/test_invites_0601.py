@@ -28,6 +28,7 @@ from test_members_0591 import HubTest, PersonsBoard
 import board_share
 import board_team
 import board_teams
+import board_git
 import mirror
 
 RELEASED = "65181e4"  # 0.59.1
@@ -339,6 +340,53 @@ class KeptTest(unittest.TestCase):
         with mock.patch.object(board_team, "private_write", side_effect=board_team.LocalFile("team_links.json", OSError("No space left"))):
             self.assertEqual(board_teams.make_invite(self.link, {"name": "Blake"})["link"], made["link"])
 
+    def test_the_list_goes_by_the_time_the_links_were_made(self):
+        """The server's order is that of the random ids."""
+        self.rows["passes"] = [{"id": "a1", "createdAt": "2026-12-29T09:40:00Z", "usedAt": None}, {"id": "b2", "createdAt": "2026-12-29T09:20:00Z", "usedAt": None}, {"id": "c3", "createdAt": "2026-12-28T10:00:00Z", "usedAt": None}]
+        self.assertEqual([row["id"] for row in self.link.read_links("passes")["passes"]], ["c3", "b2", "a1"])
+
+    def test_a_file_of_another_shape_costs_nobody_the_new_link(self):
+        made = {"invite": {"id": "b2", "expiresAt": in_days(7)}, "link": "http://hub:8790/join/" + "b2" * 16 + ".first"}
+        good = {"kind": "invites", "link": "http://hub:8790/join/" + "a1" * 16 + ".first", "expiresAt": in_days(3)}
+        for found in ([], "x", 5, {"a": 5}, {"a": []}, {"a": {"kind": "invites", "link": good["link"]}}, {"a": dict(good, expiresAt=5)}, {"a": dict(good, expiresAt="soon")}, {"a": dict(good, link=None)}, {"a": dict(good, kind=["x"])}):
+            with self.subTest(found=found):
+                (self.folder / "team_links.json").write_text(json.dumps(dict(found, a1=good) if isinstance(found, dict) else found))
+                self.link.ask_hub = lambda *given: made
+                self.assertEqual(board_teams.make_invite(self.link, {"name": "Blake"})["link"], made["link"])
+                self.assertEqual(self.file(), ["a1", "b2"] if isinstance(found, dict) else ["b2"])
+                (self.folder / "team_links.json").write_text(json.dumps(dict(found, a1=good) if isinstance(found, dict) else found))
+                for tokens in (self.link.own_tokens, mirror.own_tokens(self.folder / "data")):
+                    self.assertEqual("a1" * 16 in tokens, isinstance(found, dict))  # one bad entry does not hide the good one
+                self.link.ask_hub = self.hub
+                self.link.look_after_links()
+
+    def test_nothing_of_a_write_that_failed_stays(self):
+        with mock.patch.object(board_team.board_platform, "replace", side_effect=OSError("No space left")):
+            with self.assertRaises(board_team.LocalFile):
+                self.keep("a1")
+        self.assertEqual([path.name for path in self.folder.glob("team_links*")], [])
+        # A stop in the middle of a write leaves it: it goes with the team, and git does not see it.
+        for left in (self.link.forget_files, lambda: self.link.mark_removed(401, {}, self.team)):
+            board_team.private_write(self.folder / "team.json", self.team)
+            (self.folder / "team_links.json.tmp").write_text("{}")
+            left()
+            self.assertEqual([path.name for path in self.folder.glob("team_links*")], [])
+        board_team.ignore_team_files(self.folder)
+        self.assertIn("team_links.json.tmp", (self.folder / ".gitignore").read_text().splitlines())
+
+    def test_doctor_names_the_file_when_git_tracks_it(self):
+        project = Path(tempfile.mkdtemp(prefix="tracked-links-"))
+        (project / ".claude" / "board").mkdir(parents=True)
+        git = lambda *words: subprocess.run(["git", "-C", str(project), *words], check=True, capture_output=True)
+        git("init", "-q")
+        for name, says in (("team_links.json", "among them team_links.json, which holds a token: who has it can join your team"),
+                           ("server.json", "among them server.json and team_links.json, which hold tokens: who has them can write to this board and join your team")):
+            (project / ".claude" / "board" / name).write_text("{}")
+            git("add", "-f", ".claude/board/" + name)
+            state, detail, _ = board_git.tracked_line(project)
+            self.assertEqual(state, "problem")
+            self.assertIn(says, detail)
+
     def test_its_links_count_as_the_boards_secrets(self):
         self.keep("a1")
         token = "a1" * 16
@@ -440,6 +488,18 @@ class BoardLinksTest(PersonsBoard):
         self.until(lambda: blake.team_state() == "removed from the team", 20)
         self.assertFalse((blake.board_dir / "team_links.json").exists())
         self.team(self.alice, "leave")
+        self.assertFalse((self.alice.board_dir / "team_links.json").exists())
+
+    def test_the_links_go_at_leave_also_when_the_server_is_away(self):
+        invite, link = self.invite(self.alice)
+        team = json.loads((self.alice.board_dir / "team.json").read_text())
+        self.hub.stop()
+        self.assertEqual(self.team(self.alice, "leave")["pending"], "Leaving, waiting for the hub")
+        self.assertFalse((self.alice.board_dir / "team_links.json").exists())
+        self.page(self.alice, "copylink", 404, id=invite)
+        self.alice.stop()
+        late = board_team.TeamLink(None, self.alice.board_dir, lambda: 0)  # the answer for a link comes after the press on Leave
+        late.keep_link(team, "a1", "invites", link, in_days(3))
         self.assertFalse((self.alice.board_dir / "team_links.json").exists())
 
     def test_nothing_but_that_press_shows_a_link(self):

@@ -51,6 +51,75 @@ class InvitesPageCase(test_members_page_0591.PersonsBoard, test_members_page_059
 
 
 class InvitesPageTest(InvitesPageCase):
+    def made_at(self, folder, record_id, at):
+        path = self.hub.root / folder / (record_id + ".json")
+        path.write_text(json.dumps(dict(json.loads(path.read_text()), createdAt=at)))
+
+    def test_two_links_of_one_day_are_told_apart(self):
+        """The owner made one for Kim and one for Lee, and takes back Kim's."""
+        times = ["2026-12-29T09:21:07Z", "2026-12-29T09:40:10Z", "2026-12-29T09:40:52Z"]
+        passes = [self.page(self.alice, "pass") for _ in times]
+        for made, at in zip(passes, reversed(times)):  # the last one made says the earliest time, so no other order fits by chance
+            self.made_at("passes", made["id"], at)
+        blakes = [self.invite(self.alice)[0] for _ in range(2)]
+        for invite, at in zip(blakes, times):
+            self.made_at("teams/first/invites", invite, at)
+        a = self.settings(self.alice, "alice")
+        shown = self.wait_rows(a, 3, "serverPasses", 1)
+        self.assertEqual([first for first, _, _ in shown], ["2026-12-29 09:21", "2026-12-29 09:40:10", "2026-12-29 09:40:52"])
+        a.click("#link-remove-" + passes[2]["id"])
+        self.assertIn("Remove the link made on 2026-12-29 09:21?", a.run('return document.getElementById("linkQuestion").textContent'))
+        a.click("#linkGo")
+        a.until('document.getElementById("linkDone") && document.getElementById("linkDone").textContent === "Removed: the link made on 2026-12-29 09:21."')
+        gone = [self.hub.call("POST", "/api/teams", {"pass": made["link"].rsplit("/", 1)[1][:-len(".open")], "team": "", "name": ""})[0] for made in passes]
+        self.assertEqual(gone, [400, 400, 410])  # the other two still open a team
+        # Two invites for one name say when they were made. One name alone does not.
+        self.assertEqual([first for first, _, _ in self.wait_rows(a, 3) if first != "Alice"], ["Blake, made 2026-12-29 09:21", "Blake, made 2026-12-29 09:40"])
+        a.click("#link-remove-" + blakes[1])
+        self.assertIn("Remove the invite for Blake, made 2026-12-29 09:40?", a.run('return document.getElementById("linkQuestion").textContent'))
+        a.click("#linkGo")
+        self.rows(a, ("Alice", ""), ("Blake", "Copy link Remove..."))
+
+    def test_a_question_that_is_gone_does_not_hold_the_page(self):
+        """An update waits with its reload for what is open on the page, and for no more."""
+        invite, link = self.invite(self.alice)
+        a = self.settings(self.alice, "alice")
+        a.click("#link-remove-" + invite)
+        a.until('document.getElementById("linkQuestion")')
+        a.until('(() => { window.scrollTo(0, 0); return reloadWaitsFor() === "the Team page"; })()')
+        self.assertEqual(self.hub.join(link)[0], 200)
+        a.run("await loadInvites()")
+        a.until('!document.getElementById("linkQuestion")')
+        a.until('(() => { window.scrollTo(0, 0); return reloadWaitsFor() === ""; })()')
+        # A copy that was refused.
+        second, link = self.invite(self.alice, "Cara")
+        a.run("await loadInvites()")
+        self.assertEqual(self.hub.join(link)[0], 200)
+        a.click("#link-copy-" + second)
+        a.until('document.getElementById("teamEndError")')
+        a.until('(() => { window.scrollTo(0, 0); return reloadWaitsFor() === ""; })()')
+
+    def test_the_list_stays_while_the_server_is_away(self):
+        invite, link = self.invite(self.alice)
+        a = self.settings(self.alice, "alice")
+        self.rows(a, ("Alice", ""), ("Blake", "Copy link Remove..."))
+        self.copies(a)
+        self.hub.stop()
+        for count in (1, 2):
+            a.click("#link-copy-" + invite)
+            a.until("copied.length === " + str(count) + " && !sendingNow.size")
+        self.assertEqual(a.run("return copied"), [link] * 2)
+        a.click("#link-remove-" + invite)
+        a.click("#linkGo")
+        a.until('document.getElementById("teamEndError") && document.getElementById("teamEndError").textContent.startsWith("The team\'s server did not answer.")')
+        self.focus(a, "linkGo")
+        self.hub.restart()
+        self.invite(self.alice, "Cara")
+        self.rows(a, ("Alice", ""), ("Blake", "Copy link Remove..."), ("Cara", "Copy link Remove..."))  # it is read again by itself
+        a.click("#linkGo")
+        self.rows(a, ("Alice", ""), ("Cara", "Copy link Remove..."))
+        self.assertEqual(self.hub.join(link)[0], 410)
+
     def test_copy_a_link_again(self):
         invite, link = self.invite(self.alice)
         for view in ("stacked", "split"):

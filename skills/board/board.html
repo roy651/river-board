@@ -7561,7 +7561,7 @@ function reloadWaitsFor() {
       || changed(reminding) || changed(scheduling) || Object.keys(drafts).some(key => /^(blockedby|reopen):/.test(key) && draftInReach(key))) return "an open form";
   if (dragging || sendingNow.size || callsOpen || Date.now() - callEndedAt < RELOAD_LOOKS_MS) return "a write";
   // The Team page comes back on its tab, but at the top and without the card or the form that was open on it, or the link of a new invite or for a new team.
-  if (teamOn && (teamView.panel || teamForm.choosing || teamForm.made || teamForm.removing || teamForm.closing || teamForm.linkAsk || serverForm.made || serverForm.closing || window.scrollY > 0)) return "the Team page";
+  if (teamOn && (teamView.panel || teamForm.choosing || teamForm.made || teamForm.removing || teamForm.closing || linkAsked() || serverForm.made || serverForm.closing || window.scrollY > 0)) return "the Team page";
   // What its forms hold outlives a switch to the Board tab, but not a reload: a link not copied yet, the cards ticked while the sharing question is open, a phrase to track.
   const uncopied = [teamForm.made, serverForm.made].some(made => made && !made.copied), track = teamView.track;
   const ticked = !!team && !!team.link && team.link.sharing === "asking" && Object.values(teamForm.choosing || {}).some(Boolean);
@@ -10711,7 +10711,7 @@ let teamOn = false;
 // `closeName` is what is typed in it. `linkAsk`: the link that the last press was about, {act: "remove", "renew" or "copy", kind, id}; the first two ask before they do
 // it. `linkDone`: {kind, text}, what was done to a link. `endError`: why the last press on any of these did nothing.
 const NOTHING_ENDS = { removing: "", removed: "", closing: false, closeName: "", linkAsk: null, linkDone: null, endError: "" };
-const teamForm = Object.assign({ link: "", inviteName: "", inviteRole: "member", made: null, invites: null, canRemove: false, choosing: null, area: "", areasError: "", rolesError: "" }, NOTHING_ENDS);
+const teamForm = Object.assign({ link: "", inviteName: "", inviteRole: "member", made: null, invites: null, invitesOld: false, canRemove: false, choosing: null, area: "", areasError: "", rolesError: "" }, NOTHING_ENDS);
 const TEAM_TABS = [["cards", "Cards"], ["people", "People"], ["insights", "Insights"], ["settings", "Settings"]];
 // What the Team page shows. `all`: every teammate's list forms by member id (null until read). `panel`: the card open in
 // the side panel, {member, id}, and `card` its whole form as the copy holds it. `track`: the open Track form {member,
@@ -10782,7 +10782,7 @@ function teamRefresh() {
   loadAllCards();
   if (teamView.panel) loadTeamCard().then(render);
   if (teamView.tab === "insights") loadInsights();
-  if (teamView.tab === "settings" && isAdmin(team.link) && !teamForm.invites) loadInvites();
+  if (teamView.tab === "settings" && isAdmin(team.link) && (!teamForm.invites || teamForm.invitesOld)) loadInvites();
   if (teamView.tab === "settings" && ownsServer()) loadServer();
 }
 function openTeamCard(member, id) {
@@ -11014,7 +11014,7 @@ function serverParts() {
   make.disabled = !!(f.teams && f.most && f.teams.length >= f.most);
   if (make.disabled) make.title = "The server holds " + f.most + " teams, the most it takes.";
   make.addEventListener("click", () => teamCall("pass", undefined, make).then((made) => { teamForm.linkDone = null; f.made = made; loadPasses(); }, () => {}));
-  if (f.passes && f.passes.length) box.append(el("div", "sub", "Links to open a team"), plainTable("serverPasses", ["Made", "Expires", "Used", ""], f.passes.map(i => [showTime(i.createdAt, "day"), ...linkCells("passes", i, true)])));
+  if (f.passes && f.passes.length) box.append(el("div", "sub", "Links to open a team"), plainTable("serverPasses", ["Made", "Expires", "Used", ""], f.passes.map(i => [linkMade("passes", i), ...linkCells("passes", i, true)])));
   box.append(...linkQuestion("passes"));
   row.append(make); box.append(row);
   if (f.passes === false) box.append(el("div", "hint", "To see the links you made and to remove one, this server needs river-board 0.60.1 or newer."));
@@ -11833,7 +11833,14 @@ function linkCells(kind, i, canRemove) {
   td.append(row);
   return [ranOut ? "Ran out" : showTime(i.expiresAt, "day"), i.usedAt ? showTime(i.usedAt, "day") : "", td];
 }
-function linkWhose(kind, i) { return kind === "invites" ? "the invite for " + i.name : "the link made on " + showTime(i.createdAt, "day"); }
+// Two links must not look the same, or the wrong one is removed. So the time is there to the minute, with the seconds beside another one of that minute,
+// and an invite says when it was made beside another one for the same name.
+function linkMade(kind, i) {
+  const minute = (one) => showTime(one.createdAt, "day") + " " + showTime(one.createdAt, "time");
+  return minute(i) + (linkRows(kind).some(one => one.id !== i.id && minute(one) === minute(i)) ? ":" + i.createdAt.slice(17, 19) : "");
+}
+function inviteName(i) { return i.name + (!i.usedAt && teamForm.invites.some(one => one.id !== i.id && one.name === i.name && !one.usedAt) ? ", made " + linkMade("invites", i) : ""); }
+function linkWhose(kind, i) { return kind === "invites" ? "the invite for " + inviteName(i) : "the link made on " + linkMade(kind, i); }
 function linkRows(kind) { return (kind === "invites" ? teamForm.invites : serverForm.passes) || []; }
 function linkForm(kind) { return kind === "invites" ? teamForm : serverForm; }
 function loadLinks(kind) { return kind === "invites" ? loadInvites() : loadPasses(); }
@@ -11846,18 +11853,24 @@ async function copyKeptLink(kind, i, button) {
     catch (e) { linkForm(kind).made = Object.assign({ invite: i, expiresAt: i.expiresAt }, answer); teamForm.linkDone = { kind, text: "Your browser did not let the page copy the link. It stands below." }; }
   }, () => loadLinks(kind), "link-copy-" + i.id);
 }
+// The link that the open question is about. Null without one, also when the link was used or taken back since: then no question shows.
+function linkAsked() {
+  const ask = teamForm.linkAsk;
+  return ask && ask.act !== "copy" && linkRows(ask.kind).find(one => one.id === ask.id && !one.usedAt) || null;
+}
 // Under a list of links: what the last press did, or the question before a link ends.
 function linkQuestion(kind) {
   const f = teamForm, ask = f.linkAsk;
   if (f.linkDone && f.linkDone.kind === kind) { const done = el("div", "hint", f.linkDone.text); done.id = "linkDone"; done.tabIndex = -1; done.setAttribute("role", "status"); return [done]; }
   if (!ask || ask.kind !== kind) return [];
-  const i = linkRows(kind).find(one => one.id === ask.id && !one.usedAt);
-  if (!i || ask.act === "copy") return endError();  // it was used or taken back meanwhile, and the server said so
+  const i = linkAsked();
+  if (!i) return endError();
   const whose = linkWhose(kind, i), renews = ask.act === "renew", ranOut = Date.parse(i.expiresAt) <= Date.now(), title = renews ? "Make a new link in place of " + whose + "?" : "Remove " + whose + "?";
   const form = el("div", "teamform"), row = el("div", "row"), go = el("button", "primary", renews ? "Make a new link" : "Remove"), cancel = el("button", null, "Cancel");
   form.id = "linkQuestion"; form.setAttribute("role", "group"); form.setAttribute("aria-label", title); go.id = "linkGo"; cancel.id = "linkNo"; go.disabled = sendingNow.has("team-end");
   go.addEventListener("click", () => endCall(ask.act + "Link", { kind, id: i.id }, go, (answer) => {
     const shown = linkForm(kind);
+    shown[kind] = linkRows(kind).filter(one => one.id !== i.id);  // it is gone, also when the list cannot be read again now
     if (renews) shown.made = answer;
     else if (shown.made && (shown.made.invite || shown.made).id === i.id) shown.made = null;
     Object.assign(f, NOTHING_ENDS, { linkDone: { kind, text: renews ? "The old link does not work any more. The new one stands below." : "Removed: " + whose + "." } });
@@ -11870,7 +11883,7 @@ function linkQuestion(kind) {
 function adminParts() {
   const parts = [el("div", "sub", "Invites")], can = teamForm.canRemove;
   if (teamForm.invites) {
-    parts.push(plainTable("teamInvites", ["Name", "Role", "Expires", "Used", ""], teamForm.invites.map(i => [i.name, roleWords(i) || "member", ...linkCells("invites", i, can)])));
+    parts.push(plainTable("teamInvites", ["Name", "Role", "Expires", "Used", ""], teamForm.invites.map(i => [inviteName(i), roleWords(i) || "member", ...linkCells("invites", i, can)])));
     if (!can && teamForm.invites.some(i => !i.usedAt)) { const why = el("div", "hint", "To remove an invite from here, the team's server needs river-board 0.60.1 or newer. Whoever runs the server updates it."); why.id = "teamInvitesOld"; parts.push(why); }
   }
   parts.push(...linkQuestion("invites"));
@@ -11895,7 +11908,8 @@ function adminParts() {
 }
 async function loadInvites() {
   // `canRemove`: the hub takes an invite back. One before 0.60.1 does not.
-  try { const answer = await window.board.team.invites(); Object.assign(teamForm, { invites: answer.invites, canRemove: answer.canRemove === true }); } catch (e) { teamForm.invites = null; }
+  try { const answer = await window.board.team.invites(); Object.assign(teamForm, { invites: answer.invites, canRemove: answer.canRemove === true, invitesOld: false }); }
+  catch (e) { teamForm.invitesOld = true; }  // what the page has stays, and is read again with the next look at the team
   render();
 }
 function showTeamPage(on, tab) {

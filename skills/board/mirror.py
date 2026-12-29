@@ -339,7 +339,7 @@ def own_tokens(data_dir):
             pass
     try:
         found += board_share.link_tokens(json.loads((data_dir.parent / "team_links.json").read_text(encoding="utf-8")))
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, ValueError):
         pass
     return found
 

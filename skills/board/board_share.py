@@ -379,9 +379,14 @@ def secrets_in(text, own_tokens=()):
     return found
 
 
-def link_tokens(kept):
-    """The secrets in the links of team_links.json (board_team.TeamLink.kept_links): each token, and without the team's id at its end."""
-    tokens = [one["link"].rpartition("/join/")[2] for one in kept.values()]
+def links_in(found):
+    """The entries of team_links.json (board_team.TeamLink.kept_links) as the board writes them. Whatever else somebody put there is left out."""
+    return {link_id: one for link_id, one in found.items() if isinstance(one, dict) and isinstance(one.get("link"), str) and one.get("kind") in ("invites", "passes")} if isinstance(found, dict) else {}
+
+
+def link_tokens(found):
+    """The secrets in the links of team_links.json: each token, and without the team's id at its end."""
+    tokens = [one["link"].rpartition("/join/")[2] for one in links_in(found).values()]
     return [text for token in tokens for text in (token, token.rpartition(".")[0]) if text]
 
 
