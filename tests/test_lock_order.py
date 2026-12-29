@@ -20,8 +20,24 @@ import board_knowledge  # noqa: E402
 import board_server  # noqa: E402
 import board_team  # noqa: E402
 import board_uses  # noqa: E402
+import test_team  # noqa: E402
+from test_discussions_link_0580 import press  # noqa: E402
+from test_team_knowledge_0590 import KnowledgeCase  # noqa: E402
 
 FINDING = {"title": "Search is slow", "description": "The search reads all pages.", "text": "Use the index.", "tags": "search", "kind": "finding", "scope": "workspace"}
+
+
+def circles(pairs):
+    """The locks from which one comes back to the same lock along the pairs: threads that take them so can wait for each other."""
+    def after(lock):
+        found, look = set(), [lock]
+        while look:
+            for second in [second for first, second in pairs if first == look[0] and second not in found]:
+                found.add(second)
+                look.append(second)
+            look.pop(0)
+        return found
+    return {lock for lock, _ in pairs if lock in after(lock)}
 
 
 class ListTest(unittest.TestCase):
@@ -59,6 +75,39 @@ class ListTest(unittest.TestCase):
             page.join(10)
         self.assertTrue(free, "the list holds the lock of the discussions while it waits for the store's")
         self.assertEqual(list(lists[0]["kept"]), [self.entry])
+
+
+class OrderTest(KnowledgeCase):
+    """Two boards on a team, whose servers note the order of their locks (watched_server.py). The order shows without the two threads meeting, so this fails each time and not once in many runs."""
+
+    def setUp(self):
+        self.orders = Path(tempfile.mkdtemp(prefix="lock-orders-")) / "orders"
+        self.addCleanup(shutil.rmtree, self.orders.parent, ignore_errors=True)
+        for watched in (mock.patch.object(test_team, "SERVER", Path(__file__).with_name("watched_server.py")), mock.patch.dict(os.environ, {"LOCK_ORDERS": str(self.orders)})):
+            watched.start()
+            self.addCleanup(watched.stop)
+        super().setUp()
+
+    def test_no_two_locks_are_taken_in_both_orders(self):
+        entry = self.uses(self.blake, self.shares(**FINDING))["entry"]
+        discussion, other = self.opened(self.alice), self.opened(self.blake, title="Which shoes?")
+        self.says(self.blake, discussion, "The first one.")
+        self.reaches(self.alice, discussion, 2)
+        self.write(self.blake, "streams", "w1", no=1, title="Photos", state="running")
+        self.ask_board(self.blake, "link", card=discussion, work="w1", press=press())
+        self.write(self.blake, "streams", "w1", op="update", private=True)
+        self.write(self.blake, "streams", "w1", op="delete")
+        self.ask_board(self.alice, "delete", card=discussion, press=press())
+        self.until(lambda: discussion not in self.rows(self.blake))
+        self.team(self.blake, "leave")
+        self.until(lambda: self.ask_board(self.blake, "list")["kept"][entry]["ended"])
+        self.until(lambda: other in self.rows(self.alice))
+
+        pairs = {(first, second): where for first, second, where in map(json.loads, self.orders.read_text().splitlines())}
+        named = {lock.split()[0] for pair in pairs for lock in pair}
+        self.assertLessEqual({"Store", "SharedCards", "TeamLink"}, named)   # else nothing was watched
+        wrong = circles(pairs)
+        self.assertFalse(wrong, "\n" + "\n".join(first + " -> " + second + "\n    " + ", ".join(where) for (first, second), where in pairs.items() if first in wrong and second in wrong))
 
 
 if __name__ == "__main__":
