@@ -194,9 +194,9 @@ class WorkCardTest(TwoBoards):
         self.until(lambda: not self.ask_board(self.alice, "list")["hubOk"], 30)
         self.write(self.alice, "streams", "w50a", op="update", title="Notice for the old cook")
         waiting = lambda: [entry["body"] for entry in json.loads((self.alice.board_dir / "outbox.json").read_text()) if entry["path"].endswith("/link")]
-        self.until(lambda: waiting() and waiting()[0].get("title") == "Notice for the old cook")
+        self.until(lambda: [body.get("title") for body in waiting()[:1]] == ["Notice for the old cook"])
         self.write(self.alice, "streams", "w50", op="update", private=True)
-        self.until(lambda: waiting() and waiting()[0]["private"])
+        self.until(lambda: [body["private"] for body in waiting()[:1]] == [True])  # one read: between two the board can take the entry out and put it in again
         self.hub.restart()
         self.until(lambda: self.links()[0]["private"], 40)
         self.assertNotIn("Notice for the old cook", "".join(path.read_text() for path in self.hub.data.rglob("*.json*")))
