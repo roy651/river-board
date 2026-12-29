@@ -20,7 +20,7 @@ import board_team
 from board_cards import Refused
 
 OWN, BY_BOARD, NONE = (True, None), (True, "board"), (None, None)
-STAYS = "It was on the board %s that only you see, and is not any more. It stays private."
+STAYS = "It was on the private board %s, and is not any more. It stays private."
 
 
 class BoardsCase(test_private_stays_0590.LinkCase):

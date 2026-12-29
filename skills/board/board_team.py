@@ -2008,19 +2008,27 @@ class TeamLink:
         """The person's answer to the sharing question: new-only (every card with no tick of its own gets the Private
         tick, without touching updatedAt), all, or choose (with `cards`, the ids to share; the others get the tick).
         Explicit ticks are never overwritten, but after a join a card ticked public before it counts as one with no tick. The ticks are written first and the answer after, so a crash between
-        them leaves the question open, never sharing on with the ticks missing."""
+        them leaves the question open, never sharing on with the ticks missing. `private`: the boards that become private with the answer,
+        each {area} or {session}. They are written in one batch with the ticks, so none of their cards is ever shared."""
         self.require_link()
         answer, chosen = body.get("answer"), body.get("cards")
         if answer not in ("new-only", "all", "choose"):
             raise Refused(400, "answer is new-only, all or choose")
         if answer == "choose" and not (isinstance(chosen, list) and all(isinstance(card_id, str) for card_id in chosen)):
             raise Refused(400, "choose needs cards, a list of card ids to share")
+        closed = body.get("private", [])
+        if not (isinstance(closed, list) and all(isinstance(place, dict) for place in closed)):
+            raise Refused(400, "private is a list of boards")
         chosen = set(chosen or [])
         visibility = self.visibility()
         joining = self.joining()  # ticks of an earlier team count for nothing yet
         with self.store.lock:
-            writes = []
+            writes, boards, entries, home = [], self.store.private_boards, self.store.areas(), self.store.home_session()
+            for place in closed:
+                boards = board_private.with_board(boards, board_private.place_of(self.store, place), entries, home, True)
             for card_id, doc in self.store.docs["streams"].items():
+                if board_private.is_on_one(boards, doc["data"], entries, home):
+                    continue  # its board ticks it
                 private = doc["data"].get("private")
                 if private is True or (private is False and (not joining or answer == "all" or card_id in chosen)):
                     continue
@@ -2028,8 +2036,8 @@ class TeamLink:
                     writes.append({"op": "update", "collection": "streams", "doc_id": card_id, "data": {"private": True}})
                 elif answer == "choose" and visibility == "private":
                     writes.append({"op": "update", "collection": "streams", "doc_id": card_id, "data": {"private": False}})
-            if writes:
-                self.store.write(writes, by_page=answer == "choose")  # which the page alone sends (board_server.team_action)
+            if writes or closed:
+                self.store.write(writes, by_page=answer == "choose", boards=boards)  # which the page alone sends (board_server.team_action)
         self.update_state(sharing={"answer": answer, "at": now_text()}, ask=None, joining=False)
         self.restore_was_asked()
         self.reconcile_due = True

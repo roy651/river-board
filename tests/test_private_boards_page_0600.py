@@ -64,10 +64,10 @@ class PrivateBoardsPageTest(BacklogCase):
     def test_a_board_is_made_private_and_opened_again_in_its_panel(self):
         a = self.page()
         self.panel(a, "Hiring")
-        self.assertIn("Who sees the cards on this board", a.run('return document.getElementById("placeSees").textContent'))
+        self.assertEqual(a.run('return [...document.getElementById("placeSees").children].map(e => e.textContent)'), ["Visibility", "Public", "Private", "Your team sees the cards. You can make single cards private."])
         self.assertEqual(self.pressed(a), ["sees-the-team"])
         a.click("#sees-only-me")
-        self.assertEqual(self.asked(a), ["Only you see Hiring?", "1 card leaves the team at once. Every card on this board is private then, each new one too.", "What colleagues saw they have seen, and notes you sent them stay with them."])
+        self.assertEqual(self.asked(a), ["Make Hiring private?", "1 card leaves the team at once. Every card on this board is private then, each new one too.", "What colleagues saw they have seen, and notes you sent them stay with them."])
         a.key("Enter")  # the keyboard is on Cancel
         a.until("!" + ASKS)
         self.assertEqual((self.pressed(a), self.tick("w1")), (["sees-the-team"], (None, None)))
@@ -83,7 +83,7 @@ class PrivateBoardsPageTest(BacklogCase):
         self.until(lambda: self.seen_by_blake() == ["Prices", "Web shop"], 20)
         a.click("#placeShut")
         # The lock on the tab, and on the card, whose own tick is off.
-        a.until('document.querySelector("#boardTabs .tablock").title === "Only you see the cards on this board"')
+        a.until('document.querySelector("#boardTabs .tablock").title === "Private: only you see the cards on this board"')
         self.assertEqual(a.run('return [...document.querySelectorAll("#boardTabs .tablock")].map(lock => lock.closest(".tab").textContent)'), ["Hiring"])
         a.click("#lock-w1")
         self.assertEqual(a.run('const lock = document.getElementById("lock-w1"); return [lock.title.slice(0, 26), lock.getAttribute("aria-label"), lock.classList.contains("locked")]'), ["Private, as this board is.", "Private, as this board is", True])
@@ -92,11 +92,11 @@ class PrivateBoardsPageTest(BacklogCase):
         a.until('document.querySelector("#head-w1 .sharemark").textContent === "Private, as this board is"')
         self.panel(a, "Hiring")
         a.click("#sees-the-team")
-        self.assertEqual(self.asked(a), ["Let the team see Hiring?", "Blake will see the cards on Hiring.", "1 card becomes visible: W1.", "1 card with your own Private tick stays private."])
+        self.assertEqual(self.asked(a), ["Make Hiring public?", "Your team will see the cards on Hiring: Blake.", "1 card becomes visible: W1.", "1 card with your own Private tick stays private."])
         self.write(self.alice, "streams", "w4", no=4, title="Made meanwhile", area="Hiring", state="idle")
         a.click("#sees-yes")
         a.until('document.getElementById("seesBody").textContent.includes("have changed since")')
-        self.assertEqual(self.asked(a)[1:4], ["Not done: the cards or the people have changed since. Look at the question again.", "Blake will see the cards on Hiring.", "2 cards become visible: W1, W4."])
+        self.assertEqual(self.asked(a)[1:4], ["Not done: the cards or the people have changed since. Look at the question again.", "Your team will see the cards on Hiring: Blake.", "2 cards become visible: W1, W4."])
         self.assertEqual(self.tick("w1"), (True, "board"))
         a.click("#sees-yes")
         a.until('document.getElementById("sees-the-team").getAttribute("aria-pressed") === "true"')
@@ -126,15 +126,15 @@ class PrivateBoardsPageTest(BacklogCase):
         a.click('[id="tab-*"]')
         # Onto the private board: no question, and it says so. Undo brings it back, and it stays private.
         self.drag(a, "w3", "Hiring")
-        a.until('document.getElementById("movedText").textContent === "W3 moved to Hiring. Only you see it now."')
+        a.until('document.getElementById("movedText").textContent === "W3 moved to Hiring. It is private now."')
         self.assertEqual(self.tick("w3"), (True, "board"))
         a.click("#movedUndo")
-        a.until('document.getElementById("movedText").textContent === "It is back, and stays private. Its lock shares it with the team."')
+        a.until('document.getElementById("movedText").textContent === "It is back, and stays private. Its lock makes it public."')
         self.assertEqual((self.alice.card("w3")["area"], self.tick("w3")), ("Web shop", (True, None)))
         # Away from it: the page asks. Cancel leaves the card where it is.
         self.drag(a, "w1", "Web shop")
-        self.assertEqual(self.asked(a), ["May the team see W1?", "It is private, as its board was.", "Blake will see the cards on Web shop.", "1 card becomes visible: W1."])
-        self.assertEqual(a.run('return [document.activeElement.textContent, [...document.querySelectorAll("#seesDo button")].map(b => b.textContent)]'), ["Keep it private", ["Keep it private", "Let the team see it", "Cancel"]])
+        self.assertEqual(self.asked(a), ["Make W1 public?", "It is private, as its board was.", "Your team will see the cards on Web shop: Blake.", "1 card becomes visible: W1."])
+        self.assertEqual(a.run('return [document.activeElement.textContent, [...document.querySelectorAll("#seesDo button")].map(b => b.textContent)]'), ["Keep it private", ["Keep it private", "Make it public", "Cancel"]])
         a.click("#sees-cancel")
         a.until("!" + ASKS)
         self.assertEqual(self.alice.card("w1")["area"], "Hiring")
@@ -185,7 +185,7 @@ class PrivateBoardsPageTest(BacklogCase):
         a.click('[id="arearename-%s"]' % self.boards["Web shop"])
         a.run('document.querySelector("#placeDo input").value = ""')
         a.type("Hiring")
-        a.until('document.getElementById("placeDo").textContent.includes("A private board had this name: only you see this one then.")')
+        a.until('document.getElementById("placeDo").textContent.includes("A private board had this name: this one is private then.")')
         a.click("#areachange-go")
         self.until(lambda: self.tick("w3") == (True, "board"))
 
@@ -214,8 +214,8 @@ class PrivateBoardsPageTest(BacklogCase):
         self.shut(a)
         a.click("#newStream")
         a.click("#addArea")
-        self.assertEqual(a.run('const box = document.getElementById("areaSees"); return [box.hidden, box.value, box.labels[0].textContent, [...box.options].map(o => o.textContent)]'), [False, "team", "Who sees the cards on this board", ["The team", "Only you"]])
-        # A name that a private board had stands on "Only you", until the person chooses. Another one does not.
+        self.assertEqual(a.run('const box = document.getElementById("areaSees"); return [box.hidden, box.value, box.labels[0].textContent, [...box.options].map(o => o.textContent)]'), [False, "team", "Visibility", ["Public", "Private"]])
+        # A name that a private board had stands on "Private", until the person chooses. Another one does not.
         a.type("hiring")
         self.assertEqual(a.run('return document.getElementById("areaSees").value'), "me")
         a.run('document.getElementById("areaName").value = ""')
@@ -229,10 +229,10 @@ class PrivateBoardsPageTest(BacklogCase):
         box = 'const box = document.getElementById("nsPrivate"); return [box.checked, box.disabled, document.getElementById("nsPrivateWords").textContent]'
         self.assertEqual(a.run(box), [True, True, "Private, as this board is"])
         choose = 'const select = document.getElementById("nsArea"); select.value = [...select.options].find(o => o.textContent.startsWith(%r)).value; select.dispatchEvent(new Event("change"));'
-        self.assertEqual(a.run(choose % "Web shop" + box), [False, False, "Private: teammates do not see it"])
+        self.assertEqual(a.run(choose % "Web shop" + box), [False, False, "Private: only you see it"])
         a.click("#nsPrivate")
         a.run(choose % "Budget")
-        self.assertEqual(a.run(choose % "Web shop" + box), [True, False, "Private: teammates do not see it"])  # the person's own tick is not lost on the way
+        self.assertEqual(a.run(choose % "Web shop" + box), [True, False, "Private: only you see it"])  # the person's own tick is not lost on the way
         a.click("#nsPrivate")
         a.run(choose % "Budget" + 'document.getElementById("nsTitle").value = "Next year"; document.getElementById("nsText").value = "Collect the numbers."')
         a.click("#nsSend")

@@ -207,7 +207,7 @@ info().click(); await wait(50); info().click(); await wait(50); result.again = l
 window.board.team.join = async (body) => { calls.push(["join", body]); window.board.team.info = async () => (__JOINED__); return {}; };
 byId("newStream").click(); await wait(30); const result = { menu: menu() }; byId("addTeam").click(); await wait(50); result.opens = [teamOn, document.activeElement.id]; byId("teamBack").click(); await wait(30); result.back = [teamOn, shown()];
 byId("newStream").click(); byId("addJoin").click(); await wait(50); result.joins = [teamOn, document.activeElement.id]; type(byId("teamJoinLink"), "http://hub:8790/join/abc"); button(byId("teamJoinBox"), "Join").click(); await wait(200);
-result.then = [teamOn, chosen(), top_().startsWith("Your team shares cards by default.")]; byId("newStream").click(); result.after = menu(); finish(result);
+result.then = [teamOn, chosen(), top_().startsWith("Your team's cards are public by default.")]; byId("newStream").click(); result.after = menu(); finish(result);
 """
         joined = self.team()
         joined["link"].update(sharing="asking", ask="join", cards=1)

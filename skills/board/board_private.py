@@ -27,7 +27,7 @@ from board_tabs import sessions_in
 FILE = "private_boards.json"
 BY, BOARD = "privateBy", "board"
 NONE = {"areas": {}, "sessions": [], "home": []}
-ONLY_THE_PERSON = "only the person says who sees a board or a card, on the board's page"
+ONLY_THE_PERSON = "only the person makes a board or a card public or private, on the board's page"
 AWAY = "The team's server does not answer, so nobody can say who would see it. Try again when it does."
 STOPPED = "First look at the line on top of the page: which boards are private could not be read."
 
@@ -175,7 +175,7 @@ def settle(planned, streams, was, held, before, after, home, opened, everything)
 
 
 def line_of(board):
-    return "It was on " + ("the board " + board if board else "a board") + " that only you see, and is not any more. It stays private."
+    return "It was on " + ("the private board " + board if board else "a private board") + ", and is not any more. It stays private."
 
 
 # The person's press, on the page alone.

@@ -605,7 +605,7 @@ document.getElementById = (id) => nodes[id];
   await read();
   const one = state.streams.find(s => s.id === "w1");
   const lock = titleLock(one);
-  const before = [lock.title.startsWith("Shared with the team."), lock["aria-pressed"]];
+  const before = [lock.title.startsWith("Public: your team sees this card."), lock["aria-pressed"]];
   await lock.on.click({ stopPropagation() {} });
   await read();
   const child = state.streams.find(s => s.id === "w1a");

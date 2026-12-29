@@ -306,7 +306,7 @@ STAND_IN = """
       done: (body) => call("POST", "/api/team/done", body),
       // Team phase 2: the answer to the sharing question and the admin's default. Teammates' shared cards come from
       // the board's team cache (phase 3), each answer with fetchedAt and hubOk.
-      share: (body) => call("POST", "/api/team/share", body),
+      share: (body) => call("POST", "/api/team/share", Object.assign({ page: true }, body)),
       visibility: (body) => call("POST", "/api/team/visibility", body),
       overview: (since) => call("GET", "/api/team/overview?since=" + encodeURIComponent(since)),
       cards: (member) => call("GET", "/api/team/cards?member=" + encodeURIComponent(member)),
@@ -2038,6 +2038,8 @@ class Handler(BaseHTTPRequestHandler):
             return board_team.files_tried(lambda: getattr(team, action)(body))
         if action == "share" and body.get("answer") == "choose" and body.get("page") is not True and self.headers.get("Origin") is None:
             raise Refused(403, "only the person chooses which cards the team sees, on the board's page. A session has new-only and all")
+        if action == "share" and "private" in body:  # the boards that become private with the answer
+            return self.person_says(body, team.share, body)
         if action in ("take", "share", "track", "untrack", "stopwaiting", "keepwaiting", "blockedby", "unblock"):
             return getattr(team, action)(body)
         if action == "visibility":

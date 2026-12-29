@@ -88,9 +88,9 @@ check off there.
   state, its board and the date, and, when it has one, its parent (a result's recurring card). A long title is cut; hover it, or open the card, for all of it. "your move · 2" says
   that two questions wait for you. The row under the chips is the place of relations between cards.
 - **Rename a card**: the pencil after a card's title lets you change the title on the page. Its number stays.
-- **Text you have not sent**: a closed card has a small pencil beside its number while one of its boxes, or a form of its Actions menu, holds text or
-  files of yours that did not go out. A press on the card opens it at that text. A discussion and a card of the team backlog have it too. A choice alone is no text, and a form that
-  opened with words of the card counts once you changed them.
+- **What you have not sent**: a card has a small pencil beside its number while one of its boxes, or a form of its Actions menu, holds text, a chosen option or
+  files of yours that did not go out. It comes with the first letter, on the open card and in the list, and goes when you sent or emptied it. A press on a closed card opens it at that place. A discussion and a card of
+  the team backlog have it too. A form that opened with words of the card counts once you changed them.
 - **Card numbers**: every card has a number, W1, W2 and so on, given once and never reused. Say "merge W3 into W7"
   and Claude knows which cards you mean. A click on the number copies it. A result card of a recurring card is
   numbered under it: W57.1, W57.2.
@@ -733,7 +733,7 @@ each card shows its board, or the name of its session's own tab. Its session sho
 - **A board's panel** (the i on its tab): rename it (its cards follow), give it to another session (its cards go
   along, and that session wakes once), or remove it (its cards go back to its session's own board). A rename to a name that
   another session's cards carry is refused, with their number.
-- **Who sees the cards on a board**, on a team only: "The team" or "Only you", in the panel of each board and in the form for a new one. See
+- **Visibility of a board**, on a team only: "Public" (your team sees the cards) or "Private" (only you), in the panel of each board and in the form for a new one. See
   [Private boards](#private-boards).
 - **A session's own tab**: Rename in its panel gives it a short label of your own (at most 20 characters), shown to every viewer; an
   empty label brings the session's name back. "Remove session" in another session's panel takes its tab off the page, after you confirm: its open
@@ -775,7 +775,8 @@ name a line begins with is the link. After "Avery's" the names in the rest of th
 
 The browser's Back and Forward, their keys and the mouse's button lead through the places you were at: a card you opened or that a link, the search or an address led to, an ask, a tab, a discussion, the team's page. Each comes back as
 you left it, with its scroll. Closing a card, a card's own tabs, a menu and typing are no step, and a walk through the list with the arrow keys is one. What you typed and did not send stays. This holds over a reload of the
-window, for the last 50 steps. In the installed app, which has no Back button, an arrow stands beside the search while there is a step back.
+window, for the last 50 steps. In the installed app, which has neither button, two arrows for Back and Forward stand beside the search while there is a step in one of the two ways. The one
+that leads nowhere is greyed out.
 
 ## Layout choices and Chat
 
@@ -1992,7 +1993,7 @@ A member has two permissions, admin and manager, in place of the single role of 
 |---|---|---|---|
 | Teammates' shared cards, the team's totals, your own row, waits you are part of | yes | yes | yes |
 | Other people's rows in Insights, waits of others, work counts on teammates' cards | no | yes | no |
-| Invites, removals, the team's default, areas, people's permissions, closing the team | no | no | yes |
+| Invites, removals, the team's visibility, areas, people's permissions, closing the team | no | no | yes |
 
 **Removing somebody**: "Remove..." beside the name on Team > Settings, since 0.59.1. It asks first and says what happens: their board leaves the team at once, their shared
 cards and the notes to them go from the team, what they wrote on the team's cards stays with their name, and a backlog card that they had moved to their board is ready there again. Their own cards stay on their board. It is not
@@ -2188,16 +2189,20 @@ chat, pins or reads. Never shared: archived cards and cards in your own backlog 
 taken), the morning digest card and its results, and every card under a private card, a team note card or the digest
 card. A digest result stays home even when it is moved out of the digest card. Done cards are shared until archived.
 
-- Cards are public by default, the team's setting. A Private tick on the new-card form and a lock in each card's
+- Cards are public by default: your team sees them, and nobody else. An admin changes that on the team's page, under Settings, Visibility. A Private tick on the new-card form and a lock in each card's
   title row keep a card off the hub; a private card keeps its children private too ("private through W20"). When that
   card is deleted, or a child is moved away from it, the child gets a Private tick of its own, and a line in its chat says so. Only you
   take the tick off, on the page: what a session, a command, a snapshot or the phone page writes leaves it, and the command says so.
   Nor does any of them tick a card public. On a
   private team only cards ticked public are shared. Turning a card private removes it from the hub at once; the
   card shows "removal pending" until the hub confirms. What a teammate already saw cannot be unseen.
-- Nothing is shared until you answer once, on the team's tab: Share new cards only (your existing cards get the
-  Private tick, without showing as new), Share all my cards, or Choose... The question comes back after a restore
-  from a snapshot and when the admin switches the team from private to public. `board.py team share --new-only |
+- Nothing is shared until you answer once, on the team's tab. The question lists your boards, each with Public or
+  Private, and then asks about the cards that are there now on the public ones: Share new cards only (they get the
+  Private tick, without showing as new), Share all my cards, or Choose... One press sends all of it. The boards you
+  chose as Private are [private](#private-boards) before anything is shared, so nothing of them goes out, also when the board stops in
+  between: then it asks again. A board that was private stays so. The others start as Public, and as Private on a team whose cards are private by default. When you make one
+  private and the board goes away before you answered, the choice starts anew and says so. The question comes back after a restore
+  from a snapshot and when the admin switches the team from private to public. Your boards then stand as they are. `board.py team share --new-only |
   --all` answers it too.
   After a join the cards you ticked public before count as cards without a tick, since that tick was for another team. On a private
   team the question comes only when there are such cards.
@@ -2237,7 +2242,8 @@ card. A digest result stays home even when it is moved out of the digest card. D
 
 ### Private boards
 
-Since 0.60.0. A board is the team's, or only you see the cards on it. You say so in the board's panel (the i on its tab) or in the form for a new board. A private
+Since 0.60.0. A board is public or private. Public: your team sees the cards, but for single ones you make private. Private: only you see them. You say so under Visibility, in the board's panel (the i on its tab), in the
+form for a new board, or when you [join a team](#shared-cards) (since 0.60.2). A private
 board has a lock on its tab, and its cards say "Private, as this board is".
 
 - **How it works**: a private board gives each of its cards the Private tick, `private: true`, with `privateBy: "board"`. The board's server does it in the same write
@@ -2245,13 +2251,13 @@ board has a lock on its tab, and its cards say "Private, as this board is".
 - **Making a board private** asks first: how many cards leave the team, a card under one of them on another board too, how many of them a colleague follows, and how many are work cards of the
   team. They leave at once, as a card you tick yourself does. What colleagues saw they have seen. On a team whose cards are private by default, a public tick on that board is lost, and the question says so.
 - **The name of a private board** is private as well: no note, answer or card tells it to the team. That holds for each name it had while it was private.
-- **Letting the team see it** asks first too, and names the people and the cards that become visible. Cards you ticked private yourself stay private, and one that looks like
+- **Making it public** asks first too, and names the people and the cards that become visible. Cards you ticked private yourself stay private, and one that looks like
   it holds a secret stays back. When a card or a colleague came in between, the board asks again. While the team's server does not answer, a board is not opened, since nobody can say who is on the team.
-- **Moving a card** to a private board makes it private. From a private board to one of the team the page asks: "Keep it private" or "Let the team see it". In
+- **Moving a card** to a private board makes it private. From a private board to one of the team the page asks: "Keep it private" or "Make it public". In
   every other way (a session moves it, Undo, the board is removed) the card stays private, and a line in its chat says why.
 - **Only your press on the page changes it**, for a board or for a card that its board ticked. No command does.
 - The setting stays when the board is renamed, given to another session, or when you leave the team. A board that gets the name of a private one, made anew or renamed, by you or by a session, is
-  private too. Only "The team" in the form for a new board, or letting the team see the private board itself, makes the name the team's. In the form "Only you" stands there for such a name. A card
+  private too. Only "Public" in the form for a new board, or making the private board itself public, makes the name the team's. In the form "Private" stands there for such a name. A card
   that carries the name in another way, such as `hiring` for "Hiring", is private as well.
 - Which boards are private stands in `.claude/board/private_boards.json`: `{areas: {id: [name]}, sessions: [name], home: [name]}`, with all names a board had while it was private.
 - **When that file cannot be read**, the board works on, no card goes to the team and none is taken away for it, and a line on top of the page says so. It names the boards that count as private: those on which every card is
@@ -2261,7 +2267,8 @@ board has a lock on its tab, and its cards say "Private, as this board is".
   until the newer version starts again and takes it back.
 
 API, for the page alone: `POST /api/who-sees/go-on`, and `/ask` and `/set` with `{area or session, private}`, and `seen` from the answer of `ask` to let the team see it. `ask` with
-`{card, area or session, subs}` is about a move, and `POST /api/move-area` takes its `seen` as `open`.
+`{card, area or session, subs}` is about a move, and `POST /api/move-area` takes its `seen` as `open`. `POST /api/team/share` takes `private`, a list of `{area}` or `{session}`: the boards that become private with the
+answer.
 
 ### The team's tab
 
@@ -2469,7 +2476,7 @@ the cards of the team's tab stands above every tab here too.
   decision log (When, Name, Decision as "W13: <question>", Choice) with a text filter. Then today's lists (Today,
   Stalled, Decisions). "No insights yet" until your board has a copy. See "Insights" below.
 - **Settings**: the link line (team, hub, state, outbox, Leave) and Your sharing, your own cards that are not shared
-  as they stand. An admin also gets the team's default (or `board.py team visibility public|private`), invites, a Permissions table with an Admin and a Manager box per person, and
+  as they stand. An admin also gets the team's visibility, Public or Private (or `board.py team visibility public|private`), invites, a Permissions table with an Admin and a Manager box per person, and
   Boards: at most 30, each at most 40 characters. The admin can also rename the team, and the owner of the server has "This
   server" there (see "Several teams on one server"). A hub older than 0.37.0 refuses them, and the editor says so. Setting who is admin or manager needs a 0.40.0 hub.
 
