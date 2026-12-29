@@ -40,7 +40,10 @@ LETTERS = "Bo"
 RUNS_FROM_CLONE = True      # Bob lists no installs: init connects the clone it runs from
 BOARD_COMMAND = "/river-board:board open"   # what the person types to open a board
 FIRST_STEPS = "start bob in this folder, trust the folder when Bob asks, and type " + BOARD_COMMAND
-INSTALL_HINT = "Install IBM Bob's shell, 2.0 or later (npm install -g @ibm/bob gives the bob command), then run init again."
+# How the person gets or updates Bob. The installer and doctor say it, and an agent may be the one that reads them: so it holds no command.
+THE_WAY = "the way your company or IBM's page (https://bob.ibm.com/download) says"
+UPDATE_HOW = "Update it " + THE_WAY + "."
+INSTALL_HINT = "Install IBM Bob's shell, 2.0 or later, " + THE_WAY + ", then run init again."
 REPLIES_THROUGH_HOOKS = True    # no waiter: Bob does not wake an idle session when a background command ends
 STOP_CONTINUES = False          # Bob ignores what a Stop hook prints and its exit code: a turn's end hands nothing over
 HOOKS_TRUST_HINT = ("In IBM Bob, check that this folder is trusted (the folder trust line) and that no Bob settings file "
@@ -386,21 +389,52 @@ def version_of(text):
     return (int(found.group(1)), int(found.group(2))) if found else None
 
 
-def version_text(executable):
-    import board_doctor
-    return board_doctor.agent_version(executable)
+PACKAGES = ("@ibm/bob", "bobshell")     # npm's name of Bob's shell, and the one it had until 2.0.6
+# In the small script a package manager writes for `bob`, on Windows always and with pnpm elsewhere too: the program it starts, from the
+# script's own folder or by its full path. Yarn's names a second such script.
+BEHIND = re.compile(r'"(?:(?:%~?dp0%?|\$basedir)(?P<beside>[^"]*)|(?P<full>/[^"]*|[A-Za-z]:[^"]*))"')
+SCRIPT_MAX = 20000
+
+
+def version_in_files(executable):
+    """The version in the package.json of the Bob that the command starts, or "" when it is not found. It starts nothing: a Bob that starts
+    may update itself."""
+    program = Path(executable)
+    for _ in range(3):
+        program = Path(os.path.realpath(program))
+        for folder in list(program.parents)[:3]:
+            package = agent_claude.read_json(folder / "package.json")
+            if isinstance(package, dict) and package.get("name") in PACKAGES:
+                return str(package.get("version") or "")
+        program = program_behind(program)
+        if program is None:
+            return ""
+    return ""
+
+
+def program_behind(script):
+    try:
+        with open(script, "rb") as file:
+            text = file.read(SCRIPT_MAX).decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    for named in BEHIND.finditer(text):
+        path = Path(named["full"] or str(script.parent) + "/" + named["beside"].replace("\\", "/").lstrip("/"))
+        if path.stem.lower() == "bob" and path.is_file():
+            return path
+    return None
 
 
 def version_line():
     executable = cli_executable()
     if not executable:
         return None
-    text = version_text(executable)
+    text = version_in_files(executable)
     version = version_of(text)
     if version is None:
-        return ("version", "info", "the version of " + executable + " is unknown", "river-board needs IBM Bob 2.0 or later.")
+        return ("version", "info", "the version of " + executable + " is not known: no file of Bob's package was found from there", "river-board needs IBM Bob 2.0 or later.")
     if version < MIN_VERSION:
-        return ("version", "problem", "IBM Bob " + text + " is older than 2.0", "Update IBM Bob's shell to 2.0 or later.")
+        return ("version", "problem", "IBM Bob " + text + " is older than 2.0", UPDATE_HOW)
     return ("version", "ok", text + " (2.0 or later)", "")
 
 
@@ -489,8 +523,8 @@ DRIVE_DENIED = None                 # it goes on by itself after a Reject
 DRIVE_HIDES = ()
 DRIVE_ALLOW = "To allow a command for good: {here}add its first word in Bob's settings, Execute, Allowed commands. Every part of a chain needs its own entry."
 DRIVE_MIN_VERSION = (2, 2)          # 2.1 and older send no follow-up forms and were not tried
-DRIVE_UPDATE = "npm install -g @ibm/bob@latest"
-DRIVE_UPDATE_WORDS = "The board runs Bob from Bob Shell 2.2.0 on. To update Bob, in a terminal: " + DRIVE_UPDATE
+DRIVE_UPDATE = "npm install -g @ibm/bob@latest"   # on the page alone, for the person to copy
+DRIVE_UPDATE_WORDS = "The board runs Bob from Bob Shell 2.2.0 on. Update Bob " + THE_WAY
 DRIVE_SIGN_IN = "bob"               # Bob asks to sign in when it starts signed out
 DRIVE_QUOTA = re.compile(r"BudgetExceededError|TrialExpiredError")   # Bob 2.2.0's errors for coins that are used up, or a plan that ended
 DRIVE_BUSY = re.compile(r"is currently running|is running in another window")   # Bob 2.2.0's two errors for it
@@ -521,10 +555,8 @@ def drive_problem():
     executable = cli_executable()
     if not executable:
         return "The board does not find the bob command. " + INSTALL_HINT.split(", then")[0] + "."
-    version = version_of(version_text(executable))
-    if version is None:
-        return "The board could not read Bob's version. Look at what bob --version says in a terminal"
-    return DRIVE_UPDATE_WORDS if version < DRIVE_MIN_VERSION else ""
+    version = version_of(version_in_files(executable))   # not known: Bob says it at the first turn (board_driver.py), and nothing starts it before
+    return DRIVE_UPDATE_WORDS if version and version < DRIVE_MIN_VERSION else ""
 
 
 # A turn in which Bob can only answer (board_closed.py), for Explain and the written overview: a teammate can have written

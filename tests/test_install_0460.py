@@ -27,7 +27,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from test_board import wait_until
+from test_board import bobs_package, wait_until
 
 PLUGIN = Path(__file__).resolve().parent.parent
 SCRIPT = PLUGIN / "install.sh"
@@ -93,9 +93,14 @@ class Machine:
     def agent(self, name, version="2.2.0"):
         if name == "bob":
             (self.bob / "plan.json").write_text(json.dumps({"version": version, "turns": [[{"say": "Hello from Bob."}]]}))
-            self.script("bob", 'exec python3 "' + str(FAKE_BOB) + '" "$@"')
+            self.script("bob", 'echo "$@" >> "' + str(self.bob / "starts") + '"\nexec python3 "' + str(FAKE_BOB) + '" "$@"')
+            bobs_package(self.bin / "bob", version)
         else:
             self.script(name, "echo '" + name + " 1.5.0'")
+
+    def bobs_starts(self):
+        """The words Bob was started with, a line for each time."""
+        return (self.bob / "starts").read_text().splitlines() if (self.bob / "starts").exists() else []
 
     def claude(self, install="exit 0"):
         self.script("claude", "")
@@ -442,18 +447,33 @@ class InstallTest(unittest.TestCase):
         self.assertIn("What you write on a card starts Codex.", screen)
         self.assertTrue(machine.hooks.exists() and (machine.home / ".codex" / "hooks.json").exists())  # both are connected
 
-    def test_a_bob_too_old_is_told_the_update_command(self):
+    def test_a_bob_too_old_is_said_without_a_command(self):
         machine = Machine(self)
         machine.agent("bob", "1.9.3")
         before = machine.files()
         code, said = machine.run("--yes")
         self.assertEqual((code, machine.changed(before)), (1, []))
-        self.assertTrue(said.strip().endswith("IBM Bob 1.9.3 is older than 2.0, which River Board needs. Update it in a terminal: npm install -g @ibm/bob@latest. Then run the line again."), said)
+        self.assertTrue(said.strip().endswith("IBM Bob 1.9.3 is older than 2.0, which River Board needs. Update it the way your company or IBM's page (https://bob.ibm.com/download) says. Then run the line again."), said)
         machine.agent("bob", "2.1.0")
         code, said = machine.run("--yes")
         self.assertEqual(code, 0, said)
-        self.assertIn("The board runs Bob from Bob Shell 2.2.0 on. To update Bob, in a terminal: npm install -g @ibm/bob@latest.", said)
+        self.assertIn("The board runs Bob from Bob Shell 2.2.0 on. Update Bob the way your company or IBM's page (https://bob.ibm.com/download) says.", said)
+        self.assertNotIn("npm", said)
         self.assertIn("Next, start bob in this folder, trust the folder when Bob asks, and type /river-board:board open.", said)
+
+    def test_no_part_of_the_line_starts_bob(self):
+        """A Bob that starts may update itself. Only a card starts it, or the person who signs in."""
+        machine = Machine(self)
+        for options in (["--dry-run"], ["--yes"], ["--yes"], ["--uninstall", "--yes"]):
+            code, said = machine.run(*options)
+            self.assertEqual((code, machine.bobs_starts()), (0, []), " ".join(options) + said)
+            if options != ["--uninstall", "--yes"]:
+                self.assertIn("Found: IBM Bob 2.2.0 and Python", said)
+        shutil.rmtree(machine.root / "lib" / "node_modules" / "@ibm")  # now it is a command nobody knows the package of
+        machine.script("bob", 'echo "$@" >> "' + str(machine.bob / "starts") + '"\necho 2.2.0')
+        code, said = machine.run("--yes")
+        self.assertEqual((code, machine.bobs_starts()), (0, []), said)
+        self.assertIn("Found: IBM Bob (its version is not known) and Python", said)
 
     def test_claude_code_installs_its_own_plugin(self):
         machine = Machine(self, agents=())

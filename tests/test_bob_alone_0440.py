@@ -12,7 +12,7 @@ from test_board import CHROME
 from test_layout_0380 import card, probe_in_frame
 
 BOB = {"agent": "bob", "name": "Bob"}
-OLD = "The board runs Bob from Bob Shell 2.2.0 on. To update Bob, in a terminal: npm install -g @ibm/bob@latest"
+OLD = "The board runs Bob from Bob Shell 2.2.0 on. Update Bob the way your company or IBM's page (https://bob.ibm.com/download) says"
 RECORDS = {"b0b0b0b0-1": {"agent": "bob", "agentName": "IBM Bob", "folder": "/work/app", "folderSession": "bob", "prompt": "2026-12-01T09:00:00Z", "names": {},
                           "repliesThroughHooks": True, "resume": "", "shortName": "Bob", "drive": BOB}}
 INSTALLED = {"bob": {"key": "bob", "name": "Bob", "costs": True}, "claude": {"key": "claude", "name": "Claude", "costs": False}}

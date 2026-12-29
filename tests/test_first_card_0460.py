@@ -13,14 +13,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_board import CHROME
+from test_board import CHROME, bobs_package
 from test_layout_0380 import card, probe_in_frame
 
 import board_driver
 import board_server
 
 BOB = {"agent": "bob", "name": "Bob", "problem": "", "about": "Each turn costs coins."}
-OLD = "The board runs Bob from Bob Shell 2.2.0 on. To update Bob, in a terminal: npm install -g @ibm/bob@latest"
+OLD = "The board runs Bob from Bob Shell 2.2.0 on. Update Bob the way your company or IBM's page (https://bob.ibm.com/download) says"
 SEE = """
 const see = () => ({ form: !byId("newForm").hidden, heading: byId("nsHeading").textContent,
   empty: (document.querySelector("#streams .empty") || {}).textContent, wide: document.documentElement.scrollWidth, cog: !byId("bobAloneRow").hidden });
@@ -97,13 +97,14 @@ class AgentLookTest(unittest.TestCase):
 
     def test_the_page_is_told_and_an_update_is_seen(self):
         folder = Path(tempfile.mkdtemp(prefix="board-look-"))
-        bob = folder / "bob"
-        bob.write_text('#!/bin/sh\necho "$(cat ' + str(folder / "version") + ')"\n')
+        bob = folder / "bin" / "bob"
+        bob.parent.mkdir()
+        bob.write_text("#!/bin/sh\nexit 1\n")
         bob.chmod(0o755)
-        (folder / "version").write_text("2.1.0")
+        bobs_package(bob, "2.1.0")
         (folder / "board.json").write_text(json.dumps({"mode": "local", "title": "T", "session": "bob"}))
         told = []
-        with mock.patch.dict(os.environ, {"PATH": str(folder) + ":/usr/bin:/bin", "RIVER_BOARD_DIGEST_CARD": "off", "RIVER_BOARD_RUN_AGENTS": ""}), mock.patch.object(board_driver, "AGENT_LOOK_SECONDS", 0.05):
+        with mock.patch.dict(os.environ, {"PATH": str(bob.parent) + ":/usr/bin:/bin", "RIVER_BOARD_DIGEST_CARD": "off", "RIVER_BOARD_RUN_AGENTS": ""}), mock.patch.object(board_driver, "AGENT_LOOK_SECONDS", 0.05):
             store = board_server.Store(folder / "data", folder / "board.json")
             store.driver = board_driver.Driver(store, folder, folder)
             store.broadcast = lambda text: told.append(json.loads(text.split("data: ", 1)[1]))
@@ -111,7 +112,7 @@ class AgentLookTest(unittest.TestCase):
             store.driver.look_at_agents()
             board_driver.threading.Thread(target=store.driver.look_again, daemon=True).start()
             deadline = time.time() + 20
-            (folder / "version").write_text("2.2.0")
+            bobs_package(bob, "2.2.0")
             while len(told) < 3 and time.time() < deadline:
                 time.sleep(0.02)
         self.assertEqual([note["drivable"]["bob"]["problem"] for note in told], [None, OLD, ""])

@@ -479,8 +479,20 @@ Tried on a Windows machine with a stand-in for IBM Bob, not with Bob itself. The
 
 - Install first: [Git for Windows](https://git-scm.com/download/win), Python 3.9 or later from [python.org](https://www.python.org/downloads) with "Add python.exe to PATH" ticked,
   and Bob's shell, whose `bob` command has to answer in a new terminal. For recurring cards and the time of the morning digest also `py -m pip install tzdata`.
-- Paste the one line in Git Bash, in your project's folder (`cd /c/Users/...`), and end it with `sh -s -- --agent bob`: Codex's part needs a link, which
-  Windows lets few people make. PowerShell and cmd have no `sh`. After the install you can use any of them.
+- On a company's machine, ask first whether you may install River Board and Bob's shell there.
+- Then download the script, look at it (`q` ends that), and run it. In Git Bash, in your project's folder (`cd /c/Users/...`):
+
+  ```
+  curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh -o ~/river-board-install.sh
+  less ~/river-board-install.sh
+  sh ~/river-board-install.sh --agent bob
+  ```
+
+  The options of the table above go behind the last line. `--agent bob` is there since Codex's part needs a link, which Windows lets few people make.
+  PowerShell and cmd have no `sh`. After the install you can use any of them. For an update, the three lines again.
+- Bob updates itself when it starts in a terminal and you are signed in, unless its setting "Enable auto-updates" or your company's says otherwise. Sign in on the
+  board opens it like that. The installer does not start Bob: it reads the version from the files of Bob's package. For a card the board runs `bob acp`, which
+  does not look for an update (read in the code of Bob 2.2.0).
 - Bob's hooks start with the Python that ran the installer, since `python3` is often missing there. After you changed Python, run the line again.
 - The command is `~/.river-board/bin/river-board.cmd`, in Git Bash or PowerShell. There is no icon and no link in `~/.local/bin`.
 - The invite link of `--join` goes from `install.sh` to the installer in the environment, not over the standard input, which is the terminal there.
@@ -1513,8 +1525,8 @@ What does not, or only in part:
 approval settings do not allow.** The i beside a Bob session's tab says so too.
 
 The board's server runs Bob's turns itself (`board_driver.py`, over `bob acp`), on every board with a Bob session. It needs Bob
-Shell 2.2.0 or later: the server looks at `bob --version` when it starts, and again every two minutes while Bob is older or
-missing. Until then Bob reads your cards at its next prompt, and the page says why. As long as a board whose home session is Bob
+Shell 2.2.0 or later: the server reads the version from the files of Bob's package when it starts, and again every two minutes while Bob is older or
+missing. When no file tells the version, Bob itself says it at the first turn. Until then Bob reads your cards at its next prompt, and the page says why. As long as a board whose home session is Bob
 has no card, the form for the first one is open.
 
 The settings that cost money, start an agent or let one work without asking are yours alone: "Bob works without asking (risky)", "Antigravity works without asking (risky)", "Codex works without asking (risky)", "Explain with" and "Overview in the morning digest". The server refuses a session's write to them, and a restored snapshot keeps the values this
@@ -1586,7 +1598,7 @@ machine starts with these switches off, and the page says so once. The first sta
   | The quota is used up | "Bob's quota is used up", with what the agent said | More coins, or the next month | Wait until it resets: `agy usage --json` says when |
   | Signed out | "Sign in to Bob", with the button Sign in | `bob` | `agy login` |
   | Too old | "Update Bob", with its version and the one it needs | `npm install -g @ibm/bob@latest` | `agy update` |
-  | Gone | "Install Bob" | `npm install -g @ibm/bob` | See https://antigravity.google |
+  | Gone | "Install Bob" | See https://bob.ibm.com/download | See https://antigravity.google |
 
   When the board already knows that an agent is too old or gone, there is no ask: the line under your reply says so, and that the board looks
   again every 2 minutes. Explain and the written overview say the first two in a sentence of their own.
@@ -1764,7 +1776,7 @@ check, `ok`, `problem`, `info` or `n/a`, with the fix under each problem, and ex
   Claude Code uses the value saved to your account, which no file holds, and the line says unknown. Managed settings are
   not read. Phone pushes need it on. `n/a` on Codex and Bob.
 
-On Bob, doctor adds four lines: agent version (`bob --version`, 2.0 or later), folder trust, approvals (where you set
+On Bob, doctor adds four lines: agent version (from the files of Bob's package, without starting it; 2.0 or later), folder trust, approvals (where you set
 what Bob does without asking; doctor does not read it) and other skills (see "Bob").
 
 The settings menu's Connection check shows the same, as the board's server sees it (the home session, with any agent's hooks counted), and the

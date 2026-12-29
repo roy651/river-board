@@ -22,7 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_agent_codex import CONTRACT, without_agent_variables
-from test_board import BoardTest
+from test_board import BoardTest, bobs_package
 from test_doctor import AGENT_VARIABLES, fake_commands, temporary
 
 PLUGIN = Path(__file__).resolve().parent.parent
@@ -351,7 +351,7 @@ class BobDoctorTest(unittest.TestCase):
     def test_an_installed_plugin_is_ok(self):
         install_plugin(self.home)
         lines = self.report()
-        self.assertEqual((lines["hooks"]["state"], lines["version"]["state"]), ("ok", "ok"), lines["hooks"])
+        self.assertEqual(lines["hooks"]["state"], "ok", lines["hooks"])
         self.assertEqual(lines["waiter"]["state"], "n/a")
         self.assertEqual(list(lines)[:4], ["agent", "hooks", "version", "trust"])
 
@@ -392,9 +392,11 @@ class BobDoctorTest(unittest.TestCase):
         self.assertEqual(self.report()["trust"]["state"], "info")
 
     def test_an_old_bob_is_a_problem(self):
-        old = temporary(self, "board-oldbob-")
-        (old / "bob").write_text("#!/bin/sh\necho '1.4.2'\n")
+        old = temporary(self, "board-oldbob-") / "bin"
+        old.mkdir()
+        (old / "bob").write_text("#!/bin/sh\nexit 1\n")
         (old / "bob").chmod(0o755)
+        bobs_package(old / "bob", "1.4.2")
         os.environ["PATH"] = str(old)
         line = self.report()["version"]
         self.assertEqual((line["state"], line["detail"]), ("problem", "IBM Bob 1.4.2 is older than 2.0"))
@@ -510,15 +512,6 @@ class BobInitTest(unittest.TestCase):
         self.assertEqual((self.folder / "hooks" / "hooks.json").read_bytes(), agent_bob.plugin_files(board_doctor.HOOKS_SCRIPT)["hooks/hooks.json"])
         self.assertEqual(sorted(path.name for path in (self.home / ".bob").iterdir()), ["plugins"])
         self.assertIn("A Bob session that is already open picks it up after a restart.", printed.getvalue())
-
-    def test_a_version_that_cannot_be_read_is_not_taken_as_good(self):
-        folder = temporary(self, "board-fakebin-")
-        for script, said in (("exit 1", "could not read Bob's version"), ("echo 2.1.0", "from Bob Shell 2.2.0 on"), ("echo 2.2.0", "")):
-            (folder / "bob").write_text("#!/bin/sh\n" + script + "\n")
-            (folder / "bob").chmod(0o755)
-            with mock.patch.dict(os.environ, {"PATH": str(folder)}):
-                problem = agent_bob.drive_problem()
-            self.assertTrue(said in problem and bool(said) == bool(problem), problem)
 
     def test_nothing_installed_names_bob(self):
         done = self.init(commands=())

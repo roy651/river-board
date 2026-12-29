@@ -121,6 +121,17 @@ def stand_in(command, script):
         command.with_suffix(".cmd").write_bytes(('@"' + sys.executable + '" "' + str(script) + '" %*\r\n').encode("utf-8"))
 
 
+def bobs_package(command, version):
+    """Puts the stand-in where npm puts Bob's program, with a link in its place: the board reads the version from the package around it."""
+    package = command.parent.parent / "lib" / "node_modules" / "@ibm" / "bob"
+    program = package / "dist" / "bob.js"
+    program.parent.mkdir(parents=True, exist_ok=True)
+    if not command.is_symlink():
+        command.replace(program)
+        command.symlink_to(program)
+    (package / "package.json").write_text(json.dumps({"name": "@ibm/bob", "version": version}))
+
+
 def wait_until(condition, seconds, step=0.1):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:

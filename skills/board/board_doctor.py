@@ -225,7 +225,8 @@ def agent_line(adapter):
     executable = adapter.cli_executable()
     if not executable:
         return line("agent", "problem", adapter.DISPLAY_NAME + ": the " + getattr(adapter, "PROCESS_NAME", adapter.NAME) + " command is not on PATH", adapter.INSTALL_HINT)
-    return line("agent", "ok", adapter.DISPLAY_NAME + " " + (agent_version(executable) or "(version unknown)") + " at " + executable)
+    version = getattr(adapter, "version_in_files", agent_version)(executable)   # Bob's comes from its files: nothing starts it
+    return line("agent", "ok", adapter.DISPLAY_NAME + " " + (version or "(version unknown)") + " at " + executable)
 
 
 def hooks_line(adapter, project):

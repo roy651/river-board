@@ -142,20 +142,21 @@ def answer_in(line):
 # The agents.
 
 class Found:
-    """An agent on this machine, with the version its command prints."""
+    """An agent on this machine, with its version: Bob's from its files, so that nothing starts it, and what the command of another one prints."""
 
     def __init__(self, name):
         self.name, self.adapter = name, agent.AGENTS[name]
-        text = re.search(r"\d+(\.\d+)+", board_doctor.agent_version(self.adapter.cli_executable()))
+        read = getattr(self.adapter, "version_in_files", board_doctor.agent_version)
+        text = re.search(r"\d+(\.\d+)+", read(self.adapter.cli_executable()))
         self.version = text.group(0) if text else ""
         numbers = tuple(int(part) for part in self.version.split(".") if part)
         self.too_old = bool(numbers) and numbers < getattr(self.adapter, "MIN_VERSION", ())
         self.cannot_run = self.adapter.drive_problem() if self.adapter.DRIVE_COMMAND and not self.too_old else ""
-        self.shown = self.adapter.DISPLAY_NAME + (" " + self.version if self.version else "")
+        self.shown = self.adapter.DISPLAY_NAME + (" " + self.version if self.version else " (its version is not known)" if hasattr(self.adapter, "version_in_files") else "")
 
     def update_words(self):
         oldest = ".".join(str(part) for part in self.adapter.MIN_VERSION)
-        return self.shown + " is older than " + oldest + ", which River Board needs. Update it in a terminal: " + self.adapter.DRIVE_UPDATE + "."
+        return self.shown + " is older than " + oldest + ", which River Board needs. " + getattr(self.adapter, "UPDATE_HOW", "Update it in a terminal: " + self.adapter.DRIVE_UPDATE + ".")
 
 
 def find_agents(asked):

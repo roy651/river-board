@@ -1,7 +1,7 @@
 # Installing River Board, for a coding agent
 
 River Board is a local page with a card for each piece of work the person gives you. Do this in their project's folder.
-`<you>` is `bob`, `codex`, `claude` or `antigravity`: the agent you are. The script starts with `#!/bin/sh`; if a web page comes, tell the person. On Windows the lines need [Git for Windows](https://git-scm.com/download/win); from PowerShell, in the project's folder and without `--folder`: `& "$env:ProgramFiles\Git\bin\bash.exe" -c '<the line>'`.
+`<you>` is `bob`, `codex`, `claude` or `antigravity`: the agent you are. The script starts with `#!/bin/sh`; if a web page comes, tell the person. On a company's machine, ask the person first whether they may install it. Never install or update an agent, such as Bob, yourself. On Windows, in Git Bash of [Git for Windows](https://git-scm.com/download/win), do not pipe it: run `curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh -o ~/river-board-install.sh`, let the person look at the file, and write `sh ~/river-board-install.sh` in the steps for all from `curl` to `sh -s --`. From PowerShell, in the project's folder and without `--folder`: `& "$env:ProgramFiles\Git\bin\bash.exe" -c '<the line>'`.
 
 When a River Board started your turn (`RIVER_BOARD_DRIVEN` is set), do not run it: it would end that board and your turn. Answer
 that the person has to run the line in a terminal of their own, and give them the line of step 1 up to `| sh`.

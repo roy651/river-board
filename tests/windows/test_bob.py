@@ -3,7 +3,7 @@ river-board, an update and the uninstall. GitHub's Windows machine runs it (.git
 since the ordinary run takes a file in which every test is skipped for a fault.
 
 The home folder has a space, an apostrophe and letters outside the old code page in its name. Python is in it and there as `python` only, as
-python.org installs it for one person: `python3` is at most the stand-in that opens the Microsoft Store. Bob is fake_bob.py behind a bob.cmd like the one npm makes. Standard
+python.org installs it for one person: `python3` is at most the stand-in that opens the Microsoft Store. Bob is fake_bob.py behind a package and a bob.cmd as npm makes them. Standard
 library only.
 
 Run from the plugin folder:
@@ -37,11 +37,29 @@ const child = exec(command, {cwd: folder, timeout: 10000, windowsHide: true}, (e
 child.stdin.end(given);"""
 
 
-# What npm makes for Bob, but for the program behind it. It notes each environment it is started with. With no word behind it, it is the Bob a person
-# signs in to: that one notes what window it has.
-BOB = """@echo off
-set >>"%~dp0environment.txt"
-if "%~1"=="" (python "%~dp0window.py") else (python "{fake}" %*)
+# What npm makes for Bob, word for word, and a program behind it that stands for his. It notes each environment it is started with. With no word
+# behind it, it is the Bob a person signs in to: that one notes what window it has.
+BOB = r"""@ECHO off
+GOTO start
+:find_dp0
+SET dp0=%~dp0
+EXIT /b
+:start
+SETLOCAL
+CALL :find_dp0
+
+IF EXIST "%dp0%\node.exe" (
+  SET "_prog=%dp0%\node.exe"
+) ELSE (
+  SET "_prog=node"
+  SET PATHEXT=%PATHEXT:;.JS;=;%
+)
+
+endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\node_modules\@ibm\bob\dist\bob.js" %*
+"""
+PROGRAM = """const [window, fake] = %s, given = process.argv.slice(2);
+require("fs").appendFileSync(window + ".environment.txt", JSON.stringify(process.env) + "\\n");
+process.exit(require("child_process").spawnSync("python", given.length ? [fake, ...given] : [window], {stdio: "inherit"}).status);
 """
 WINDOW = """import json, os, sys
 with open(os.path.join(os.environ["FAKE_BOB"], "window.json"), "w") as file:
@@ -70,7 +88,11 @@ class Machine:
         subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(place)], check=True)  # it has a python and no python3
         self.python = place / "Scripts" / "python.exe"
         (self.bin / "window.py").write_text(WINDOW)
-        (self.bin / "bob.cmd").write_text(BOB.format(fake=PLUGIN / "tests" / "fake_bob.py"))
+        (self.bin / "bob.cmd").write_text(BOB)
+        self.package = self.bin / "node_modules" / "@ibm" / "bob"
+        (self.package / "dist").mkdir(parents=True)
+        (self.package / "dist" / "bob.js").write_text(PROGRAM % json.dumps([str(self.bin / "window.py"), str(PLUGIN / "tests" / "fake_bob.py")]))
+        self.version("2.2.0")
         self.plan([])
         self.app = self.home / ".river-board" / "app"
         self.copy = self.app / "plugins" / "river-board"
@@ -85,6 +107,14 @@ class Machine:
             manifest.write_text(json.dumps(dict(json.loads(manifest.read_text(encoding="utf-8")), version=version)), encoding="utf-8")
         git(self.github, "add", "-A")
         git(self.github, "commit", "-q", "-m", "a version")
+
+    def version(self, number):
+        (self.package / "package.json").write_text(json.dumps({"name": "@ibm/bob", "version": number}))
+
+    def bobs_starts(self):
+        """The environment of each start of Bob, a line for each."""
+        noted = self.bin / "window.py.environment.txt"
+        return noted.read_text(encoding="utf-8").splitlines() if noted.is_file() else []
 
     def plan(self, *turns):
         (self.bob / "plan.json").write_text(json.dumps({"version": "2.2.0", "hooks": True, "turns": list(turns)}))
@@ -130,6 +160,12 @@ class Machine:
 
     def write(self, collection, data, **more):
         return self.call("POST", "/api/write", {"page": True, "writes": [dict(more, collection=collection, data=data)]})["results"][0]["id"]
+
+    def ask(self, words):
+        """A new card with that note on it, as the page writes it. Gives the card's id."""
+        card = self.write("streams", {"title": "A card", "state": "idle", "owner": "bob"}, op="add")
+        self.write("items", {"stream": card, "kind": "question", "askedBy": "you", "title": words, "reply": words, "status": "answered", "repliedAt": now()}, op="add")
+        return card
 
     def kept(self):
         """What tells why a turn did not go as it should."""
@@ -227,8 +263,7 @@ class InstalledTest(unittest.TestCase):
 
     def test_a_note_starts_a_turn_and_the_answer_comes_on_the_card(self):
         self.machine.plan([{"say": "Three files, שלום."}])
-        card = self.machine.write("streams", {"title": "How many", "state": "idle", "owner": "bob"}, op="add")
-        self.machine.write("items", {"stream": card, "kind": "question", "askedBy": "you", "title": "How many?", "reply": "How many?", "status": "answered", "repliedAt": now()}, op="add")
+        card = self.machine.ask("How many?")
         end, lines = time.monotonic() + 40, []
         while time.monotonic() < end and not lines:
             time.sleep(0.5)
@@ -312,6 +347,24 @@ class LineTest(unittest.TestCase):
         self.assertEqual((self.left(), self.machine.plugin.exists()), ([], False), said)
         self.assertTrue((self.machine.project / ".claude" / "board.json").is_file())
 
+    def test_the_three_lines_start_no_bob(self):
+        """Download, look, run, as the README says, here with a file in place of the download. A Bob that starts may update itself."""
+        shutil.copy(SCRIPT, self.machine.home / "river-board-install.sh")
+        run = [str(git_bash()), "-c", 'sh ~/river-board-install.sh --agent bob "$@"', "sh"]
+        for options in (["--dry-run"], ["--yes", "--no-open"], ["--yes", "--no-open"]):
+            code, said = self.machine.start(run + options)
+            self.assertEqual(code, 0, said)
+            self.assertIn("Found: IBM Bob 2.2.0 and Python", said)
+        self.assertIn("<!doctype html>", self.machine.call("GET", "/"))
+        time.sleep(5)   # the board's server looks which agents are there
+        self.assertEqual(self.machine.call("GET", "/api/ping")["version"], json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())["version"])
+        self.machine.version("1.9.3")
+        code, said = self.machine.start(run + ["--yes", "--no-open"])
+        self.assertEqual((code, said.strip().splitlines()[-1]), (1, "IBM Bob 1.9.3 is older than 2.0, which River Board needs. Update it the way your company or "
+                         "IBM's page (https://bob.ibm.com/download) says. Then run the line again."), said)
+        self.assertEqual(self.machine.line("--uninstall", "--yes")[0], 0)
+        self.assertEqual(self.machine.bobs_starts(), [])
+
     def test_a_scanner_holds_a_file_for_a_moment(self):
         with Scanner(self.machine) as scanner:
             for version, options in (("9.0.0", ["--yes", "--no-open"]), ("9.0.1", ["--yes", "--no-open"]), ("9.0.2", ["--uninstall", "--yes"])):
@@ -359,7 +412,11 @@ class LineTest(unittest.TestCase):
         self.assertIn("on the team server http://127.0.0.1:9.", said)
         self.assertIn("The board did not join the team: ", said.splitlines()[-1])
         self.assertTrue((self.machine.project / ".claude" / "board.json").is_file())
-        environment = (self.machine.bin / "environment.txt").read_text(errors="replace")
+        self.assertEqual(self.machine.bobs_starts(), [])
+        self.machine.plan([{"say": "Hello."}])   # Bob gets the environment of the board's server, and that one the installer's
+        self.machine.ask("Hello?")
+        self.assertTrue(until(self.machine.bobs_starts, 40), self.machine.kept())
+        environment = "".join(self.machine.bobs_starts())
         self.assertIn("FAKE_BOB", environment)
         self.assertNotIn("RIVER_BOARD_LINK", environment)
         self.assertNotIn(invite, environment + said)
@@ -392,7 +449,8 @@ class LineTest(unittest.TestCase):
 
     def test_from_powershell_as_the_page_for_agents_says(self):
         """Bob's own shell is PowerShell. A file stands for the download."""
-        line = "cat " + SCRIPT.as_posix() + " | sh -s -- --dry-run --agent bob"
+        shutil.copy(SCRIPT, self.machine.home / "river-board-install.sh")
+        line = "sh ~/river-board-install.sh --dry-run --agent bob"
         code, said = self.machine.start(["powershell", "-NoProfile", "-Command", "& '" + str(git_bash()) + "' -c '" + line + "'"])
         self.assertEqual(code, 0, said)
         self.assertIn('It makes a board for this folder, "Dana\'s shop"', said)

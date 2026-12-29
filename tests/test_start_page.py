@@ -26,7 +26,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import unquote, urlparse
 
-from test_board import CHROME, wait_until  # puts the skill's folder on the path
+from test_board import CHROME, bobs_package, wait_until  # puts the skill's folder on the path
 import board_start
 
 PLUGIN = Path(__file__).resolve().parent.parent
@@ -91,6 +91,8 @@ class Machine:
                 (self.bin / name).write_text(CLAUDE.format(root=self.root, account=ACCOUNT))
             else:
                 self.script(name, bodies[name])
+            if name == "bob":
+                bobs_package(self.bin / name, "2.2.0")
         (self.root / "sessions.json").write_text("[]")
         (self.root / "installed.json").write_text(json.dumps({"plugins": {"river-board@river-board": [{"scope": "user", "version": "0.50.0", "installPath": str(PLUGIN)}]}}))
         self.list = self.home / ".river-board" / "boards"
@@ -366,7 +368,7 @@ class AgentsTest(StartTest):
 
     def test_an_agent_too_old_and_one_that_is_not_known(self):
         machine = self.machine()
-        machine.script("bob", "echo 1.9.3")
+        bobs_package(machine.bin / "bob", "1.9.3")
         machine.open()
         self.assertTrue(machine.agents()["bob"]["tooOld"])
         self.refused(machine.ask("POST", "/api/connect/look", {"agent": "bob"}), 409, "is older than 2.0")
