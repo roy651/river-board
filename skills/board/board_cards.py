@@ -3,6 +3,8 @@ sub under a number, the batch that moves a card under another card, and the batc
 session. Also Refused, the error the server answers
 with, kept here so every module that the server loads raises the same class."""
 
+from datetime import datetime, timezone
+
 
 # The states of a card. The page groups the cards by them; a card without one is idle.
 STATES = ("you", "running", "blocked", "idle", "parked", "done", "incoming")
@@ -22,6 +24,15 @@ class Refused(Exception):
     def __init__(self, status, message):
         super().__init__(message)
         self.status = status
+
+
+def parse_time(text):
+    """An ISO time as a UTC datetime, or None. A time without a zone counts as UTC."""
+    try:
+        moment = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
 def whole(value):

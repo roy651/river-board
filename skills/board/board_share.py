@@ -206,10 +206,18 @@ def decision_id(item, card):
     return {"id": ask} if ask else {}
 
 
+def shared_state(card_id, card, items):
+    """The state the team sees: where the card stands for the person (board_items.place). One stored `done` is done for the team, also while its agent answers a
+    question on it, or everybody who follows it would hear twice that it is done."""
+    place = board_items.place(dict(card, id=card_id), items)
+    return place if card.get("state") != "done" and place in ("you", "running", "parked") else card.get("state") or "idle"
+
+
 def shared_form(card_id, card, items, visibility, whole=False, work=None):
     """The card as the hub keeps it. `items` are the card's own items (each its data), `work` the counts of the work on
     it (board_work.counts) or None. With whole=True no text is cut: the form the secret check reads, so a secret at a
     cut is seen whole."""
+    state = shared_state(card_id, card, items)
     items = [item for item in items if not item.get("drive")]  # what an agent the board runs asks, its commands included
     cut = (lambda text, limit: str(text)) if whole else cut_text
 
@@ -223,7 +231,7 @@ def shared_form(card_id, card, items, visibility, whole=False, work=None):
         "id": card_id,
         "label": label_of(card),
         "title": cut(card.get("title") or card_id, TITLE_MAX),
-        "state": cut(card.get("state") or "idle", 20),
+        "state": cut(state, 20),
         "due": optional_text(card.get("due"), 40) if parked else None,
         "waitingOn": optional_text(card.get("waitingOn")) if parked else None,
         "recurring": isinstance(card.get("repeat"), dict),

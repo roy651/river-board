@@ -285,6 +285,7 @@ folder as a background command (the Bash tool with `run_in_background`). `<name>
   reopen it, the pill reads "running" (the look of `running`, tooltip "Claude has read your reply and is working on
   it."), and the card stands under Running, unless another ask on it is open for the person. The page writes nothing for either:
   the stored `state` stays yours to write, and when you close the reply without a new one the card goes back to where that puts it.
+  `status` names both, and the digest, the phone page and the team's view of the card go by where it stands.
 
 ## Connected on the page
 

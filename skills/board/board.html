@@ -1467,16 +1467,6 @@ const FOCUS_HOLDS_MS = 60000, heldByFocus = new Set();
 let lastTouched = Date.now(), focusTimer = 0;
 for (const name of ["keydown", "pointerdown", "pointermove", "wheel"]) document.addEventListener(name, () => { lastTouched = Date.now(); }, { capture: true, passive: true });
 function isAway() { return Date.now() - lastTouched >= FOCUS_HOLDS_MS; }
-// The split view's list stands still while the person is in it: with the pointer, or with the focus when they go by the keys. The focus that a press left
-// on a row does not count, since the person reads in the pane then. listWaits: something in the list waits for them to leave it.
-let pointerInList = false, byKeys = false, listWaits = false, listRows = { of: "", ids: [] };  // listRows: the rows of the last drawing, in their order, and the tab and the search they were for
-document.addEventListener("keydown", () => { byKeys = true; }, true);
-document.addEventListener("pointerdown", () => { byKeys = false; }, true);
-function listInHand() { return splitShown() && !isAway() && (pointerInList || (byKeys && document.getElementById("splitList").contains(document.activeElement))); }
-function listLeft() { setTimeout(() => { if (listWaits && !listInHand()) render(); }, 0); }
-document.getElementById("splitList").addEventListener("pointerenter", () => { pointerInList = true; });
-document.getElementById("splitList").addEventListener("pointerleave", () => { pointerInList = false; listLeft(); });
-document.getElementById("splitList").addEventListener("focusout", listLeft);
 // The sessions whose waiter is connected to the board's server, and the home session, which owns the cards with no
 // owner. A reply wakes Claude at once only while the session that owns its card waits.
 let listening = { sessions: [], home: "" };
@@ -3421,6 +3411,7 @@ function noteForm(item, note) {
     const line = el("div", "row answerline"), label = el("label", "check"), pick = el("input"), name = memberName(sender.id); pick.type = "checkbox"; pick.id = "noteasnew-" + key; pick.checked = !answers; pick.disabled = off;
     pick.addEventListener("change", () => { did({ asNew: pick.checked || undefined }); render(); });
     label.append(pick, document.createTextNode(" Send as a new note")); line.append(el("b", null, answers ? "Your answer to " + name + "'s note" : "A new note to " + name), label); box.append(line);
+    if (answers && ["answer", "done"].includes(item.expects)) box.append(el("div", "wait", "It does not wait for an answer. Send it as a new note to wait."));
   }
   box.append(text, ...(answers ? [] : [waitChoice(key, { waits: waits(), changed: (on) => did({ waits: on }), expects: item.expects, card: true })]), ...heldLine(d, (held) => press("board", held)), row);
   return box;
@@ -3590,11 +3581,12 @@ function movedUp(s, f) { return !s.archived && !["incoming", "you", "done"].incl
 function parksItself(s) { const mine = s.archived || stateKey(s) !== "idle" ? [] : state.items.filter(i => i.stream === s.id); return mine.some(i => i.status === "waiting") && !mine.some(i => i.status === "answered" || (i.status === "open" && i.askedBy !== "you")); }
 // A colleague's card the person follows, while nothing changed on it.
 function followsQuietly(s) { return !s.archived && !!(s.team && s.team.track) && stateKey(s) === "blocked"; }
-// The card's agent has read a reply on it, has not closed it yet, and has nothing newer to read: the pill says "running" (statePill), and the card
-// stands under Running, whatever its stored state. A card stored `you` with another ask for the person stays theirs.
+// The card's agent has read a reply on it and has not closed it yet: the card stands under Running, whatever its stored state, also when a newer reply is
+// on its way to the agent (the pill says "sent to Claude" then). A card stored `you` with another ask for the person stays theirs. board_items.place
+// has the same rules for all that the server says of where a card stands.
 function worksOnReply(s) {
   const mine = state.items.filter(i => i.stream === s.id), replies = mine.filter(i => i.status === "answered");
-  return replies.length > 0 && !replies.some(unseen) && !(s.state === "you" && mine.some(i => i.status === "open" && i.askedBy !== "you" && !isFinishAsk(i)));
+  return replies.some(i => !unseen(i)) && !(s.state === "you" && mine.some(i => i.status === "open" && i.askedBy !== "you" && !isFinishAsk(i)));
 }
 // Under Running for a read reply alone. Its session wrote another state.
 function runsForReply(s) { return ownPlace(s) === "running" && stateKey(s) !== "running"; }
@@ -3681,15 +3673,13 @@ function wouldHide(s) { return isFolded(ownPlace(s)) && unsent(s); }
 // A card held stays until the person goes elsewhere (letGo). A change to done moves any card, but for the words. The split view has rules of its own (staysInList).
 function holdPlaces(inHand, reading) {
   const drawn = new Map(), up = new Set(), forReply = new Set();
-  const split = splitShown(), still = listInHand(); listWaits = false;
+  const split = splitShown();
   for (const s of state.streams.filter(x => !x.archived)) {
     const own = ownPlace(s), was = drawnIn.get(s.id), done = own === "done", focused = s.id === inHand && (!isAway() || unsent(s));
     if (movedUp(s)) up.add(s.id);
     if (runsForReply(s)) forReply.add(s.id);
     if (split) {
-      const moves = !!was && was !== own;
-      if (moves && (still || staysInList(s, own))) held.set(s.id, was); else held.delete(s.id);
-      if (moves && still) { listWaits = true; heldByFocus.add(s.id); } else heldByFocus.delete(s.id);
+      if (was && was !== own && staysInList(s, own)) held.set(s.id, was); else held.delete(s.id);
       drawn.set(s.id, placeKey(s));
       continue;
     }
@@ -3716,21 +3706,14 @@ function holdPlaces(inHand, reading) {
 // In the split view the open card is in the pane, which does not move, so its row goes to its group at once. It stays for two reasons: the card in the pane says
 // "sent to Claude", or it has words not sent and its group is folded.
 function staysInList(s, own) { return wouldHide(s) || (s.id === chosenId && own !== "done" && !movedUp(s) && state.items.some(i => i.stream === s.id && unseen(i))); }
-// The rows in the order of the last drawing while the person is in the list, on the same tab and with the same search.
-function stillOrder(live, tab) {
-  const now = JSON.stringify([tab, state.query]), kept = listInHand() && listRows.of === now ? heldOrder(live, listRows.ids) : live;
-  if (kept.some((s, n) => s !== live[n])) { listWaits = true; watchFocusHolds(); }
-  listRows = { of: now, ids: kept.map(s => s.id) };
-  return kept;
-}
 function watchFocusHolds() {
   clearTimeout(focusTimer);
-  if (heldByFocus.size || listWaits) focusTimer = setTimeout(endFocusHolds, isAway() ? FOCUS_HOLDS_MS : lastTouched + FOCUS_HOLDS_MS - Date.now());
+  if (heldByFocus.size) focusTimer = setTimeout(endFocusHolds, isAway() ? FOCUS_HOLDS_MS : lastTouched + FOCUS_HOLDS_MS - Date.now());
 }
 function endFocusHolds() {
-  const going = isAway() && !splitShown() ? state.streams.filter(s => heldByFocus.has(s.id) && !unsent(s)) : [];
+  const going = isAway() ? state.streams.filter(s => heldByFocus.has(s.id) && !unsent(s)) : [];
   for (const s of going) held.delete(s.id);
-  if (going.length || (isAway() && listWaits)) render(); else watchFocusHolds();
+  if (going.length) render(); else watchFocusHolds();
 }
 // The person went to the card `id`, or to none: every other card takes its place at the next drawing. Whether one does.
 function letGo(id) {
@@ -3848,7 +3831,7 @@ const GROUPS = [["incoming", "In", "Incoming"], ["you", "You", "Needs you"], ["r
 const TEAM_GROUPS = [["inbox", "Inbox", "Inbox"], ["talks", "Disc", "Discussions"], ["closed", "Closed", "Closed discussions"], ["backlog", "Back", "Team backlog"], ["teamknow", "Know", "Team knowledge"], ["knowold", "Old", "Old team knowledge"], ["sent", "Sent", "Sent, waiting for an answer"], ...GROUPS.filter(([st]) => ["you", "running", "blocked", "idle", "parked"].includes(st)), FOLLOWING, ["over", "Done", "Done"]];
 function teamPlace(s) {
   if (s.state === "incoming" || facts(s).open.length) return "inbox";
-  if (s.team.role === "asked" && placeKey(s) === "running" && stateKey(s) !== "running") return "running";  // for a read reply
+  if (s.team.role === "asked" && placeKey(s) === "running") return "running";  // also while a colleague's answer is out
   return s.state === "done" ? "over" : s.team.track ? "following" : s.team.role === "asked" && !waitsOf(s).length ? placeKey(s) : "sent";
 }
 function isTeamKey(key) { return typeof key === "string" && key.startsWith(TEAM_TAB); }
@@ -7419,7 +7402,6 @@ function render() {
     if (state.query) { ({ live, old } = searchCards(live, old.concat(iced))); iced = []; }
     // In split view the archive's rows are in the list, and #streams, the pane, holds the chosen card alone.
     const split = splitShown();
-    if (split) live = stillOrder(live, tab);
     if (split) fellBack = drawSplit(live, old, iced);
     else { sb.replaceChildren(...drawGroups(live, s => renderStream(s))); drawIce(iced, s => renderStream(s)); }
     document.getElementById("archiveSec").hidden = split || !old.length || teamOn;
@@ -11405,8 +11387,10 @@ function ownShared() {
   const marks = team.link.marks || {};
   return state.streams.filter(s => !s.archived && !neverShared(s) && !sharedBlock(s) && !marks[s.id]);
 }
+// The state of a card as the team sees it (board_share.shared_state).
+function sharedState(s) { const place = ownPlace(s); return s.state !== "done" && ["you", "running", "parked"].includes(place) ? place : s.state || "idle"; }
 function ownForm(s) {
-  return { id: s.id, label: hasNumber(s) ? cardLabel(s) : "", title: s.title || s.id, state: s.state || "idle", updatedAt: s.updatedAt, asks: facts(s).open.length,
+  return { id: s.id, label: hasNumber(s) ? cardLabel(s) : "", title: s.title || s.id, state: sharedState(s), updatedAt: s.updatedAt, asks: facts(s).open.length,
     summary: s.summary, news: s.news, next: s.next, blocked: s.blocked, waitingOn: s.waitingOn, due: s.due, running: s.running, deadline: s.deadline, area: s.area,
     blocks: s.blocks, decisions: s.decisions };
 }

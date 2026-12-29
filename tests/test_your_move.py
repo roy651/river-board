@@ -385,7 +385,7 @@ class PhoneTest(unittest.TestCase):
     def test_the_copy_has_it_under_you_with_what_it_does(self):
         cards = self.copy(ASKING + PLAIN + KEPT, ITEMS)
         self.assertEqual({c["label"]: (c["state"], c.get("doing")) for c in cards},
-                         {"W1": ("you", "running"), "W2": ("you", "blocked"), "W3": ("you", None), "W4": ("you", "parked"), "W8": ("you", None), "W9": ("running", None), "W10": ("idle", None), "W11": ("parked", None)})
+                         {"W1": ("you", "running"), "W2": ("you", "blocked"), "W3": ("you", None), "W4": ("you", "parked"), "W8": ("you", None), "W9": ("running", None), "W10": ("running", None), "W11": ("parked", None)})
         self.assertEqual({c["label"] for c in cards[:5]}, {"W1", "W2", "W3", "W4", "W8"})  # first in the order, as on the board
         self.assertEqual([c["waiting"] for c in cards if c["label"] == "W4"], ["Waiting on a run. Due 2027-01-01 09:00 UTC."])
 
@@ -417,7 +417,7 @@ class PhoneTest(unittest.TestCase):
   parent.postMessage(JSON.stringify(out), "*"); })();</script>"""
         result = test_mirror.CopyPageTest.run_framed(self, test_mirror.CopyPageTest.STAND_IN, probe.replace("FIXTURE", json.dumps(fixture).replace("<", "\\u003c")), 390)
         shown = result["first"]
-        self.assertEqual(shown["tabs"], ["Needs you 5", "Running 1", "Blocked 0", "Idle 1", "Parked 1", "All 8"])
+        self.assertEqual(shown["tabs"], ["Needs you 5", "Running 2", "Blocked 0", "Idle 0", "Parked 1", "All 8"])
         self.assertEqual(shown["states"], {"W1": ["your move", "running"], "W2": ["your move", "blocked"], "W3": ["your move"], "W4": ["your move", "parked"], "W8": ["your move"]})
         self.assertLessEqual(shown["over"], 0)
         self.assertEqual((result["sent"]["tabs"][:2], result["sent"]["states"]), (["Needs you 4", "Sent 1"], {"W1": ["sent", "running"]}))
@@ -447,12 +447,12 @@ class WordsTest(BoardTest):
         self.restore_write(*[{"op": "set", "collection": "streams", "doc_id": c["id"], "data": fields(c)} for c in (ASKING[0], ASKING[2], PLAIN[0], PLAIN[2])],
                            *[{"op": "set", "collection": "items", "doc_id": i["id"], "data": fields(i)} for i in ITEMS if i["stream"] in ("run", "idl", "mine", "plain-idl")])
         status = self.cli("status").stdout
-        for line in ("W1 Card run: running (the person's move), 1 open", "W3 Card idl: idle (the person's move), 1 open", "W8 Card mine: you, 1 open", "W10 Card plain-idl: idle, 0 open"):
+        for line in ("W1 Card run: running (the person's move), 1 open", "W3 Card idl: idle (the person's move), 1 open", "W8 Card mine: you, 1 open", "W10 Card plain-idl: idle (shown under Running: a reply is read and not closed), 0 open"):
             self.assertIn(line, status)
         self.cli("snapshot")
         written = (self.project / ".claude/board/open.md").read_text()
         states = {part.split("\n")[0]: part.split("State: ")[1].split(". Updated")[0] for part in written.split("\n## ")[1:]}
-        self.assertEqual(states, {"Card run": "running (the person's move)", "Card idl": "idle (the person's move)", "Card mine": "you", "Card plain-idl": "idle"})
+        self.assertEqual(states, {"Card run": "running (the person's move)", "Card idl": "idle (the person's move)", "Card mine": "you", "Card plain-idl": "idle (shown under Running: a reply is read and not closed)"})
         # The lossless snapshot, which restore reads, holds the stored state.
         kept = json.loads((self.project / ".claude/board/snapshot.json").read_text())["collections"]["streams"]
         self.assertEqual({doc["id"]: doc["data"]["state"] for doc in kept}, {"run": "running", "idl": "idle", "mine": "you", "plain-idl": "idle"})

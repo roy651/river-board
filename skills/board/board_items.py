@@ -10,7 +10,7 @@ so an item follows its card's label, and a change of kind changes the letter onl
 import re
 
 import board_notes
-from board_cards import STATES, is_on_ice, label_of, whole
+from board_cards import STATES, is_on_ice, label_of, parse_time, whole
 
 LETTERS = {"decision": "D", "action": "A", "question": "Q"}  # any other kind shows without a letter: W12-5
 COUNTERS = "itemNumbers"  # the document in `meta`
@@ -78,14 +78,48 @@ def moves_up(card, items):
             and any(item.get("stream") == card["id"] and item.get("status") == "open" and item.get("askedBy") != "you" for item in items))
 
 
+def unseen(item):
+    """A reply Claude has not read yet: Claude stamps seenAt when it reads one. Times are compared as times,
+    and strictly: a session stamps the repliedAt it read, so an answer changed after that, also within the same second, is new
+    again."""
+    if item.get("status") != "answered":
+        return False
+    seen, replied = parse_time(item.get("seenAt")), parse_time(item.get("repliedAt"))
+    return seen is None or (replied is not None and replied > seen)
+
+
+def works_on_reply(card, items, asks=None):
+    """Whether the card's agent has read a reply on it and not closed it yet. A card that is the person's for another ask stays theirs.
+    The page's rule (board.html worksOnReply)."""
+    mine = [item for item in items if item.get("stream") == card["id"]]
+    others = [item for item in (mine if asks is None else asks) if item.get("stream") == card["id"] and item.get("status") == "open" and item.get("askedBy") != "you" and not is_finish_ask(item)]
+    return any(item.get("status") == "answered" and not unseen(item) for item in mine) and not (card.get("state") == "you" and others)
+
+
+def place(card, items, asks=None):
+    """Where the card stands: the group the page has it in (board.html ownPlace), whatever state its agent stored. All that the server says of it goes by this: the
+    digest, `check`, `status`, the phone's copy and what the team sees. `asks`: the open items that count as asks, where not all do (mirror.place_of)."""
+    if moves_up(card, items if asks is None else asks):
+        return "you"
+    if works_on_reply(card, items, asks):
+        return "running"
+    if parks_itself(card, items):
+        return "parked"
+    if not card.get("archived") and card.get("state") == "blocked" and isinstance(card.get("team"), dict) and card["team"].get("track"):
+        return "following"
+    return card["state"] if card.get("state") in STATES else "idle"
+
+
 def state_words(card, items, unknown):
-    """The card's stored state for a line of text, or `unknown` without one, and whether the page has it under You all the same.
+    """The card's stored state for a line of text, or `unknown` without one, and where the page has it when that is elsewhere.
     A card in the person's backlog says that instead."""
     if is_on_ice(card):
         return "in the backlog since " + card["onIce"][:10]
-    if parks_itself(card, items):
+    stands, state = place(card, items), str(card.get("state") or unknown)
+    if stands == "parked" and state != "parked":
         return "parked, waits on " + waits_on(card, items)
-    return str(card.get("state") or unknown) + (" (the person's move)" if moves_up(card, items) else "")
+    elsewhere = {"you": " (the person's move)", "running": " (shown under Running: a reply is read and not closed)"}
+    return state + (elsewhere.get(stands, "") if stands != state else "")
 
 
 def takes_a_button_only(item):

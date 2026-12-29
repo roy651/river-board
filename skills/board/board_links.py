@@ -54,10 +54,11 @@ def state_of(card_id, card, items):
         return ON_ICE
     if card.get("archived") or card.get("state") == DONE:
         return DONE
-    if board_items.moves_up(mine, items):
-        return "you"
+    place = board_items.place(mine, items)
+    if place in ("you", "running"):
+        return place
     due = str(card.get("due") or "") if card.get("state") == "parked" else ""
-    return "parked until " + due[5:10] if re.match(r"\d{4}-\d\d-\d\dT", due) else "parked" if board_items.parks_itself(mine, items) else str(card.get("state") or "idle")[:20]
+    return "parked until " + due[5:10] if re.match(r"\d{4}-\d\d-\d\dT", due) else "parked" if place == "parked" else str(card.get("state") or "idle")[:20]
 
 
 class WorkCards:

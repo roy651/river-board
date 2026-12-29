@@ -9,7 +9,6 @@ import json
 import unittest
 
 import test_team3_page
-import test_your_move
 from test_board import CHROME
 from test_layout_0380 import card
 from test_your_move import ask
@@ -85,6 +84,18 @@ open("other"); await wait(30); const out = { sent: all("w1"), counted: count("yo
                 self.assertEqual(result["counted"], "1" if state == "you" else None)
                 self.assertEqual((result["read"], result["count"]), (["running"] * 3, [None, "2"]))
 
+    def test_a_second_reply_leaves_it_under_running(self):
+        """The agent still works on the first one. Idle and Parked are folded, so the card would go out of sight."""
+        for state in ("you", "blocked", "idle", "parked"):
+            for result in self.both([card("w1", 1, state), card("w2", 2, "running")], [note("n", "w1", seenAt=SEEN)], """
+state.db.batch = async (writes) => { for (const w of writes) if (w.collection === "items") state.items.push(Object.assign({ id: "second" }, w.data)); render(); };
+open("w1"); await wait(30); const out = { before: all("w1") }; type(byId("ask-w1"), "One more thing"); press(button(document.querySelector('.stream[data-stream="w1"]'), "Send to Claude")); await wait(80);
+out.sent = all("w1"); open("w2"); await wait(50); out.left = [...all("w1"), count("running"), count("you")]; change("items", "second", { seenAt: new Date(Date.now() + 1000).toISOString() }); out.read = all("w1");
+expanded.w1 = false; render(); change("items", "n", { status: "closed" }); out.first = group("w1"); change("items", "second", { status: "closed" }); out.closed = group("w1"); finish(out);""", folds="default"):
+                self.assertEqual((result["before"], result["sent"]), (["running"] * 3, ["running", "running", "sent to Claude"]), state)
+                self.assertEqual(result["left"], ["running", "running", "sent to Claude", "2", None], state)
+                self.assertEqual((result["read"], result["first"], result["closed"]), (["running"] * 3, "running", state if state in ("you", "blocked") else None), state)
+
     def test_another_open_ask_keeps_it_under_you(self):
         cards = [card(st, n, st) for n, st in enumerate(("you", "running", "blocked", "idle", "parked"), 1)]
         items = [item for c in cards for item in (answer("a-" + c["id"], c["id"], seenAt=SEEN), ask("b-" + c["id"], c["id"]))]
@@ -98,7 +109,7 @@ open("other"); await wait(30); const out = { sent: all("w1"), counted: count("yo
         items = [ask("f", "finished", **read), note("fn", "finished", seenAt=SEEN), ask("o", "over"), note("on", "over", seenAt=SEEN),
                  note("t1", "two", seenAt=SEEN), note("t2", "two"), answer("e", "edited", seenAt=SEEN)]
         for result in self.both(cards, items, "const out = { of: ['finished', 'over', 'two', 'edited'].map(all) }; editing.add('e'); render(); out.edited = all('edited'); finish(out);"):
-            self.assertEqual(result["of"], [["running", "running", "running"], ["running", "running", "running + your move"], ["idle", "idle", "sent to Claude"], ["running", "running", "running"]])
+            self.assertEqual(result["of"], [["running", "running", "running"], ["running", "running", "running + your move"], ["running", "running", "sent to Claude"], ["running", "running", "running"]])
             self.assertEqual(result["edited"], ["running", "running", "running + your move"])
 
     def test_the_order_in_the_group_is_the_one_of_running_cards(self):
@@ -141,7 +152,8 @@ change("streams", "w1-1", { archived: true }); out.archived = chip(); finish(out
         for result in self.both(cards, [wait] + [note("n-" + c["id"], c["id"]) for c in cards[1:]], """
 goToTab(teamTab().key); await wait(50); open("other"); await wait(30); const ids = ["waits", "over", "free"], out = { sent: ids.map(group) };
 for (const id of ids) reads("n-" + id); out.read = ids.map(all); out.count = count("running");
-goToTab(ALL_TABS); await wait(30); out.all = ids.map(group); finish(out);""", team=joined):
+goToTab(ALL_TABS); await wait(30); out.all = ids.map(group); goToTab(teamTab().key); await wait(30); change("streams", "waits", { state: "running" }); out.stored = group("waits"); change("items", "n-waits", { status: "closed" }); out.closed = group("waits"); finish(out);""", team=joined):
+            self.assertEqual((result["stored"], result["closed"]), ("running", "running"))  # its agent writes the state too
             self.assertEqual(result["sent"], ["sent", "over", "idle"])
             self.assertEqual((result["read"], result["count"], result["all"]), ([["running"] * 3] * 3, "3", ["running"] * 3))
 
@@ -166,28 +178,6 @@ finish(out);""", split=True)
             self.assertEqual(result["pane"][1], result["pane"][0])
             self.assertEqual(result["scrolled"], [40, 40])
             self.assertEqual(result["stored"], state)  # the page wrote no state
-
-    LIST = """
-const pointer = (name) => byId("splitList").dispatchEvent(new PointerEvent(name)), order = () => [...byId("splitList").querySelectorAll(".splitrow")].map(r => r.dataset.stream);
-"""
-
-    def test_the_list_stands_still_while_the_pointer_or_the_keyboard_is_in_it(self):
-        cards = [card("w1", 1, "you"), card("w2", 2, "running"), card("w3", 3, "running")]
-        comes = 'pointer("pointerenter");', 'pointer("pointerleave");'
-        keys = 'byId("row-w2").focus(); key(byId("row-w2"), "Shift");', 'byId("ask-w1").focus();'
-        for enter, leave in (comes, keys):
-            result = self.probe(cards, [note("n", "w1")], self.LIST + """
-open("w1"); await wait(30); """ + enter + """ const out = { before: order() }; reads("n"); change("streams", "w3", { updatedAt: "2026-12-09T10:00:00Z", news: "New" });
-out.still = [order(), group("w1"), count("you"), pills("w1").pop()]; """ + leave + """ await wait(50); out.left = [order(), group("w1"), count("running")]; finish(out);""", split=True)
-            self.assertEqual(result["still"], [result["before"], "you", "1", "running"], enter)
-            self.assertEqual(result["left"], [["w3", "w1", "w2"], "running", "3"], enter)
-
-    def test_the_list_does_not_wait_for_a_row_that_was_pressed_or_for_somebody_who_went_away(self):
-        """A press leaves the focus on the row while the person reads in the pane, and a pointer can lie in the list for hours."""
-        result = self.probe([card("w1", 1, "you"), card("w2", 2, "running")], [note("n", "w1")], self.LIST + test_your_move.PageTest.CLOCK + """
-open("w1"); await wait(30); const out = { focus: document.activeElement.id }; reads("n"); out.pressed = group("w1");
-change("items", "n", { status: "closed" }); pointer("pointerenter"); change("items", "n", { status: "answered" }); out.pointer = group("w1"); after(61); out.away = group("w1"); finish(out);""", split=True)
-        self.assertEqual((result["focus"], result["pressed"], result["pointer"], result["away"]), ("row-w1", "running", "you", "running"))
 
     def test_the_card_being_read_holds_its_place_until_the_person_leaves_it(self):
         for state in ("you", "idle", "done"):
@@ -221,10 +211,10 @@ change("items", "n", { status: "closed" }); out.closed = group("w1"); finish(out
             self.assertEqual((result["read"], result["running"], result["closed"]), ("you", ["running"] * 3, "running"))
 
     def test_the_end_of_the_reply_does_not_take_an_open_card_away(self):
-        """The group it goes back to is folded. A card nobody has open goes there."""
+        """The group it goes back to is folded, and the focus is elsewhere: the person reads. A card nobody has open goes there."""
         cards = [card("w1", 1, "idle"), card("w2", 2, "running"), card("w3", 3, "parked")]
         for result in [self.probe(cards, [note("n", "w1", seenAt=SEEN), note("m", "w3", seenAt=SEEN)], """
-open("w1"); await wait(30); const out = { open: group("w1") }; change("items", "m", { status: "closed" }); change("items", "n", { status: "closed" }); render();
+open("w1"); await wait(30); const out = { open: group("w1") }; change("items", "m", { status: "closed" }); byId("cog").focus(); change("items", "n", { status: "closed" }); render();
 out.closed = [group("w1"), group("w3")]; open("w2"); await wait(30); out.left = [group("w1"), count("idle"), count("running")]; finish(out);""", folds="default")]:
             self.assertEqual((result["open"], result["closed"], result["left"]), ("running", ["running", None], [None, "1", "1"]))
 

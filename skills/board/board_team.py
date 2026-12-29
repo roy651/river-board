@@ -2654,8 +2654,11 @@ class TeamLink:
                     fields.update(status="closed", choice=SENT_BY_BOARD if how == "board" else "I send it myself", repliedAt=at, seenAt=at)
                 return [{"op": "update", "collection": "items", "doc_id": doc["id"], "data": fields}] + ([] if stays else self.settled_card(doc, at))
             if how == "board":
-                # The same press after a crash gives the same id, which the hub takes once.
+                # The same press after a crash gives the same id, which the hub takes once. A line with that id is of another ask, deleted since: the words
+                # of a press and what this ask says of it are written together.
                 press = hashlib.sha256((doc["id"] + ":" + str(doc["version"]) + ":" + json.dumps(to) + ":" + text + (":answer" if answers else "")).encode("utf-8")).hexdigest()[:24]
+                while self.store.get("talk", "sent-" + press) or self.store.get("talk", "reply-" + press):
+                    press = hashlib.sha256(press.encode("utf-8")).hexdigest()[:24]
                 if answers:
                     self.reply({"card": item["stream"], "text": text, "clientId": press, "sendAnyway": body.get("sendAnyway")}, noted)
                 else:

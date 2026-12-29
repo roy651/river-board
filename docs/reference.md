@@ -140,7 +140,8 @@ check off there.
 - **"sent to Claude"**: while a reply or a note on a card waits for Claude to read it, the card's state pill says so.
 - **"running" on a read reply**: once Claude has read your reply and until it closes or reopens it, the card's state pill says "running" and
   the card stands under Running, unless it asks you something else. When Claude closes the reply it goes back to where it was, or to where Claude puts it. A card
-  you have open stays in its place in the stacked view meanwhile, until you go to another one. In the split view its row goes at once, and the pane stays as it is. The phone page keeps it where it was.
+  you have open stays in its place in the stacked view meanwhile, until you go to another one. In the split view its row goes at once, and the pane stays as it is.
+  The digest, `check`, `status`, the phone page and what your team sees go by the same place, whatever state the agent stored. A card that is done stays done for the team.
 - **Parked cards with a due time**: a parked card shows under its title what it waits on and when it is due, in
   your zone, and says when it is overdue. At the due time the session wakes by itself to run its check or ask you.
   Parked and done cards are drawn dimmer (a fainter left edge, a muted title); a parked card that is overdue or has
@@ -170,7 +171,7 @@ check off there.
   at its left that names the state, counts the cards in it (the tooltip of Needs you says how many of them you have answered) and folds or opens the group on a click. Idle and Parked start
   folded, and what you fold is kept per viewer. A state with no card has no group. A card with an open ask is
   under Needs you whatever its state, says "your move", and shows what it does meanwhile in a small second pill ("running",
-  "blocked by W81"); after your answer it goes back once you click outside it or open another card. In the split view its row goes as soon as the agent has read the answer, and while your pointer is in the list, or you go through it by the keys, no row changes its place (at most a minute without a touch). A card with words you have not sent does not go into a folded group: it stays, with its pencil. A card you type in stays where it is until you leave
+  "blocked by W81"); after your answer it goes back once you click outside it or open another card. In the split view its row goes as soon as the agent has read the answer. A card with words you have not sent does not go into a folded group: it stays, with its pencil. A card you type in stays where it is until you leave
   it; one that only has the focus, until the page was not touched for a minute. The board refuses any other state, and tells the
   session what to use; a card that has one from before 0.45.0 shows under Idle as "unknown state <its state>". Within a group, news first, but
   parked cards by due time only, soonest first. The split view's list uses the same groups. When the order changes

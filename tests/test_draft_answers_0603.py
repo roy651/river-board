@@ -228,6 +228,14 @@ type(byId("note-q"), "In my words"); byId("noteboard-q").click(); await wait(50)
             self.assertEqual([(one["to"], one["text"], one.get("answer")) for one in result["sends"]], [(["alice"], "In my words", True)])
             self.assertRegex(result["said"], r"^Sent to Alice at \d\d:42, as your answer to their note\.$")
 
+    def test_a_draft_that_wants_an_answer_says_that_it_does_not_wait(self):
+        note, first = self.note_card()
+        drafts = [self.held("a", "note-n1", expects="answer"), self.held("d", "note-n1", expects="done", n=3), self.held("p", "note-n1", n=4), self.held("f", "note-n1", fyi=True, n=5)]
+        result = self.probe(self.board([note], [first] + drafts), self.LOOK + """
+await open("note-n1"); const says = (id) => box(id).textContent.includes("It does not wait for an answer. Send it as a new note to wait."), out = { first: ["a", "d", "p", "f"].map(says) };
+tick("a").click(); await wait(30); out.asNew = says("a"); tick("a").click(); await wait(30); byId("noteboard-a").click(); await wait(50); finish(Object.assign(out, { sends }));""")
+        self.assertEqual((result["first"], result["asNew"], result["sends"][0]["answer"]), ([True, True, False, False], False, True))
+
     def test_a_new_note_goes_out_as_before(self):
         note, first = self.note_card()
         result = self.probe(self.board([note], [first, self.held("q", "note-n1")]), self.LOOK + """

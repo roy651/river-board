@@ -201,7 +201,7 @@ def build(board_docs, now, since, meters=None, team=None, to_confirm=0):
         ("unread", "Since you last read", unread_entries(live, reads, board_docs.get("talk", []), board_docs.get("items", []))),
         ("waiting", "Waiting on you", waiting_entries(live, board_docs.get("items", []), board_docs.get("talk", []), now)),
         ("today", "Today", today_entries(live, cards, now, since, zone)),
-        ("stalled", "Stalled", stalled_entries(live, now)),
+        ("stalled", "Stalled", stalled_entries(live, now, board_docs.get("items", []))),
         ("team", "Team", team_entries(live, team, now, since, zone) if team is not None else []),
     ]
     return {"board": str(meta.get("title") or ""), "at": board.iso(now), "since": board.iso(since), "zone": zone_name,
@@ -251,15 +251,17 @@ def unread_entries(live, reads, talk, items=()):
         elif line and short(line.get("text")):
             found.append(dict(entry(card, short(line["text"])), fromChat=True))
         elif updated or line:
-            found.append(entry(card, state_words(card, board_items.waits_on(card, items) if board_items.parks_itself(card, items) else "")))
+            found.append(entry(card, state_words(card, items)))
     return found
 
 
-def state_words(card, waits=""):
-    """A card's state as the digest says it, with the card's own words for it. `waits`: the teammates for whose answer it parks itself (board_items.parks_itself)."""
-    state = str(card.get("state") or "idle")
-    if waits:
-        return "now parked, waits on " + waits
+def state_words(card, items=()):
+    """Where a card stands (board_items.place) as the digest says it, with the card's own words for it."""
+    state, place = str(card.get("state") or "idle"), board_items.place(card, items)
+    if place != state and place in ("you", "running"):
+        return {"you": "now needs you", "running": "now running"}[place]
+    if place == "parked" != state:
+        return "now parked, waits on " + board_items.waits_on(card, items)
     if state == "parked":
         return "now parked" + (", waiting on " + short(card["waitingOn"]) if card.get("waitingOn") else "")
     if state not in board_cards.STATES:
@@ -322,7 +324,8 @@ def recurring_reason(card, due, cards, now, since, zone):
     return ", ".join(parts) or None
 
 
-def stalled_entries(live, now):
+def stalled_entries(live, now, items=()):
+    """Cards without an update for long. One whose agent works on a reply it has read does not stand still."""
     found = []
     for card in live:
         updated = board.parse_time(card.get("updatedAt")) if card.get("updatedAt") else None
@@ -330,6 +333,8 @@ def stalled_entries(live, now):
         state = card.get("state")
         if state == "blocked" and isinstance(card.get("team"), dict) and card["team"].get("track"):
             continue  # it follows a teammate's card, and waits for nothing
+        if state != "running" and board_items.place(card, items) == "running":
+            continue
         if state == "running" and (quiet is None or quiet > STALLED_RUNNING):
             found.append(entry(card, "running, no update for " + (age(updated, now) if updated else "an unknown time")))
         elif state == "blocked" and (quiet is None or quiet > STALLED_WAITING):

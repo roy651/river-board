@@ -81,7 +81,7 @@ NO_DRIVE = """Object.assign(globalThis, { driveOf: () => null, driveAbout: () =>
 // bring the page's own.
 for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplainNote() {}, whoExplains: () => ({ key: "claude", name: "Claude", costs: false }), explainersChanged() {},
   drawNewFormNames() {}, newCardSession: () => "home", newFormKept: () => null, keepDrafts() {}, showPhonePossible() {}, commandBox: () => null, blockedNote: () => null,
-  toTeamAction: () => [], movedUp: () => false, placeKey: (s) => stateKey(s), ownPlace: (s) => stateKey(s), runsForReply: () => false, stillOrder: (live) => live, doingPill: () => [], panelKey: null, drawPlacePanel() {}, holdPlaces() {}, cardsInView: () => [], letGo: () => false, leftFor: null, liveCardOf: () => "" }))
+  toTeamAction: () => [], movedUp: () => false, placeKey: (s) => stateKey(s), ownPlace: (s) => stateKey(s), runsForReply: () => false, doingPill: () => [], panelKey: null, drawPlacePanel() {}, holdPlaces() {}, cardsInView: () => [], letGo: () => false, leftFor: null, liveCardOf: () => "" }))
   if (!(name in globalThis)) globalThis[name] = plain;
 // Nor of the team's discussions, which test_discussions_page_0580.py shows.
 Object.assign(globalThis, { discCard: () => undefined, discCards: () => [], shownDiscs: () => [], withDiscs: (live) => live, discsDrawn() {}, showNewDisc() {}, drawAt() {}, unpostedWords: () => "", usedLines: () => [], discs: { can: false, refused: [], left: [] } });

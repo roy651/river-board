@@ -98,10 +98,10 @@ def group_of(card):
 
 
 def place_of(card, items):
-    """The state whose tab the card is in: `you` for any card with an open ask, as on the board. A teammate's answer does not
+    """The state whose tab the card is in, as on the board (board_items.place): `you` for any card with an open ask. A teammate's answer does not
     count here: the copy leaves it out, so there would be nothing to press. What the board asks about a wait counts (boards_question)."""
     asks = open_asks(card, items) + [item for item in items if boards_question(card, [item])]
-    return "you" if board_items.moves_up(card, asks) else "parked" if board_items.parks_itself(card, items) else group_of(card)
+    return board_items.place(card, items, asks)
 
 
 def boards_question(card, items):
@@ -241,11 +241,11 @@ def wait_line(card, items):
 
 def card_doc(card, asks, server_cards=(), place=None, waits="", agent_name=""):
     """One open card as its database document. `server_cards`: the ids of the cards the board's server runs. `place`: the tab it
-    is in, when that is not its state's; what it does meanwhile then goes as `doing`, but for an idle card. `waits`: the line on its wait for a teammate's
+    is in, when that is not its state's; what a card under `you` does meanwhile then goes as `doing`, but for an idle card. `waits`: the line on its wait for a teammate's
     answer. `agent_name`: who gets what the person sends from the card."""
     state = group_of(card)
     doc = {"label": card_label(card), "title": text(card.get("title") or "Untitled card"), "state": place or state}
-    if doc["state"] != state != "idle":
+    if doc["state"] == "you" and state not in ("you", "idle"):
         doc["doing"] = state
     if agent_name:
         doc["agent"] = agent_name

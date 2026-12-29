@@ -91,7 +91,7 @@ class FormTest(unittest.TestCase):
         self.assertEqual(sorted(form), sorted(["id", "label", "title", "state", "summary", "news", "next", "running", "blocked", "due", "waitingOn",
                                                "recurring", "updatedAt", "parent", "blocks", "asks", "decisions", "private", "sharedUnder"]))
         self.assertEqual((form["label"], form["title"], form["state"], form["news"], form["asks"], form["private"], form["sharedUnder"]),
-                         ("W1", "Collector batch limit", "running", "Testing on the VM.", 2, False, "public"))
+                         ("W1", "Collector batch limit", "you", "Testing on the VM.", 2, False, "public"))
         self.assertEqual(form["decisions"], [{"title": "Kafka message size", "choice": "4 MB", "at": "2026-12-17T09:00:00Z"}])
         self.assertEqual(form["blocks"], [{"t": "p", "v": "Done: the raise."}, {"t": "p", "v": board_share.NOTE_PLACEHOLDER},
                                           {"t": "code", "v": "kafka-configs --alter", "label": "Command"}, {"t": "list", "v": ["one", "two"]},

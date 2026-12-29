@@ -199,7 +199,8 @@ import board_usage
 import board_waits
 import mirror
 import snapshot
-from board_cards import Refused, is_on_ice, last_sub_write, move_out_writes, move_under_writes, next_sub, state_problem
+from board_cards import Refused, is_on_ice, last_sub_write, move_out_writes, move_under_writes, next_sub, parse_time, state_problem
+from board_items import unseen
 from board_server import ATTACHMENT_NAME, highest_install, parkable, plugin_version, registry_dir
 
 try:
@@ -641,16 +642,6 @@ def owns(card, session, home):
     return (card.get("owner") or home) == session
 
 
-def unseen(item):
-    """A reply Claude has not read yet: Claude stamps seenAt when it reads one. Times are compared as times,
-    and strictly: a session stamps the repliedAt it read, so an answer changed after that, also within the same second, is new
-    again."""
-    if item.get("status") != "answered":
-        return False
-    seen, replied = parse_time(item.get("seenAt")), parse_time(item.get("repliedAt"))
-    return seen is None or (replied is not None and replied > seen)
-
-
 def waits_for_due(card):
     """A parked card in play with a due time the session has not handled yet: at the wake-up it writes the due text it
     handles as dueHandled."""
@@ -700,15 +691,6 @@ def card_name(card):
 
 def meta_board(board):
     return next((m for m in board["meta"] if m["id"] == "board"), {})
-
-
-def parse_time(text):
-    """An ISO time as a UTC datetime, or None. A time without a zone counts as UTC."""
-    try:
-        moment = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
 def utc_now():
@@ -1698,7 +1680,7 @@ def card_findings(card, board, now):
     pending = [i for i in mine if i.get("status") in ("open", "answered")]
     if pending and (card.get("archived") or card.get("state") == "done"):
         findings.append(card_name(card) + " is done or archived but has " + str(len(pending)) + " open or answered items" + named_asks(pending, card) + ".")
-    if card.get("state") == "you" and not any(i.get("status") == "open" for i in mine):
+    if card.get("state") == "you" and board_items.place(card, mine) == "you" and not any(i.get("status") == "open" for i in mine):
         findings.append(card_name(card) + " waits on the person but has no open item.")
     if card.get("state") == "parked" and not card.get("archived"):
         if not parkable(card):
