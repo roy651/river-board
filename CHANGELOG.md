@@ -6,6 +6,20 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.60.0 (2026-12-29)
+
+- **Private boards.** In a board's panel (the i on its tab), and in the form for a new board, you choose who sees its cards: the team, or only you. A private board has a lock on its tab, its name stays private too, and every card on it is private from its first moment, whoever makes it. When you move a card from it to a board of the team, or let the team see the board, the page asks first and names who will see what.
+- **Names are links.** W20.45 and W110-D1 in a text open that card or that ask: in the chat, the summary, the asks, the log, the digest, discussions and knowledge. Archived and settled ones open too. `#W20.45` in the address opens the card.
+- **Back and Forward.** These buttons of the browser lead through the places you were at on the board, each as you left it. The installed app has an arrow for Back beside the search.
+- **Text you have not sent shows.** A closed card has a small pencil while one of its boxes holds text or files of yours, and a press on the card opens it there. Discussions, cards of the team backlog and the team's knowledge have it too.
+- **Bold and code show in the text of cards and asks**, as in the Chat. A `**` in a path stays. The phone page shows them too, once your session has published it again.
+- **The board's address alone shows nothing of the board any more.** Before, another user of the same computer who found the address had the whole board. Now your browser has a key: `board.py start` opens the board there, and from then on it opens by itself, also from a bookmark, in a second tab, in the installed app and after an update.
+- **A new address when the old one is taken.** When another program took the board's address while the board was not running, the board opens at a new address with a new key. Make bookmarks and installed apps again then.
+- **Fixed: a card no longer stands still when its wait ended while it asked you something.** After your last press it goes on by itself, and one whose date has passed falls due. It asks "Go on with this card?" first when you blocked it yourself, when the board runs the agent, or when the card it waited for is gone.
+- **Fixed: an old reminder stays gone.** A card that left parking early does not come back as overdue.
+- **Good to know when you update.** Keep the board open while you update, and the page goes on by itself: a browser that was closed says once what to do, and an app that Safari put in the Dock has to be added again. For another browser, and each time for a private window, `board.py start --link` prints an address that works once and for two minutes. If others use this computer too, run `board.py start --new-key` once: it ends the access of all browsers, and your sessions and agents go on.
+- **Known limit of private boards.** An older River Board on the same folder keeps these cards private. But the team sees a new card that it makes on a private board, until 0.60.0 runs there again.
+
 ## 0.59.2 (2026-12-29)
 
 - **The team backlog is simpler: Draft or Ready.** Anybody marks a card as ready. "Move to my board..." makes it a card of yours like any other, and it leaves the backlog for everybody. It lies there idle, unless you write first words for your agent or let it read the card's text. "Give it back", "It is done" and "taken by" are gone.
