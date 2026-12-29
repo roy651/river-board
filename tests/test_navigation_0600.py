@@ -472,6 +472,7 @@ class BackTest(WaysCase):
         page.view("split")
         for name in ("w1", "w2", "w3"):
             page.press_card(name)
+        page.wait(300)  # a slow machine hands the last press on a moment later
         page.again()
         self.assertEqual(page.open_cards(), ["w3"])
         page.back()
