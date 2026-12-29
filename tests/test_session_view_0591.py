@@ -660,6 +660,20 @@ window.asked = 0; const ask = window.board.session; window.board.session = (body
                     self.assertGreater(abs(moved[1] - moved[0]), 100, moved)
                     self.assertAlmostEqual(moved[2], moved[1], delta=2)
 
+    def test_a_scroll_stays_also_when_the_session_is_drawn_before_the_browser_tells_of_it(self):
+        """As on a slow machine: the answer of the server comes between the scroll and its event, or older turns are still being read."""
+        for view in ("stacked", "split"):
+            for how in ("drawn at once", "still reading"):
+                with self.subTest(view=view, how=how):
+                    who = self.open(view, height=560)
+                    who.run("for (const id of Object.keys(sessions)) sessions[id].aside = false; chatView = 'short'; render();")
+                    if how == "still reading":
+                        who.run("const real = window.board.session; window.board.session = async (body) => Object.assign(await real(body), { whole: false });")
+                    self.session(who)
+                    who.run("await new Promise(done => setTimeout(done, 700));")
+                    was, now = who.run("const was = scrolledTo(); scrollCards(cardPane(), -600); %s await new Promise(done => setTimeout(done, 600)); return [was, scrolledTo()];" % ("drawSession('a'); render();" if how == "drawn at once" else ""))
+                    self.assertAlmostEqual(was - now, 600, delta=2)
+
     def test_the_end_stays_over_a_text_box_that_grows(self):
         who = self.open()
         self.session(who)

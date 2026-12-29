@@ -5867,7 +5867,7 @@ function chooseView(s, key) {
   const held = sessionOf(s.id);
   if (viewOf(s.id) === key && chatView === key) return;
   chatGoal = { card: s.id, place: chatGoal && chatGoal.card === s.id && Math.abs(scrolledTo() - chatGoal.left) < 2 ? chatGoal.place : chatPlace(s.id), at: Date.now() };
-  chatView = key; keepChoice("board-chat-view", key); held.aside = false; held.following = !chatGoal.place;
+  chatView = key; keepChoice("board-chat-view", key); held.aside = false; held.following = !chatGoal.place; held.stoodAt = 0;
   if (key === "full") for (const id of Object.keys(turnsOf)) turnsOf[id].key = null;
   render(); keepCardInView(s.id); reachGoal();
   if (chatGoal) chatGoal.left = scrolledTo();  // a card that got shorter than the window stands a little lower
@@ -5900,10 +5900,12 @@ function allThere(id) {
   const held = sessions[id], turns = turnsOf[id];
   return sessionShown(id) ? !!held.turns && held.whole : viewOf(id) !== "full" || !!turns && turns.key !== null && !turns.asking;
 }
-function goalReached() { chatGoal.left = scrolledTo(); if (allThere(chatGoal.card)) chatGoal.at = 0; }
+function goalReached() { chatGoal.left = scrolledTo(); chatGoal.isReached = true; if (allThere(chatGoal.card)) chatGoal.at = 0; }
 function reachGoal() {
   const goal = chatGoal, id = goal && goal.card;
   if (!goalFor(id) || (sessionShown(id) && !sessions[id].turns)) return;
+  // The newest was shown already, and the person has scrolled away from it while older turns were still being read.
+  if (!goal.place && goal.isReached && (sessionShown(id) ? !followsEnd(id) : Math.abs(scrolledTo() - goal.left) >= 2)) { goal.at = 0; return; }
   if (!goal.place) { showNewest(id); showBoxOnTop(id); goalReached(); return; }
   if (!sessionShown(id)) {
     const entries = cardEntries(id), turns = viewOf(id) === "full" && turnsOf[id] ? turnsOf[id].turns : [];
@@ -5937,7 +5939,7 @@ const SESSION_STEP = 200, SESSION_BUSY_MS = 1000, SESSION_QUIET_MS = 3000, SESSI
 const sessions = {};  // card id -> { why: why it has none, null until known, turns, more, whole, nodes, following: at the newest, fresh, ... }
 function sessionOf(id) {
   return sessions[id] || (sessions[id] = { why: null, whyAt: 0, aside: false, turns: null, more: false, whole: true, since: "", count: SESSION_STEP, nodes: new Map(), parts: null, box: null,
-    following: true, fresh: false, asking: false, timer: 0, newAt: 0, trouble: "" });
+    following: true, stoodAt: 0, fresh: false, asking: false, timer: 0, newAt: 0, trouble: "" });
 }
 function sessionShown(id) { return !!(sessions[id] && sessions[id].box && sessions[id].box.isConnected); }
 // Whether the card has a Session, asked while its Chat shows another position.
@@ -6087,7 +6089,14 @@ function atEnd(id) {
 function showEnd(id) {
   const pane = cardPane(), end = document.getElementById("sessend-" + id), bottom = end && end.getBoundingClientRect().bottom, shift = end ? bottom - endPlace(id, pane) : 0;
   if (shift > 0 || (end && bottom < chatTop(end.closest(".stream"), pane))) scrollCards(pane, shift);
+  sessions[id].stoodAt = scrolledTo();
   if (end) drawBelow(id);
+}
+// Whether the session still keeps to its end. The browser tells of a scroll only a moment after it: a page that stands further up than showEnd left it was scrolled meanwhile.
+function followsEnd(id) {
+  const held = sessions[id];
+  if (held.following && scrolledTo() < held.stoodAt - 1 && !atEnd(id)) held.following = false;
+  return held.following;
 }
 function drawBelow(id) {
   const held = sessions[id];
@@ -6102,7 +6111,7 @@ function sessionPlace(id, pane) {
   return first ? { id: first.id, top: first.r.top } : null;
 }
 function drawSession(id) {
-  const s = state.streams.find(x => x.id === id), held = sessions[id], pane = cardPane(), place = held.following ? null : sessionPlace(id, pane);
+  const s = state.streams.find(x => x.id === id), held = sessions[id], pane = cardPane(), place = followsEnd(id) ? null : sessionPlace(id, pane);
   if (!s) return;
   fillSession(s);
   if (goalFor(id)) reachGoal();
@@ -6112,10 +6121,10 @@ function drawSession(id) {
   drawBelow(id);
   namesSoon(true);
 }
-function keepEnds() { for (const id of Object.keys(sessions)) if (sessionShown(id) && sessions[id].following && !(goalFor(id) && chatGoal.place)) showEnd(id); }
+function keepEnds() { for (const id of Object.keys(sessions)) if (sessionShown(id) && followsEnd(id) && !(goalFor(id) && chatGoal.place)) showEnd(id); }
 // After each drawing of the page. A session that was not shown before opens at its end where the person chose the card: in split view.
 function sessionsDrawn(before) {
-  for (const id of Object.keys(sessions).filter(sessionShown)) if (!before.includes(id) && !goalFor(id)) sessions[id].following = !!cardPane();
+  for (const id of Object.keys(sessions).filter(sessionShown)) if (!before.includes(id) && !goalFor(id)) Object.assign(sessions[id], { following: !!cardPane(), stoodAt: 0 });
   keepEnds(); reachGoal();
   for (const id of Object.keys(sessions).filter(sessionShown)) drawBelow(id);
 }
@@ -10729,7 +10738,7 @@ function hashTab() {
 async function openTeamAddress(where) {
   if (where !== "inbox") { showTeamPage(true, where); return; }
   if (!team) await loadTeam();
-  if (teamJoined()) goWithoutStep(openInbox); else showTeamPage(true);
+  if (teamJoined()) goWithoutStep(() => { openInbox(); showHash(); }); else showTeamPage(true);
 }
 function openInbox() { if (teamTab()) goToTab(teamTab().key); }
 // The hash follows the view: #team/<tab> on the Team view, none on the Board.

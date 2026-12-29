@@ -525,6 +525,21 @@ window.board.session = async ({ only }) => only ? { why: "" } : { why: "", turns
                     page.wait(300)
                     self.assertAlmostEqual(page.run(where), left, delta=2)
 
+    def test_the_address_of_the_teams_tab_leads_there_each_time_and_back_from_there(self):
+        note, words = team_note("note-n1")
+        fixture = self.cards([note])
+        fixture["docs"]["items"].append(words)
+        page = Still(self, fixture, hash="#team")
+        self.assertEqual(page.run("return [isTeamKey(chosenTab()), location.hash, stepLine.length];"), [True, "", 1])
+        page.run("goToTab(null);")
+        page.press_card("w4")
+        for _ in range(2):  # the same address again
+            page.run('location.hash = "#team"; await new Promise(done => setTimeout(done, 150));')
+            self.assertEqual(page.run("return [isTeamKey(chosenTab()), location.hash];"), [True, ""])
+            page.back()
+            page.wait(100)
+            self.assertEqual((page.run("return [chosenTab(), location.hash];"), page.open_cards()), ([None, ""], ["w4"]))
+
     def test_going_back_before_a_jump_has_ended_ends_it(self):
         page = Still(self, self.cards())
         page.press_card("w1")
