@@ -1458,6 +1458,9 @@ let heldRead = null;        // { id, rank, unread }
 // the card the person just went to ("" for none), until the next drawing; null when they went nowhere.
 const held = new Map();
 let drawnIn = new Map(), drawnUp = new Set(), leftFor = null;
+// drawnForReply: the cards that ran for a read reply alone in the last drawing (runsForReply). heldForReply: those held since then.
+let drawnForReply = new Set();
+const heldForReply = new Set();
 // Those held for the focus alone, which a person who walked away leaves behind: it holds a card only until the page was not
 // touched (a key, a press, the wheel, the mouse) for FOCUS_HOLDS_MS. Words not sent hold it longer.
 const FOCUS_HOLDS_MS = 60000, heldByFocus = new Set();
@@ -1664,7 +1667,7 @@ function driveStatus(s, item) {
   if (since && !(logTime(item.repliedAt) >= logTime(since))) { say(drive.name + " reads this with its next turn. It is from before the board ran " + drive.name + ", so it starts none."); return row; }
   const held = state.items.concat(state.asked ? state.asked.items : []).find(i => i.status === "open" && i.drive && i.drive.hold && i.drive.session === session), view = now;
   if (other && !held) {
-    const link = familyLink(other, stateKey(other)); link.textContent = hasNumber(other) ? cardLabel(other) : other.title;
+    const link = familyLink(other, placeKey(other)); link.textContent = hasNumber(other) ? cardLabel(other) : other.title;
     say("Waits: " + drive.name + " works on "); row.append(link);
     return row;
   }
@@ -3566,7 +3569,15 @@ function movedUp(s, f) { return !s.archived && !["incoming", "you", "done"].incl
 function parksItself(s) { const mine = s.archived || stateKey(s) !== "idle" ? [] : state.items.filter(i => i.stream === s.id); return mine.some(i => i.status === "waiting") && !mine.some(i => i.status === "answered" || (i.status === "open" && i.askedBy !== "you")); }
 // A colleague's card the person follows, while nothing changed on it.
 function followsQuietly(s) { return !s.archived && !!(s.team && s.team.track) && stateKey(s) === "blocked"; }
-function ownPlace(s) { return movedUp(s) ? "you" : parksItself(s) ? "parked" : followsQuietly(s) ? "following" : stateKey(s); }
+// The card's agent has read a reply on it, has not closed it yet, and has nothing newer to read: the pill says "running" (statePill), and the card
+// stands under Running, whatever its stored state. A card stored `you` with another ask for the person stays theirs.
+function worksOnReply(s) {
+  const mine = state.items.filter(i => i.stream === s.id), replies = mine.filter(i => i.status === "answered");
+  return replies.length > 0 && !replies.some(unseen) && !(s.state === "you" && mine.some(i => i.status === "open" && i.askedBy !== "you" && !isFinishAsk(i)));
+}
+// Under Running for a read reply alone. Its session wrote another state.
+function runsForReply(s) { return ownPlace(s) === "running" && stateKey(s) !== "running"; }
+function ownPlace(s) { return movedUp(s) ? "you" : worksOnReply(s) ? "running" : parksItself(s) ? "parked" : followsQuietly(s) ? "following" : stateKey(s); }
 // The group a card stands in: its own, but for one that is held.
 function placeKey(s) { return held.get(s.id) || ownPlace(s); }
 // Words, a choice or a file on the card that were not sent yet.
@@ -3647,26 +3658,32 @@ function openAtUnsent(id, draw, byKey) {
 function wouldHide(s) { return isFolded(ownPlace(s)) && unsent(s); }
 // Before a drawing: which cards stay where they were drawn. `inHand`: the card the person types in or has the focus in. It stays
 // when it comes to You, and when its last ask closes. `reading`: the open cards the person sees or pressed last. They stay under You when
-// their last ask closes. And no card with the focus or with words not sent goes into a folded group. A card held stays until the
-// person goes elsewhere (letGo). A change to done moves any card, but for the words.
+// their last ask closes. And no card with the focus or with words not sent goes into a folded group. A card in hand or read stays where it
+// is when its agent has read a reply on it, as long as that is all that moves it, and does not go into a folded group when the agent closes that reply.
+// A card held stays until the person goes elsewhere (letGo). A change to done moves any card, but for the words.
 function holdPlaces(inHand, reading) {
-  const drawn = new Map(), up = new Set();
+  const drawn = new Map(), up = new Set(), forReply = new Set();
   for (const s of state.streams.filter(x => !x.archived)) {
     const own = ownPlace(s), was = drawnIn.get(s.id), done = own === "done", focused = s.id === inHand && (!isAway() || unsent(s));
     if (movedUp(s)) up.add(s.id);
+    if (runsForReply(s)) forReply.add(s.id);
+    else if (heldForReply.has(s.id)) held.delete(s.id);  // the reply is closed, or its session wrote a state: it moves as any card
     if (held.has(s.id)) { if (own === held.get(s.id) || own === "incoming" || (done && !wouldHide(s))) held.delete(s.id); }
     else if (was && was !== own && was !== "incoming" && own !== "incoming") {
-      const answered = was === "you" && drawnUp.has(s.id) && (focused || reading.has(s.id));
+      const seen = focused || reading.has(s.id), answered = was === "you" && drawnUp.has(s.id) && seen;
       const comes = focused && (own === "you" || isFolded(own));
-      if ((!done && (answered || comes)) || wouldHide(s)) {
+      const pickedUp = seen && forReply.has(s.id) && !drawnForReply.has(s.id), putDown = seen && drawnForReply.has(s.id) && isFolded(own);
+      if ((!done && (answered || comes || pickedUp || putDown)) || wouldHide(s)) {
         held.set(s.id, was);
-        if (!answered || !reading.has(s.id)) heldByFocus.add(s.id);
+        if (pickedUp && !answered) heldForReply.add(s.id);
+        if (!(answered || pickedUp || putDown) || !reading.has(s.id)) heldByFocus.add(s.id);
       }
     }
     drawn.set(s.id, placeKey(s));
   }
   for (const id of held.keys()) if (!drawn.has(id)) held.delete(id);
-  drawnIn = drawn; drawnUp = up; leftFor = null;
+  drawnIn = drawn; drawnUp = up; drawnForReply = forReply; leftFor = null;
+  for (const id of heldForReply) if (!held.has(id) || !forReply.has(id)) heldForReply.delete(id);
   for (const id of heldByFocus) if (!held.has(id)) heldByFocus.delete(id);
   watchFocusHolds();
 }
@@ -3690,6 +3707,7 @@ function letGo(id) {
 function unknownState(s) { return !!s.state && !STATE_ORDER.includes(String(s.state)); }
 function dimmed(s, f) {
   if (f.unread || f.open.length) return false;
+  if (runsForReply(s)) return false;
   if (s.state === "done") return true;
   if (parksItself(s)) return true;
   if (s.state !== "parked" && s.state !== "blocked") return false;
@@ -3711,7 +3729,7 @@ function childLine(s) {
   if (!children.length) return null;
   const line = el("div", "familyline childline");
   children.slice(0, CHILD_LINE_MOST).forEach((c, n) => {
-    const f = facts(c), read = finishedUnread(c, f), needs = f.open.length > 0, st = stateKey(c), word = read ? "finished, unread" : needs ? "needs you" : st === "idle" ? "" : st === "you" ? "your move" : st;
+    const f = facts(c), works = runsForReply(c), read = !works && finishedUnread(c, f), needs = !works && f.open.length > 0, st = works ? "running" : stateKey(c), word = read ? "finished, unread" : needs ? "needs you" : st === "idle" ? "" : st === "you" ? "your move" : st;
     if (n) line.append(", ");
     const link = familyLink(c, needs ? "you" : st);
     link.append(el("span", "famno", hasNumber(c) ? cardLabel(c) : c.title || c.id), word ? " " + word : "");
@@ -3794,6 +3812,7 @@ const GROUPS = [["incoming", "In", "Incoming"], ["you", "You", "Needs you"], ["r
 const TEAM_GROUPS = [["inbox", "Inbox", "Inbox"], ["talks", "Disc", "Discussions"], ["closed", "Closed", "Closed discussions"], ["backlog", "Back", "Team backlog"], ["teamknow", "Know", "Team knowledge"], ["knowold", "Old", "Old team knowledge"], ["sent", "Sent", "Sent, waiting for an answer"], ...GROUPS.filter(([st]) => ["you", "running", "blocked", "idle", "parked"].includes(st)), FOLLOWING, ["over", "Done", "Done"]];
 function teamPlace(s) {
   if (s.state === "incoming" || facts(s).open.length) return "inbox";
+  if (s.team.role === "asked" && placeKey(s) === "running" && stateKey(s) !== "running") return "running";  // for a read reply
   return s.state === "done" ? "over" : s.team.track ? "following" : s.team.role === "asked" && !waitsOf(s).length ? placeKey(s) : "sent";
 }
 function isTeamKey(key) { return typeof key === "string" && key.startsWith(TEAM_TAB); }
@@ -3833,9 +3852,9 @@ function drawGroups(cards, draw) {
     const members = cards.filter(s => placeOf.get(s) === st), folded = isFolded(st);
     const group = el("section", "stategroup" + (onTeam ? " kind" : "") + " st-" + st + (folded ? " folded" : "")); group.id = "group-" + st;
     const band = el("button", "groupband"); band.id = "band-" + st;
-    // An answered card stays in its group until its session moves it, or, under You for its asks alone, until the person leaves it.
+    // An answered card stays in its group until its session reads the answer, or, when the person reads it, until they leave it.
     // It does not count as needing the person any more.
-    const answered = st === "you" ? members.filter(s => { const f = facts(s); return f.answered || (!f.open.length && stateKey(s) !== "you"); }).length : 0, count = members.length - answered + (st === "inbox" ? entries.length : 0);
+    const answered = st === "you" ? members.filter(s => { const f = facts(s); return f.answered || (!f.open.length && ownPlace(s) !== "you"); }).length : 0, count = members.length - answered + (st === "inbox" ? entries.length : 0);
     // Folded, a line of its own has room for the word: "Following 3 cards".
     const words = folded && ["following", "talks", "closed", "backlog", "teamknow", "knowold"].includes(st);
     band.append(el("span", "bandlabel", words ? name : short), el("span", "bandcount", words && st === "following" ? plural(count, "card") : count));
@@ -6829,7 +6848,7 @@ function cardTabs(s, f, things) {
 // The pill in place of the stored state, first match wins: "sent to Claude" while a reply or a note on this card waits
 // for Claude to read it, then "running" while Claude has read one and not yet closed or reopened it (the session
 // chip's "running" test), then "scheduled" on a parked card that repeats and is not archived. The card's place
-// goes by its stored state and its open asks (placeKey). The same pill shows on the card's head and its row in the split view's list. A card its session
+// goes with it (ownPlace): a card that says "running" for a read reply stands under Running. The same pill shows on the card's head and its row in the split view's list. A card its session
 // finished says so until it is read. A card blocked by a card or an ask names it, on the head (`links`) as a link to it.
 // A card moved up for its open asks says "your move", and with `own` what it would say without them.
 function statePill(s, f, links, own) {
@@ -6863,7 +6882,7 @@ function cardPills(s, f, links) {
   const yours = el("span", "pill you", "your move" + (asks > 1 ? " \u00b7 " + asks : ""));
   if (pill.textContent === "your move") return [yours, ...doingPill(s, f, links)];
   if (!asks || s.state === "incoming") return [pill];
-  if (s.state !== "you") return [pill, yours];
+  if (ownPlace(s) !== "you") return [pill, yours];
   pill.classList.add("doing");
   return [yours, pill];
 }
@@ -6994,15 +7013,15 @@ function cardTabBar(s, shownTabs, tab) {
 
 // The session chip, first match wins: "stopped at 07:09" while the home session is stopped (see stopOf); "not listening" while
 // the home session is marked so (see notListening), as its
-// cards' chips and its tab are; "running" while a card on the board runs, or while the home session works on a reply
-// it has read (an answered item on one of its cards, stamped seen and not closed yet); "listening" while the home
+// cards' chips and its tab are; "running" while a card on the board runs, or while a session works on a reply
+// it has read (an answered item on a card, stamped seen and not closed yet); "listening" while the home
 // session's waiter is connected, or the board runs its turns; else "away". `look` is the chip's class.
 function sessionStatus(streams, items) {
   const stop = stopOf(listening.home);
   if (stop) return { text: stopTime(stop), look: "notlistening", title: "It " + stopWords(stop) };
   if (notListening(listening.home)) return { text: "not listening", look: "notlistening", title: notListeningTip(listening.home) };
-  const home = new Set(streams.filter(s => cardSession(s) === listening.home).map(s => s.id));
-  const working = items.some(i => home.has(i.stream) && i.status === "answered" && !unseen(i));
+  const live = new Set(streams.filter(s => !s.archived).map(s => s.id));
+  const working = items.some(i => live.has(i.stream) && i.status === "answered" && !unseen(i));
   if (working || streams.some(s => !s.archived && s.state === "running")) return { text: "running", look: "running", title: "" };
   if (waits(listening.home) || boardRuns(listening.home)) return { text: "listening", look: "listening", title: "" };
   if (noWaiter(listening.home)) return { text: "away", look: "away", title: agentName(listening.home) + " reads replies at its next prompt." };

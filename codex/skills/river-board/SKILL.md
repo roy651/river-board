@@ -326,7 +326,7 @@ folder as a background command (the shell tool, in the background). `<name>` is 
   the person closed this session's tab on the page. Stop waiting on the board: do not start the waiter again, and
   say so in your next reply. The session can join again with `$river-board`.
 - The page's header has a session chip beside the need-you chip. It reads "running" while a card on the board has
-  state `running`, or while a card of the home session has an answered item that you stamped `seenAt` and have not
+  state `running`, or while a card has an answered item that its session stamped `seenAt` and has not
   closed yet; "listening" while the home session's waiter is connected; and "away" otherwise, with the tooltip "No
   session is listening. Replies are read at Codex's next turn." A card owned by a session other than the home
   session says on its Summary tab whether that session is listening. A session that owns a card and has had no waiter for a minute (ten
@@ -335,8 +335,8 @@ folder as a background command (the shell tool, in the background). `<name>` is 
 - While a card has an answered item you have not stamped `seenAt` on (a reply or a note), its state pill reads "sent
   to Codex" in place of its state. Once you stamped `seenAt` at or after its `repliedAt` and until you close or
   reopen it, the pill reads "running" (the look of `running`, tooltip "Codex has read your reply and is working on
-  it."). The page writes nothing for either: the stored `state` stays yours to write, and it still sets the card's
-  place.
+  it."), and the card stands under Running, unless another ask on it is open for the person. The page writes nothing for either:
+  the stored `state` stays yours to write, and when you close the reply without a new one the card goes back to where that puts it.
 
 ## Card numbers
 

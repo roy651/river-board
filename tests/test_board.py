@@ -81,7 +81,7 @@ NO_DRIVE = """Object.assign(globalThis, { driveOf: () => null, driveAbout: () =>
 // bring the page's own.
 for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplainNote() {}, whoExplains: () => ({ key: "claude", name: "Claude", costs: false }), explainersChanged() {},
   drawNewFormNames() {}, newCardSession: () => "home", newFormKept: () => null, keepDrafts() {}, showPhonePossible() {}, commandBox: () => null, blockedNote: () => null,
-  toTeamAction: () => [], movedUp: () => false, placeKey: (s) => stateKey(s), doingPill: () => [], panelKey: null, drawPlacePanel() {}, holdPlaces() {}, cardsInView: () => [], letGo: () => false, leftFor: null, liveCardOf: () => "" }))
+  toTeamAction: () => [], movedUp: () => false, placeKey: (s) => stateKey(s), ownPlace: (s) => stateKey(s), runsForReply: () => false, doingPill: () => [], panelKey: null, drawPlacePanel() {}, holdPlaces() {}, cardsInView: () => [], letGo: () => false, leftFor: null, liveCardOf: () => "" }))
   if (!(name in globalThis)) globalThis[name] = plain;
 // Nor of the team's discussions, which test_discussions_page_0580.py shows.
 Object.assign(globalThis, { discCard: () => undefined, discCards: () => [], shownDiscs: () => [], withDiscs: (live) => live, discsDrawn() {}, showNewDisc() {}, drawAt() {}, unpostedWords: () => "", usedLines: () => [], discs: { can: false, refused: [], left: [] } });
@@ -2470,9 +2470,9 @@ console.log(JSON.stringify({ closed, chosenClosed: view() }));
         self.assertEqual(result["chosenClosed"], result["closed"])
 
     def test_page_waiting_pill(self):
-        names = ["renderStream", "statePill", "unknownState", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen"]
+        names = ["renderStream", "statePill", "unknownState", "hasNumber", "cardLabel", "numberChip", "markSchedule", "recurringNote", "scheduleWords", "isRecurring", "stamp", "unseen", "movedUp", "worksOnReply", "runsForReply", "ownPlace", "placeKey", "isFinishAsk"]
         script = self.order_script() + "\n".join(page_function(name) for name in names) + """
-const expanded = {}, tabs = {}, renaming = {};
+const expanded = {}, tabs = {}, renaming = {}, held = new Map();
 document.createTextNode = (text) => String(text);
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 Object.defineProperty(FakeNode.prototype, "dataset", { get() { return this._dataset || (this._dataset = {}); } });
@@ -2515,7 +2515,7 @@ console.log(JSON.stringify(result));
         self.assertEqual(result["reopened"]["pill"], result["closed"]["pill"])
         # An unread reply beside a read one: "sent to Claude" comes first.
         self.assertEqual(result["readAndUnread"]["pill"], result["unread"]["pill"])
-        # (d) The card keeps its place in every case, and the page writes no state.
+        # (d) The page writes no state. In (b) the card stands under Running (test_reply_place_0603.py), before the other one there, since it was answered.
         orders = {name: case["order"] for name, case in result.items() if name != "storedState"}
         self.assertEqual(set(map(tuple, orders.values())), {("b", "a", "run", "idle")}, orders)
         self.assertEqual(result["storedState"], "you")
@@ -3184,7 +3184,7 @@ console.log(JSON.stringify({
         self.assertEqual(result["workingOnReply"], running)
         self.assertEqual(result["unseenReply"], away)
         self.assertEqual(result["closedReply"], away)
-        self.assertEqual(result["otherOwnersReply"], away)
+        self.assertEqual(result["otherOwnersReply"], running)  # its card stands under Running
         # A card stored with the home session's name is a home card.
         self.assertEqual(result["homeNamedReply"], running)
         page = PAGE.read_text()

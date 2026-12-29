@@ -1,0 +1,190 @@
+"""Tests of where a card stands while its agent works on a reply it has read (0.60.3): the pill says "running", and the card's group, its
+colour, the group's count and its order go with it, in both views, on All and on a board. Its stored state stays as it is.
+
+Run from the plugin folder:
+  python3 -m unittest discover -s tests -p test_reply_place_0603.py
+"""
+
+import json
+import unittest
+
+import test_team3_page
+from test_board import CHROME
+from test_layout_0380 import card
+from test_your_move import ask
+
+DUE = "2027-01-01T09:00:00Z"
+REPLIED, SEEN = "2026-12-01T10:00:00Z", "2026-12-01T10:01:00Z"
+STATES = ("you", "running", "blocked", "idle", "parked", "done")
+
+
+def note(id, stream, **extra):
+    """A note of the person's to the card's agent, not read yet."""
+    return ask(id, stream, **dict({"askedBy": "you", "status": "answered", "reply": "Look at it", "repliedAt": REPLIED}, **extra))
+
+
+def answer(id, stream, **extra):
+    """An ask of the agent's with the person's answer, not read yet."""
+    return note(id, stream, askedBy="claude", **extra)
+
+
+LOOK = """
+const node = (id) => byId("row-" + id) || document.querySelector('#streams .stream[data-stream="' + id + '"]');
+const group = (id) => { const c = node(id), g = c && c.closest(".stategroup"); return g ? g.id.slice(6) : null; };
+const pills = (id) => [...node(id).querySelectorAll(byId("row-" + id) ? ".pill" : ".stream-head .pill")].map(p => p.textContent);
+const colour = (id) => (node(id).className.match(/ st-(\\S+)/) || [])[1];
+const count = (st) => { const n = byId("band-" + st); return n ? n.querySelector(".bandcount").textContent : null; };
+const all = (id) => [group(id), colour(id), pills(id).join(" + ")];
+const change = (collection, id, fields) => { Object.assign(state[collection].find(d => d.id === id), fields); render(); };
+const reads = (id) => change("items", id, { seenAt: '""" + SEEN + """' });
+const press = (n) => { n.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); if (n.focus) n.focus(); n.click(); };
+const open = (id) => press(byId("row-" + id) || byId("head-" + id));
+"""
+
+
+@unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
+class PlaceTest(unittest.TestCase):
+    page_probe = test_team3_page.PageChromeTest.probe
+
+    def probe(self, streams, items, script, meta=(), split=False, **more):
+        fixture = dict({"docs": {"streams": list(streams), "items": list(items), "meta": list(meta)}, "listening": {"sessions": ["home"], "home": "home"}}, **more)
+        return self.page_probe(fixture, LOOK + ("setView('split'); await wait(30);\n" if split else "") + script)
+
+    def both(self, *args, **more):
+        """What the script finds in the stacked view and in the split view."""
+        return [self.probe(*args, split=split, **more) for split in (False, True)]
+
+    # 1. The group, the colour, the count and the pill say the same.
+
+    def test_a_card_stands_under_running_from_the_read_reply_to_its_end(self):
+        """Whatever state is stored. Before the agent has read the reply the card stands where it was, and after it was closed again."""
+        cards = [card("other", 90, "you")] + [card(st, n, st, blocked="Waiting on a run", waitingOn="a run", due=DUE, atDue="check") for n, st in enumerate(STATES, 1)]
+        items = [note("n-" + st, st) for st in STATES]
+        script = "const ids = " + json.dumps(STATES) + """, look = () => Object.fromEntries(ids.map(id => [id, all(id)])), counts = () => Object.fromEntries(ids.map(st => [st, count(st)]));
+const out = { sent: look(), sentCounts: counts() };
+for (const id of ids) reads("n-" + id); out.read = look(); out.counts = counts(); out.dim = ids.filter(id => node(id).classList.contains("dim"));
+for (const id of ids) change("items", "n-" + id, { status: "closed" }); out.closed = look();
+out.stored = ids.map(id => state.streams.find(s => s.id === id).state); finish(out);"""
+        for result in self.both(cards, items, script):
+            self.assertEqual(result["sent"], {st: [st, st, "sent to Claude"] for st in STATES})
+            self.assertEqual(result["sentCounts"], dict({st: "1" for st in STATES}, you="2"))
+            self.assertEqual(result["read"], {st: ["running", "running", "running"] for st in STATES})
+            self.assertEqual(result["counts"], dict({st: None for st in STATES}, you="1", running="6"))
+            self.assertEqual(result["dim"], [])  # as any running card
+            self.assertEqual(result["closed"], {st: [st, st, "your move" if st == "you" else st] for st in STATES})
+            # The page wrote no state.
+            self.assertEqual((result["stored"], [c for c in result["calls"] if c[0].startswith(("update", "set", "batch"))]), (list(STATES), []))
+
+    def test_an_answered_ask_moves_the_card_too(self):
+        """The operator's case: the card's one ask is answered, and the agent has picked it up."""
+        for state in ("you", "blocked", "idle"):
+            for result in self.both([card("other", 9, "running"), card("w1", 1, state)], [answer("a", "w1")], """
+open("other"); await wait(30); const out = { sent: all("w1"), counted: count("you") }; reads("a"); out.read = all("w1"); out.count = [count("you"), count("running")]; finish(out);"""):
+                self.assertEqual(result["sent"], [state, state, "sent to Claude"])
+                self.assertEqual(result["counted"], "0" if state == "you" else None)
+                self.assertEqual((result["read"], result["count"]), (["running"] * 3, [None, "2"]))
+
+    def test_another_open_ask_keeps_it_under_you(self):
+        cards = [card(st, n, st) for n, st in enumerate(("you", "running", "blocked", "idle", "parked"), 1)]
+        items = [item for c in cards for item in (answer("a-" + c["id"], c["id"], seenAt=SEEN), ask("b-" + c["id"], c["id"]))]
+        for result in self.both(cards, items, "finish({ of: " + json.dumps([c["id"] for c in cards]) + ".map(all), count: count('you') });"):
+            self.assertEqual((result["of"], result["count"]), ([["you", "you", "your move + running"]] * 5, "5"))
+
+    def test_the_first_pill_says_where_it_stands(self):
+        """What asks nothing of the agent: Read on a finished card. A reply that is not read beside one that is. An answer that is being changed."""
+        read = {"kind": "action", "options": ["Read"], "finish": True}
+        cards = [card("finished", 1, "you"), card("over", 2, "done"), card("two", 3, "idle"), card("edited", 4, "you")]
+        items = [ask("f", "finished", **read), note("fn", "finished", seenAt=SEEN), ask("o", "over"), note("on", "over", seenAt=SEEN),
+                 note("t1", "two", seenAt=SEEN), note("t2", "two"), answer("e", "edited", seenAt=SEEN)]
+        for result in self.both(cards, items, "const out = { of: ['finished', 'over', 'two', 'edited'].map(all) }; editing.add('e'); render(); out.edited = all('edited'); finish(out);"):
+            self.assertEqual(result["of"], [["running", "running", "running"], ["running", "running", "running + your move"], ["idle", "idle", "sent to Claude"], ["running", "running", "running"]])
+            self.assertEqual(result["edited"], ["running", "running", "running + your move"])
+
+    def test_the_order_in_the_group_is_the_one_of_running_cards(self):
+        """A parked card is no more at the place of its due time."""
+        cards = [dict(card("w" + str(n), n, state, **extra), updatedAt="2026-12-0" + str(n) + "T10:00:00Z", readAt="2026-12-09T10:00:00Z")
+                 for n, state, extra in ((1, "running", {}), (2, "parked", {"due": DUE}), (3, "running", {}), (4, "you", {}))]
+        for result in self.both(cards, [note("n2", "w2", seenAt=SEEN), note("n4", "w4", seenAt=SEEN)], "finish({ order: [...document.querySelectorAll('#group-running [data-stream]')].map(n => n.dataset.stream) });"):
+            self.assertEqual(result["order"], ["w4", "w3", "w2", "w1"])
+
+    # 2. Everywhere a card's place shows.
+
+    def test_on_all_on_each_board_and_in_a_search(self):
+        areas = {"id": "areas", "areas": [{"id": "shop", "name": "Web shop", "session": "home"}]}
+        cards = [card("w1", 1, "blocked", area="Web shop"), card("w2", 2, "idle", owner="lab"), card("w3", 3, "idle")]
+        items = [note("n" + str(n), "w" + str(n), seenAt=SEEN) for n in (1, 2, 3)]
+        for result in self.both(cards, items, """
+const out = { all: ["w1", "w2", "w3"].map(all), count: count("running"), tabs: {} };
+for (const [key, id] of [["a:shop", "w1"], ["s:lab", "w2"], ["s:", "w3"]]) { goToTab(key); await wait(30); out.tabs[id] = [all(id), count("running"), [...document.querySelectorAll(".stategroup")].length]; }
+goToTab(ALL_TABS); await wait(30); type(byId("boardSearch"), "Card w"); await wait(400); out.search = ["w1", "w2", "w3"].map(group); finish(out);""", meta=[areas], listening={"sessions": ["home", "lab"], "home": "home"}):
+            self.assertEqual((result["all"], result["count"]), ([["running"] * 3] * 3, "3"))
+            self.assertEqual(result["tabs"], {id: [["running"] * 3, "1", 1] for id in ("w1", "w2", "w3")})
+            self.assertEqual(result["search"], ["running"] * 3)
+
+    def test_the_chip_and_the_links_to_the_card(self):
+        cards = [card("w1", 1, "you"), card("w1-1", 1, "idle", sub=1, parent="w1", owner="lab"), card("w1-2", 1, "blocked", sub=2, parent="w1")]
+        result = self.probe(cards, [note("n", "w1-1"), ask("b", "w1-2"), note("bn", "w1-2")], """
+const line = () => { const l = document.querySelector('.stream[data-stream="w1"] .childline'); return [l.textContent, l.querySelector(".famlink").className]; };
+const chip = () => byId("listening").textContent, out = { sent: [chip(), ...line()] }; reads("n"); out.read = [chip(), ...line()];
+change("streams", "w1-1", { archived: true }); out.archived = chip(); finish(out);""", listening={"sessions": ["home", "lab"], "home": "home"})
+        self.assertEqual(result["sent"], ["listening", "W1.1, W1.2 needs you", "famlink st-idle"])
+        self.assertEqual(result["read"], ["running", "W1.1 running, W1.2 needs you", "famlink st-running"])
+        self.assertEqual(result["archived"], "listening")
+
+    def test_on_the_teams_tab(self):
+        """A card with what the person asked the team, also while a colleague's answer is still out."""
+        team = {"role": "asked", "to": [{"id": "alice", "name": "Alice"}]}
+        cards = [card("other", 9, "idle", team=team)] + [card(id, n, state, team=team) for n, (id, state) in enumerate((("waits", "idle"), ("over", "done"), ("free", "idle")), 1)]
+        wait = ask("w", "waits", askedBy="team", status="waiting", note={"to": [{"id": "alice", "name": "Alice"}], "status": {}, "expects": "answer"})
+        joined = test_team3_page.PageChromeTest.team(None)
+        for result in self.both(cards, [wait] + [note("n-" + c["id"], c["id"]) for c in cards[1:]], """
+goToTab(teamTab().key); await wait(50); open("other"); await wait(30); const ids = ["waits", "over", "free"], out = { sent: ids.map(group) };
+for (const id of ids) reads("n-" + id); out.read = ids.map(all); out.count = count("running");
+goToTab(ALL_TABS); await wait(30); out.all = ids.map(group); finish(out);""", team=joined):
+            self.assertEqual(result["sent"], ["sent", "over", "idle"])
+            self.assertEqual((result["read"], result["count"], result["all"]), ([["running"] * 3] * 3, "3", ["running"] * 3))
+
+    # 3. The card the person has open does not go away under their hands.
+
+    def test_the_card_being_read_holds_its_place_until_the_person_leaves_it(self):
+        for state in ("you", "idle", "done"):
+            for how in ("open('w2')", "press(document.body)"):
+                if state == "done" and how != "open('w2')":
+                    continue
+                for result in self.both([card("w1", 1, state), card("w2", 2, "running")], [note("n", "w1")], """
+open("w1"); await wait(30); reads("n"); const out = { read: [group("w1"), pills("w1").pop()] };
+render(); await wait(50); render(); out.still = group("w1"); """ + how + """; await wait(30); render(); out.left = all("w1"); out.count = count("running"); finish(out);"""):
+                    self.assertEqual((result["read"], result["still"]), ([state, "running"], state))
+                    self.assertEqual((result["left"], result["count"]), (["running"] * 3, "2"), how)
+
+    def test_you_does_not_count_the_card_that_holds_its_place(self):
+        for result in self.both([card("w1", 1, "you"), card("w2", 2, "you")], [note("n", "w1"), ask("b", "w2")], """
+open("w1"); await wait(30); const out = { before: count("you") }; reads("n"); out.read = [group("w1"), count("you"), byId("band-you").getAttribute("aria-label")]; finish(out);"""):
+            self.assertEqual((result["before"], result["read"]), ("2", ["you", "1", "Needs you, 1 card, and 1 answered"]))
+
+    def test_words_being_typed_stay(self):
+        """Running is folded: the card would leave the page with its box."""
+        for result in self.both([card("w1", 1, "idle"), card("w2", 2, "you")], [note("n", "w1")], """
+open("w1"); await wait(30); const box = byId("ask-w1"); press(box); type(box, "Half a thou"); reads("n");
+const look = () => [group("w1"), document.activeElement.id, (byId("ask-w1") || {}).value], out = { read: look() };
+change("items", "n", { status: "closed" }); out.closed = look(); finish(out);""", folds=["running"]):
+            self.assertEqual((result["read"], result["closed"]), (["idle", "ask-w1", "Half a thou"],) * 2)
+
+    def test_a_state_its_session_writes_moves_it_as_before(self):
+        """The hold is for the read reply alone. The session that writes `running` as well has the card there at once."""
+        for result in self.both([card("w1", 1, "you"), card("w2", 2, "running")], [note("n", "w1")], """
+open("w1"); await wait(30); reads("n"); const out = { read: group("w1") }; change("streams", "w1", { state: "running" }); out.running = all("w1");
+change("items", "n", { status: "closed" }); out.closed = group("w1"); finish(out);"""):
+            self.assertEqual((result["read"], result["running"], result["closed"]), ("you", ["running"] * 3, "running"))
+
+    def test_the_end_of_the_reply_does_not_take_an_open_card_away(self):
+        """The group it goes back to is folded. A card nobody has open goes there."""
+        cards = [card("w1", 1, "idle"), card("w2", 2, "running"), card("w3", 3, "parked")]
+        for result in self.both(cards, [note("n", "w1", seenAt=SEEN), note("m", "w3", seenAt=SEEN)], """
+open("w1"); await wait(30); const out = { open: group("w1") }; change("items", "m", { status: "closed" }); change("items", "n", { status: "closed" }); render();
+out.closed = [group("w1"), group("w3")]; open("w2"); await wait(30); out.left = [group("w1"), count("idle"), count("running")]; finish(out);""", folds="default"):
+            self.assertEqual((result["open"], result["closed"], result["left"]), ("running", ["running", None], [None, "1", "1"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -40,7 +40,7 @@ PLAIN = [card("mine", 8, "you"), card("plain-run", 9, "running"), card("plain-id
 KEPT = [card("fin", 12, "done"), card("old", 13, "running", archived=True),
         card("note-n1", 14, "incoming", team={"noteId": "n1", "role": "recipient", "from": {"id": "alice", "name": "Alice"}})]
 ITEMS = [ask("a-" + id, id) for id in ("run", "blk", "idl", "prk", "mine", "fin", "old", "note-n1")]
-# Items that ask the person nothing: the person's own note, one with an answer on its way, a closed one.
+# Items that ask the person nothing: the person's own note, one with an answer its agent works on (the card stands under Running), a closed one.
 ITEMS += [ask("n1", "plain-run", askedBy="you", status="open"), ask("n2", "plain-idl", status="answered", choice="Yes", repliedAt="2026-12-01T10:00:00Z", seenAt="2026-12-01T10:00:00Z"),
           ask("n3", "plain-prk", status="closed")]
 
@@ -68,7 +68,7 @@ class PageTest(unittest.TestCase):
 document.getElementById("archiveFold").open = true;
 finish({ place: Object.fromEntries(ids.map(id => [id, place(id)])), pills: Object.fromEntries(ids.map(id => [id, pills(id)])), band: band(), chip: byId("needChip").textContent,
   edge: [frame("run"), frame("plain-run")], link: byId("blocker-blk").className, parked: headLines("prk"), stored: state.streams.find(s => s.id === "run").state });""")
-        self.assertEqual(result["place"], {"run": "you", "blk": "you", "idl": "you", "prk": "you", "mine": "you", "plain-run": "running", "plain-idl": "idle", "plain-prk": "parked",
+        self.assertEqual(result["place"], {"run": "you", "blk": "you", "idl": "you", "prk": "you", "mine": "you", "plain-run": "running", "plain-idl": "running", "plain-prk": "parked",
                                            "fin": "done", "old": "archive", "note-n1": "incoming"})
         self.assertEqual({id: result["pills"][id] for id in ("run", "blk", "idl", "prk", "mine")},
                          {"run": ["your move", "running"], "blk": ["your move", "blocked by W9"], "idl": ["your move"], "prk": ["your move", "parked"], "mine": ["your move"]})
@@ -94,7 +94,7 @@ finish({ place: Object.fromEntries(ids.map(id => [id, place(id)])), pills: Objec
         result = self.probe(ASKING + PLAIN, ITEMS, """setView("split"); await wait(50);
 const groups = Object.fromEntries([...document.querySelectorAll("#splitList > .stategroup")].map(g => [g.id, [...g.querySelectorAll(".splitrow")].map(r => r.dataset.stream).sort()]));
 finish({ groups, row: [...byId("row-run").querySelectorAll(".pill")].map(p => p.textContent), chosen: byId("splitList").querySelector("[aria-current]").dataset.stream });""")
-        self.assertEqual(result["groups"], {"group-you": ["blk", "idl", "mine", "prk", "run"], "group-running": ["plain-run"], "group-idle": ["plain-idl"], "group-parked": ["plain-prk"]})
+        self.assertEqual(result["groups"], {"group-you": ["blk", "idl", "mine", "prk", "run"], "group-running": ["plain-idl", "plain-run"], "group-parked": ["plain-prk"]})
         self.assertEqual(result["row"], ["your move", "running"])
 
     def test_an_areas_tab_and_a_search_have_it_there_too(self):

@@ -127,7 +127,7 @@ check off there.
   from the page. When the board has tabs, the form lets you choose the card's board, the open tab's first. On the Chat side
   the box stands above the lines.
 - **Replies that wake the session**: while the header's session chip says "listening", a reply you send on the page
-  wakes the session with nothing typed in the chat. It says "running" while a card runs or the session works on a
+  wakes the session with nothing typed in the chat. It says "running" while a card runs or a session works on a
   reply it has read, and "away" when no session listens. A card owned by a second session says whether that session
   is listening.
 - **New sessions connect with one press**: a session you start in the board's folder, or below it, shows in a line above the
@@ -138,7 +138,9 @@ check off there.
   Its replies wait until it listens again. A shorter gap, such as a reconnect, shows nothing. A busy session, one
   with a running card or a reply it has not closed, gets ten minutes, since its waiter ends at every wake.
 - **"sent to Claude"**: while a reply or a note on a card waits for Claude to read it, the card's state pill says so.
-- **"running" on a read reply**: once Claude has read your reply and until it closes or reopens it, the card's state pill says "running".
+- **"running" on a read reply**: once Claude has read your reply and until it closes or reopens it, the card's state pill says "running" and
+  the card stands under Running, unless it asks you something else. When Claude closes the reply it goes back to where it was, or to where Claude puts it. A card
+  you have open stays in its place meanwhile, until you go to another one. The phone page keeps it where it was.
 - **Parked cards with a due time**: a parked card shows under its title what it waits on and when it is due, in
   your zone, and says when it is overdue. At the due time the session wakes by itself to run its check or ask you.
   Parked and done cards are drawn dimmer (a fainter left edge, a muted title); a parked card that is overdue or has
