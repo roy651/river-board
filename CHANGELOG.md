@@ -6,6 +6,16 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.60.2 (2026-12-29)
+
+- **Public or Private for each board when you join a team.** The question lists your boards, and one press answers it. Nothing is shared before that, and nothing of a private board goes to the team. A card that is made or moved while you choose stays private, and its chat says why.
+- **"Visibility: Public / Private"** in place of "Who sees the cards on this board". Public means that your own team sees the cards, and nobody else.
+- **"Share new cards only" makes every card that is there private,** also one you made public before. So does a card you leave unticked under "Choose...".
+- **Forward** stands beside Back in the installed app. The one that leads nowhere is grey.
+- **The pencil shows at once**: with the first letter or a chosen option, also on the open card, until you send it or empty the box.
+- **Installing River Board does not start Bob.** The installer and the board read Bob's version from its files. When Bob is too old or missing, the installer says so in a sentence, without a command.
+- **On Windows the installation is three lines**: download the script, look at it, run it. The page gives these three for an update there too.
+
 ## 0.60.1 (2026-12-29)
 
 - **A note "just so you know" is a card like the others.** It has the text box with "Send to", which starts with the one who wrote, and "Make it a card" beside Read. Choose your agent in the box, and one press makes the note a card and gives your words to the agent. The colleague's words go along only when you tick them. An answer to a note whose card is finished has the box too, for colleagues.

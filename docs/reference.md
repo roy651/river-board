@@ -2665,6 +2665,8 @@ session's draft keeps its receivers there too, and is ticked for the people of t
 
 ### Upgrading the hub
 
+0.60.2 changes nothing in the hub: one of 0.60.1 can stay as it is.
+
 0.60.1 needs no order. Removing an invite link and "New link" need a hub of 0.60.1. Older boards work with it as before.
 
 0.59.1 needs no order. An admin closes a team only with a hub of 0.59.1, and only then do the boards of those removed say who did it. An older board says that it was removed.

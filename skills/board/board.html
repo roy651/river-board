@@ -7671,7 +7671,6 @@ window.fetch = (...call) => {
   callsOpen++;
   return plainFetch(...call).finally(() => { callsOpen--; callEndedAt = Date.now(); });
 };
-// The box of a link that was just made. `copied` is noted for reloadWaitsFor, by the button or by hand.
 // Nobody knows here which machine the invited person has.
 function onWindowsHint() {
   const hint = el("div", "hint", "On Windows they do it in three steps, and put --join and the link behind the last one: "), link = el("a", null, "On Windows");
@@ -7679,6 +7678,7 @@ function onWindowsHint() {
   hint.append(link, ".");
   return hint;
 }
+// The box of a link that was just made. `copied` is noted for reloadWaitsFor, by the button or by hand.
 function linkBox(made) {
   const box = codeBox({ t: "code", v: made.link }), copied = () => { (made.copiedFor || made).copied = true; };
   box.querySelector(".copy").addEventListener("click", copied); box.addEventListener("copy", copied);

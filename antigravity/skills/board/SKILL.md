@@ -147,6 +147,8 @@ quotes: the shell drops backslashes that are not quoted. The session meters are 
 digest goes by UTC. Everything else works as described here. Only IBM Bob was tried there, with a stand-in for Bob itself:
 the commands in the texts of its hooks already name the right Python.
 
+Never install or update Bob for the person: say that it is too old, and that their company or https://bob.ibm.com/download says how.
+
 ## Open a board
 
 1. Check for an existing one first: run `board.py status`. It finds `.claude/board.json` in this folder or the
@@ -1205,7 +1207,7 @@ Tracking and blocked by (written by the server; leave their state, `blocked`, `b
 - A card a teammate tracks has `trackedBy` (their names). It is never shared.
 - Teammates' cards are for the person, on the team's page. The board's commands leave their titles and texts out, but for `overview-input` while the person's request for an overview is open.
 - A member holds two permissions, neither, one or both, which an admin sets on the team's page, under Settings: `admin`
-  (the team's settings: invites, the default, the areas, people's permissions) and `manager` (the numbers per person).
+  (the team's settings: invites, the visibility, the areas, people's permissions) and `manager` (the numbers per person).
 - Insights on the team's page come from the hub: everyone sees the team totals, their own row and the waits they are
   part of; only a manager sees other people's rows, the waits of others and the work counts on teammates' cards.
 - On a team, the morning digest gains a Team part: the person's cards with a deadline overdue or within 3 days, then
@@ -1222,13 +1224,14 @@ Shared cards:
   asks. When the person calls a card personal: `board.py update streams <id> --data '{"private": true}'`. A card a
   session opens follows the team's default, except in a private area. A card that was private only through the card above it gets its own tick from
   the board when that card is deleted or it is moved away: leave it.
-- Nothing is shared until the person answers the sharing question on the team's tab. When the person answers it in
-  the chat: `board.py team share --new-only` (every card without a tick gets the Private tick; right after a join also
-  one ticked public before it, since that tick was for another team) or `--all`.
+- Nothing is shared until the person answers the sharing question on the team's tab. There they also choose Public or
+  Private for each board, which only they do, on the page. When the person answers in the chat: `board.py team share --new-only`
+  (every card that is there becomes private, also one that was public when the question came) or `--all` (every card that is
+  not private is shared). Neither makes a board private: say so first, when the person has a board that the team should not see.
 - A card that looks like it holds a secret is held back whole, with the reason on the card. Never write secrets on a
   card in the first place; "Share anyway" and "Make private" are the person's buttons.
 - A shared card also carries the counts of its work (see "Work on a card"), which the hub gives to managers only.
-- The team's default belongs to the admin: `board.py team visibility public|private`, only when the admin asks.
+- The team's visibility (whether a card is public when nobody said so) belongs to the admin: `board.py team visibility public|private`, only when the admin asks.
 - `board.py team leave` waits for the hub when it does not answer ("pending"); the board forgets the team when the
   hub confirms.
 
