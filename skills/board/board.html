@@ -3716,6 +3716,13 @@ function holdPlaces(inHand, reading) {
 // In the split view the open card is in the pane, which does not move, so its row goes to its group at once. It stays for two reasons: the card in the pane says
 // "sent to Claude", or it has words not sent and its group is folded.
 function staysInList(s, own) { return wouldHide(s) || (s.id === chosenId && own !== "done" && !movedUp(s) && state.items.some(i => i.stream === s.id && unseen(i))); }
+// The rows in the order of the last drawing while the person is in the list, on the same tab and with the same search.
+function stillOrder(live, tab) {
+  const now = JSON.stringify([tab, state.query]), kept = listInHand() && listRows.of === now ? heldOrder(live, listRows.ids) : live;
+  if (kept.some((s, n) => s !== live[n])) { listWaits = true; watchFocusHolds(); }
+  listRows = { of: now, ids: kept.map(s => s.id) };
+  return kept;
+}
 function watchFocusHolds() {
   clearTimeout(focusTimer);
   if (heldByFocus.size || listWaits) focusTimer = setTimeout(endFocusHolds, isAway() ? FOCUS_HOLDS_MS : lastTouched + FOCUS_HOLDS_MS - Date.now());
@@ -7412,11 +7419,8 @@ function render() {
     if (state.query) { ({ live, old } = searchCards(live, old.concat(iced))); iced = []; }
     // In split view the archive's rows are in the list, and #streams, the pane, holds the chosen card alone.
     const split = splitShown();
-    if (split) {
-      const now = JSON.stringify([tab, state.query]), kept = listInHand() && listRows.of === now ? heldOrder(live, listRows.ids) : live;
-      if (kept.some((s, n) => s !== live[n])) { listWaits = true; watchFocusHolds(); }
-      listRows = { of: now, ids: kept.map(s => s.id) }; fellBack = drawSplit(kept, old, iced);
-    }
+    if (split) live = stillOrder(live, tab);
+    if (split) fellBack = drawSplit(live, old, iced);
     else { sb.replaceChildren(...drawGroups(live, s => renderStream(s))); drawIce(iced, s => renderStream(s)); }
     document.getElementById("archiveSec").hidden = split || !old.length || teamOn;
     document.getElementById("archiveSum").textContent = "Archive (" + old.length + ")";
