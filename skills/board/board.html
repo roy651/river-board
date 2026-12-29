@@ -4546,6 +4546,10 @@ function startInInbox(s, d, people) {
     return;
   }
   if (d.whom !== undefined && (!d.starts || boxHolds(d))) return;
+  // Words typed before the card came into the inbox were for the agent. On an answer no agent gets them, so the person says who does.
+  if (d.whom === undefined && boxHolds(d)) { d.whom = answers ? "new:" : ""; return; }
+  // While words are on their way to the agent, what is typed on is the agent's too: the note is about to be a card.
+  if (!answers && (onTheWay["ask:" + s.id] || []).some(one => !one.shown.target || one.shown.target.pass)) { Object.assign(d, { whom: "", toName: undefined, starts: true }); return; }
   const first = people.find(p => !p.far);
   if (first && first.key === d.whom) return;
   if (first) chooseWho(d, first);

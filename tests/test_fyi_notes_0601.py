@@ -8,6 +8,7 @@ Run from the plugin folder:
 
 import json
 import unittest
+from unittest import mock
 
 from test_layout_0380 import card
 from test_notes_clear_0550 import NotesCase
@@ -16,6 +17,9 @@ from test_notes_page_0550 import ALICE, AT, CARA
 from test_one_box_0560 import ALL, BOB, BoxCase
 from test_page_0430 import team_note
 from test_team import of_the_page
+from test_windows_files_0491 import LinkCase, on_windows, swaps_refused
+import board_team
+from board_cards import Refused
 
 LAB = {"id": "lab", "name": "Lab", "session": "beta"}
 PRESS = "a1b2c3d4e5f6a1b2c3d4e5f6"
@@ -134,6 +138,25 @@ bar("reply-n5").querySelectorAll('.waitchoice [type="radio"]')[1].click(); type(
         self.assertEqual(result["after"], "Alice")
 
 
+    def test_words_typed_for_the_agent_do_not_change_to_the_colleague_when_the_card_comes_back(self):
+        """An answer was read, and words for the agent stand in its box, when the colleague answers once more."""
+        result = self.look(self.board([card("reply-n5", 84, "incoming", title="Answer from Alice", team={"noteId": "n5", "role": "answers"})], []), """
+const s = state.streams[0], at = () => { const d = boxOf(s), people = boxPeople(s, d); settleBox(s, d, people, []); return [d.whom, d.reply]; }; s.state = "done"; at(); boxOf(s).reply = "Only for Claude"; const result = { before: at() };
+s.state = "incoming"; result.after = at(); render(); await open(s.id); result.look = look(s.id); result.off = go(s.id).disabled; key(box(s.id), "Enter"); await wait(30); result.none = calls2.length;
+const own = state.streams[0]; own.team = { noteId: "n5", role: "recipient", from: { id: "alice", name: "Alice" }, to: [] }; delete boxOf(own).whom; result.note = at(); finish(result);
+""")
+        self.assertEqual(result["after"], ["new:", "Only for Claude"])
+        self.assertEqual((result["look"][3], result["off"], result["none"], result["note"]), ("Only for Claude", True, 0, ["", "Only for Claude"]))
+
+    def test_what_is_typed_while_words_go_to_the_agent_is_the_agents(self):
+        result = self.look(self.fixture(False), """
+await open(id); choose(id, "Claude"); let arrive; const real = window.board.team.takeAndSend; window.board.team.takeAndSend = async (body) => { await new Promise(done => { arrive = done; }); return real(body); };
+type(box(id), "First"); go(id).click(); await wait(20); const result = { during: look(id)[0] }; type(box(id), "Second"); arrive(); await wait(80); result.after = [look(id)[0], look(id)[3], note().state];
+finish(result);
+""")
+        self.assertEqual((result["during"], result["after"]), ("Claude", ["Claude", "Second", "idle"]))
+
+
 class EveryCardTest(BoxCase):
     def test_every_kind_of_card_has_the_box(self):
         def of(role, **team):
@@ -234,6 +257,20 @@ class InboxServerTest(InboxCase):
         self.press(blake, "takeandsend", status=409, card="note-" + other, text="Go on", clientId=PRESS[::-1])
         self.assertEqual((blake.card("note-" + other)["state"], self.notes_of(blake, "note-" + other)), ("done", []))
 
+    def test_words_back_on_words_back_come_to_the_card_they_are_about(self):
+        """Blake made an FYI a card and wrote back. Alice's card is finished, so his words are in her inbox, and she answers them there."""
+        blake = self.joined("Blake")
+        note = self.fyi("blake")
+        self.arrived(blake, note)
+        self.write(self.alice, "streams", "w12", op="update", state="done")
+        self.team(blake, "take", card="note-" + note)
+        self.team(blake, "reply", card="note-" + note, text="Which build?", clientId=PRESS)
+        self.arrived(self.alice, PRESS)
+        self.team(self.alice, "done", card="note-" + PRESS, text="The one of today", inbox=True)
+        item = lambda: self.docs(blake, "items").get("reply-" + PRESS) or {}
+        self.until(lambda: item().get("status") == "open")
+        self.assertEqual((item()["stream"], item()["blocks"], [key for key in blake.docs("streams") if key.startswith("reply-")]), ("note-" + note, [{"t": "p", "v": "The one of today"}], []))
+
     def test_a_note_of_a_team_the_board_has_left_becomes_a_card_all_the_same(self):
         blake = self.joined("Blake")
         note = self.fyi("blake")
@@ -241,6 +278,26 @@ class InboxServerTest(InboxCase):
         self.team(blake, "leave")
         self.press(blake, "takeandsend", card="note-" + note, text="Keep it in mind", clientId=PRESS)
         self.assertEqual((blake.card("note-" + note)["state"], len(self.notes_of(blake, "note-" + note))), ("idle", 1))
+
+
+class BusyFileTest(LinkCase):
+    """The outbox is in use at the moment of the press. Windows is stood in for."""
+
+    def test_the_one_who_asked_still_hears_that_the_note_was_taken(self):
+        self.link.apply(self.note(4, "n1"))
+        body = {"card": "note-n1", "text": "Look at it", "clientId": PRESS, "under": "w12"}
+        with on_windows(), swaps_refused("outbox.json", lambda n: n == 1):
+            answer = board_team.files_tried(lambda: self.link.take_and_send(body))
+        self.assertEqual(([entry["path"] for entry in self.read("outbox.json")], answer["label"], self.store.get("streams", "note-n1")["data"]["state"]), (["/api/take"], "W12.1", "idle"))
+
+    def test_a_card_that_cannot_be_written_leaves_the_note_as_it_was_and_tells_nobody(self):
+        self.link.apply(self.note(4, "n1"))
+        body = {"card": "note-n1", "under": "w12"}
+        with mock.patch.object(self.store, "write", side_effect=Refused(503, "busy")), self.assertRaises(Refused):
+            self.link.take(body)
+        self.assertEqual((self.read("outbox.json"), self.store.get("streams", "note-n1")["data"]["state"], self.store.get("streams", "note-n1")["data"].get("parent")), ([], "incoming", None))
+        self.link.take(body)
+        self.assertEqual((len(self.read("outbox.json")), self.store.get("streams", "note-n1")["data"]["parent"]), (1, "w12"))
 
 
 class OlderSenderTest(InboxCase):
@@ -261,7 +318,7 @@ class OlderSenderTest(InboxCase):
                 self.assertEqual((list(blake.docs("streams")), self.alice.card("note-" + note)["state"]), (["b1"], "done"))
 
 
-del BoxCase, NotesCase, OlderBoardTest, InboxCase  # else unittest finds them here once more
+del BoxCase, LinkCase, NotesCase, OlderBoardTest, InboxCase  # else unittest finds them here once more
 
 
 if __name__ == "__main__":

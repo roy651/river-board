@@ -2138,7 +2138,7 @@ opens the list, and never sends. On a board without a team, or when you are alon
 - A send that failed stands above the box with the name of the one it was for.
 
 A note in the inbox that is no card yet has the same box, which starts with its sender. So has an answer whose own card is finished: there the list holds colleagues alone, since no agent works on it.
-Once the note is a card, an empty box starts with your agent, and words that you typed for its sender stay for them. An ask of your agent keeps its own answer field.
+Once the note is a card, an empty box starts with your agent, and words that you typed for its sender stay for them. Words that you typed for your agent never become a colleague's. An ask of your agent keeps its own answer field.
 
 ### What your agent sees of a teammate's words
 
@@ -2170,13 +2170,13 @@ time, up to 60 s. The team's tab and the team's page show the link's state: conn
 the token: nothing more is sent, and sends are refused) or not joined. An event the board cannot apply is kept in
 `.claude/board/team_quarantine.jsonl`, the team's tab says so, and the next event is applied. Beside that line, **Try again** applies the kept events once more and takes out those that worked. **Dismiss**
 hides the line for the events there are now: a new one shows it again, and the file stays. A newer version tries once by itself when it starts. Events from a team that the board has left stay in the file and are not
-tried.
+tried. Whatever state the file is in, the link to the team goes on.
 
 An event of a kind that this version does not know is skipped and counted, with its number (the newest 200). The first start of a newer version asks the hub for those again, and the count then holds only what is still
 unknown. The hub keeps events for 30 days. A count that a version before 0.60.1 left has no numbers, and goes at the first start of a newer one.
 
 **An event that is applied late never undoes something newer.** Notes, a colleague's words and that somebody left are added whenever they come. A "works on it", or a Done without words, is left out when
-something came on that note since, and a change of a card you follow when a newer one of it came. Of what only says how something was (a teammate's cards, the team's setting, the discussions), the board reads the present state. Who tracks
+you wrote back to that person since and wait for them again, and a change of a card you follow when a newer one of it came. Of what only says how something was (a teammate's cards, the team's setting, the discussions), the board reads the present state. Who tracks
 a card of yours comes with the next change of that.
 
 ### Shared cards
@@ -2651,6 +2651,8 @@ refuses it with a sentence. A board of 0.44 or older does not name it, and the a
 session's draft keeps its receivers there too, and is ticked for the people of the new team with those ids. Update a board before it changes its team.
 
 ### Upgrading the hub
+
+0.60.1 needs no order. Removing an invite link and "New link" need a hub of 0.60.1. Older boards work with it as before.
 
 0.59.1 needs no order. An admin closes a team only with a hub of 0.59.1, and only then do the boards of those removed say who did it. An older board says that it was removed.
 
