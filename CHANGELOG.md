@@ -6,6 +6,14 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.60.3 (2026-12-29)
+
+- **A card stands where its label says.** When your agent has read your answer and works on it, the card says "running" and now stands under Running too, with its colour and in the number of that group, in both views and on every board. When the agent closes your answer, the card goes back or to where the agent puts it. A card that asks you something else stays under Needs you. The card you have open stays in its place until you go to another one.
+- **Your agent's draft for a colleague is the answer to their note.** On a card made from a note, a draft for the one who wrote it says "Your answer to <name>'s note", and "Send to" puts it at their note: their wait ends, and your card goes on. Tick "Send as a new note" for a note of its own, as before.
+- **The number beside a group is that of the cards in it.** Needs you left out the cards you had answered. Its tooltip says how many those are.
+- **Fixed: a finished card could stay under Needs you** after you had gone on to another card, when Done is folded and you had once begun an answer on it that could not be sent any more.
+- **Fixed: a card stayed in its old group** when a search had brought another card into the split view.
+
 ## 0.60.2 (2026-12-29)
 
 - **Public or Private for each board when you join a team.** The question lists your boards, and one press answers it. Nothing is shared before that, and nothing of a private board goes to the team. A card that is made or moved while you choose stays private, and its chat says why.

@@ -963,7 +963,7 @@ class TeamLink:
         note_id, at = entry["clientId"], now_text()
         with self.store.lock:
             is_note = entry["path"] == "/api/send"
-            track, ask = (self.store.get("streams", "track-" + note_id), self.ask_of_note(note_id)) if is_note else (None, None)
+            track, ask = self.store.get("streams", "track-" + note_id) if is_note else None, self.ask_of_note(note_id)
             card = self.store.get("streams", entry.get("card") if is_note else "note-" + entry["body"]["noteId"]) if entry.get("card") or not is_note else None
             wait = self.wait_of(note_id) if is_note else None
             if is_note:
@@ -1469,7 +1469,7 @@ class TeamLink:
         return writes
 
     def refused(self, entry, why):
-        """A change the hub refused for good shows on its card. A note from an ask: the ask is open again, and its tracking card
+        """A change the hub refused for good shows on its card. A note or an answer from an ask: the ask is open again, and its tracking card
         ends. Any other note: its tracking card says so, in place of what it waited on. A reply, a take, a done, or a note without
         a tracking card: the card it went from gets the board's own line "Not delivered: ...". The words are the hub's, so they are
         cut, and never stand as the person's. A line of a discussion is on no card: board_shared keeps it."""
@@ -1478,7 +1478,7 @@ class TeamLink:
             self.shared.refused(entry, why)
             return
         with self.store.lock:
-            asked = self.opened_again(entry["clientId"]) if path == "/api/send" else []
+            asked = self.opened_again(entry["clientId"]) if path in ("/api/send", "/api/reply") else []
             wait = self.wait_of(entry["clientId"]) if path == "/api/send" else None
             if wait:
                 self.wait_refused(wait, why, bool(asked))
@@ -2584,7 +2584,8 @@ class TeamLink:
         its ticks may be from a team the board has left. `waits` is the choice the page showed: the person waits for an answer, or it is an FYI. A page from before
         0.45.0 sends none, so the draft's own `fyi` and `expects` say it. "board" sends the note from the ask's card, once: a
         second press finds it sent, and changes nothing. "self" only notes that the person sends it another way, to
-        teammates or to anyone else. The ask then closes, unless it has options to choose from (only_to_send), another note, or an answer the
+        teammates or to anyone else. `answer`: the page showed the draft as the answer to the colleague's note that the card was made from, so it goes out as
+        `reply` and stands at that note. The ask then closes, unless it has options to choose from (only_to_send), another note, or an answer the
         person has begun (`keepOpen`). The page alone calls this, at the person's press."""
         how = body.get("how")
         if how not in ("board", "self"):
@@ -2627,6 +2628,10 @@ class TeamLink:
                 who += board_notes.receivers(draft["to"], members, me)[1]
             who = ", ".join(who)
 
+            answers = how == "board" and body.get("answer") is True
+            if answers and to != [self.sender_to_answer(item.get("stream"))]:
+                raise Refused(409, "the note this answers is closed by now, or is from somebody else. Look at who gets it")
+
             expects, waits = item.get("expects") if item.get("expects") in board_notes.EXPECTS else None, body.get("waits")
             if isinstance(waits, bool):
                 kind = {"fyi": not waits, "track": waits, "expects": ("done" if expects == "done" else "answer") if waits else None}
@@ -2640,7 +2645,9 @@ class TeamLink:
 
             def noted(note_id, at):
                 sent = {"at": at, "to": who, "by": how, "noteId": note_id}
-                if how == "board":
+                if answers:
+                    sent["answers"] = True
+                elif how == "board":
                     sent["waits"] = waits
                 fields = {"sent": sent, "sentNotes": (item.get("sentNotes") or []) + [dict(sent, draft=present)]}
                 if not stays:
@@ -2648,8 +2655,11 @@ class TeamLink:
                 return [{"op": "update", "collection": "items", "doc_id": doc["id"], "data": fields}] + ([] if stays else self.settled_card(doc, at))
             if how == "board":
                 # The same press after a crash gives the same id, which the hub takes once.
-                press = hashlib.sha256((doc["id"] + ":" + str(doc["version"]) + ":" + json.dumps(to) + ":" + text).encode("utf-8")).hexdigest()[:24]
-                self.send(dict(kind, clientId=press, to=to, text=text, card=item["stream"], title=item.get("title"), inTeam=key, sendAnyway=body.get("sendAnyway")), noted)
+                press = hashlib.sha256((doc["id"] + ":" + str(doc["version"]) + ":" + json.dumps(to) + ":" + text + (":answer" if answers else "")).encode("utf-8")).hexdigest()[:24]
+                if answers:
+                    self.reply({"card": item["stream"], "text": text, "clientId": press, "sendAnyway": body.get("sendAnyway")}, noted)
+                else:
+                    self.send(dict(kind, clientId=press, to=to, text=text, card=item["stream"], title=item.get("title"), inTeam=key, sendAnyway=body.get("sendAnyway")), noted)
             else:
                 at = now_text()
                 self.store.write(noted(None, at) + [talk(item["stream"], "you", "note", "I send this " + ("to " + who + " " if who else "") + "myself:\n" + text, at)])
@@ -2790,10 +2800,19 @@ class TeamLink:
             return {"owner": entry["session"], "area": entry["name"]}
         return {"owner": body["session"]} if isinstance(body.get("session"), str) and body["session"].strip() else {}
 
-    def reply(self, body):
+    def sender_to_answer(self, card_id):
+        """The id of the colleague whose note this card was made from, while an answer can still go to that note: the card is the person's and in play,
+        and nobody told the sender that it is done. Else None. The page has the same rule (board.html senderToAnswer)."""
+        card = self.store.get("streams", card_id) if card_id else None
+        team = (card["data"].get("team") if card else None) or {}
+        over = card is None or card["data"].get("archived") or card["data"].get("state") in ("incoming", "done") or team.get("doneSent") or team.get("teamLeft")
+        return None if over or team.get("role") != "recipient" else (team.get("from") or {}).get("id")
+
+    def reply(self, body, with_note=None):
         """A reply to the sender, or with `all` to the sender and the other recipients. The card stays as it is. `clientId`
         is the page's id of the press: a second one with it changes nothing, here and on the hub. An FYI note is answered
-        with a note of its own, an FYI too, that names it: a board of 0.41 or older drops an answer to its own FYI note."""
+        with a note of its own, an FYI too, that names it: a board of 0.41 or older drops an answer to its own FYI note. `with_note` gives further
+        writes for the same batch, from the id of the press and the time, as in send."""
         card_id, text = body.get("card"), body.get("text")
         client_id = body["clientId"].lower() if self.is_press(body.get("clientId")) else new_id()
         if not isinstance(text, str) or not text.strip() or len(text) > TEXT_MAX:
@@ -2821,7 +2840,12 @@ class TeamLink:
                 self.queue("/api/send", {"clientId": client_id, "to": [team["from"]["id"]], "text": named, "fyi": True, "answers": team["noteId"]}, card=card_id)
             else:
                 self.queue("/api/reply", {"clientId": client_id, "noteId": team["noteId"], "text": text, "all": to_all})
-            self.store.write([talk(card_id, "you", "reply", text, now_text(), to="all" if to_all else team["from"]["name"], doc_id=line_doc)])
+            at = now_text()
+            try:
+                self.store.write([talk(card_id, "you", "reply", text, at, to="all" if to_all else team["from"]["name"], doc_id=line_doc)] + (with_note(client_id, at) if with_note else []))
+            except Exception:
+                self.unqueue(client_id)
+                raise
         return {"replied": card_id}
 
     def done(self, body):

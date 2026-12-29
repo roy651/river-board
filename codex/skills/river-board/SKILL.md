@@ -1221,7 +1221,9 @@ use one. When the person speaks of an entry you do not have, say that it reaches
   needed, and nothing you write on the item sends it. An ask that only holds a note gets no `options`, no "Sent" and no "Change it": sending
   it is the answer, and the person writes in the box when they want it changed. The press closes the ask, but a decision or question with `options`, and an action with a `code` block, stay open for the
   person's answer. An ask can hold several notes, each a `note` block with its own `to` on the block: each goes out alone, and
-  the ask closes with the last. One wait on the ask's card is for all receivers, and `sent.to` names them. To send
+  the ask closes with the last. On a card made from a teammate's note (`team.role` "recipient") a draft for its sender alone goes out as the answer to
+  that note: it ends their wait, nobody waits for an answer to it (`fyi` and `expects` do not count, `sent.answers` is true) and the card stays open. The person can tick "Send as a new note".
+  When the sender has to answer you, ask for a new note in the ask's text. One wait on the ask's card is for all receivers, and `sent.to` names them. To send
   another note from the same ask, open it again with the new draft (`sentNotes` is the server's: leave it). Without `to` nobody is chosen and the person has to choose:
   `check` names such an ask.
 - `board.py team send` sends at once, so run it only when the person said in words to send that note: `--to <id>,<id> |

@@ -1408,7 +1408,7 @@ const drafts = {};          // key -> { reply, choice, files }
 const editing = new Set();  // sent items the operator reopened
 // What was typed and not sent yet, kept in this window so that a reload does not lose it (KEPT_DRAFTS). Not what only holds
 // while the page is open: an upload under way, a call that waits.
-const KEPT_DRAFTS = "board-drafts", DRAFT_FIELDS = ["reply", "choice", "files", "note", "to", "waits", "draft", "changed", "inTeam", "under", "place", "open", "proposal", "sentAs", "pressId", "sentBefore", "notSent", "back", "whom", "toName", "toPeople", "shown", "withNote", "expect", "box", "title", "version", "was", "wasTitle", "suggest", "from", "kind", "entry", "saw", "sawAt", "choiceOfState", "private", "noChat", "give", "session", "toAgent", "unanswered"];
+const KEPT_DRAFTS = "board-drafts", DRAFT_FIELDS = ["reply", "choice", "files", "note", "to", "waits", "asNew", "draft", "changed", "inTeam", "under", "place", "open", "proposal", "sentAs", "pressId", "sentBefore", "notSent", "back", "whom", "toName", "toPeople", "shown", "withNote", "expect", "box", "title", "version", "was", "wasTitle", "suggest", "from", "kind", "entry", "saw", "sawAt", "choiceOfState", "private", "noChat", "give", "session", "toAgent", "unanswered"];
 function keepDrafts() {
   const fields = (d) => Object.fromEntries(DRAFT_FIELDS.filter(k => d[k] !== undefined).map(k => [k, d[k]]));
   const typed = {}, kept = (d) => Object.assign(fields(d), d.more ? { more: Object.fromEntries(Object.entries(d.more).map(([n, note]) => [n, fields(note)])) } : {});
@@ -3302,7 +3302,7 @@ function heldNotes(item) {
   const notes = notesOf(item);
   return notes.length ? notes : null;
 }
-// What the person did with a note and did not send: {note: their text, to: who is chosen, waits, draft: the draft (draftKey) they did
+// What the person did with a note and did not send: {note: their text, to: who is chosen, waits, asNew: a new note, and no answer to the colleague's, draft: the draft (draftKey) they did
 // it with, changed: another one took its place since, inTeam: the team whose people were there to choose}. The first note's is kept with the answer to the ask, as it was before an ask had
 // several, the others' in `more`.
 function noteDraft(item, n) {
@@ -3311,8 +3311,8 @@ function noteDraft(item, n) {
   const more = d.more || (d.more = {});
   return more[n] || (more[n] = {});
 }
-function noteBegun(d) { return d.note !== undefined || d.to !== undefined || d.waits !== undefined || Object.values(d.more || {}).some(noteBegun); }
-function forgetNote(item, n) { const d = noteDraft(item, n); for (const field of ["note", "to", "waits", "draft", "changed", "inTeam", "copyFailed"]) delete d[field]; }
+function noteBegun(d) { return d.note !== undefined || d.to !== undefined || d.waits !== undefined || d.asNew !== undefined || Object.values(d.more || {}).some(noteBegun); }
+function forgetNote(item, n) { const d = noteDraft(item, n); for (const field of ["note", "to", "waits", "asNew", "draft", "changed", "inTeam", "copyFailed"]) delete d[field]; }
 // What was chosen for an older draft does not hold for the one in its place, nor do people chosen in another team, where the
 // same ids are other people. Words of the person's own stay in the box. When only the receivers went, since the board left their
 // team, the line above the note says so, and no agent changed it.
@@ -3326,10 +3326,13 @@ function followDraft(d, note) {
   if (d.draft !== undefined) {
     const words = JSON.parse(d.draft)[0];
     if (d.note === words) delete d.note;
-    delete d.to; delete d.waits; d.changed = !(moved && words === note.v);
+    delete d.to; delete d.waits; delete d.asNew; d.changed = !(moved && words === note.v);
   }
   d.draft = now;  // one kept by a page from before this has no draft: it is taken for this one's
 }
+// The colleague whose note this card was made from, while an answer can still go to that note, or null. The board's server has the same rule
+// (board_team.py sender_to_answer).
+function senderToAnswer(s) { const t = s && s.team || {}; return takenNote(s) && !t.doneSent && !t.teamLeft && t.from && t.from.id ? t.from : null; }
 // Who a session's `to` names, as board_notes.receivers reads it: by id, or by name when one teammate has it. The person's own name is no
 // receiver. Before the roster was read nobody is a stranger.
 function receiversOf(to) {
@@ -3361,6 +3364,8 @@ function noteForm(item, note) {
   // Someone chosen here who has left the team since is no receiver any more.
   const to = () => d.to === undefined ? preset.to : d.to === "all" ? "all" : d.to.filter(id => (team.members || []).some(m => m.id === id));
   const did = (what) => { Object.assign(d, what, { draft: draftKey(note), changed: false, inTeam }); };
+  // On the card of a colleague's note, a draft for that colleague alone is the answer to the note, unless the person says that it is a new one.
+  const sender = senderToAnswer(state.streams.find(s => s.id === item.stream)), forSender = !!sender && to().length === 1 && to()[0] === sender.id, answers = forSender && !d.asNew;
   const copied = async (words) => {
     try { await navigator.clipboard.writeText(words); return true; }
     catch (e) { text.focus(); text.select(); return false; }
@@ -3369,11 +3374,12 @@ function noteForm(item, note) {
     if (!text.value.trim() || (how === "board" && !reaches(to()))) return;
     const words = text.value, waiting = waits(), chosen = to(), own = noteDraft(item, 0);
     if (how === "self" && !await copied(words) && !d.copyFailed) { d.copyFailed = true; sayBriefly("The browser did not let the page copy it: copy the selected text, then press again."); return; }
-    if (how === "board") { did({ note: words, waits: waiting, to: chosen }); onTheWay[sending] = [{ shown: { reply: words } }]; }
+    const choice = answers ? {} : { waits: waiting };
+    if (how === "board") { did(Object.assign({ note: words, to: chosen }, choice)); onTheWay[sending] = [{ shown: { reply: words } }]; }
     render();
     try {
       const keepOpen = !!(own.reply.trim() || own.files.length || own.uploading);
-      const { sent, open } = await window.board.team.sendItem({ item: item.id, draft: { n: note.n, v: note.v, to: note.to }, to: chosen, text: words, how, waits: waiting, keepOpen, ...(inTeam ? { inTeam } : {}), ...(anyway ? { sendAnyway: anyway } : {}) });
+      const { sent, open } = await window.board.team.sendItem({ item: item.id, draft: { n: note.n, v: note.v, to: note.to }, to: chosen, text: words, how, waits: waiting, keepOpen, ...(answers && how === "board" ? { answer: true } : {}), ...(inTeam ? { inTeam } : {}), ...(anyway ? { sendAnyway: anyway } : {}) });
       forgetNote(item, note.n);
       if (!open) {
         // Words for the agent typed while the note went out go to the card's own box.
@@ -3381,7 +3387,7 @@ function noteForm(item, note) {
         delete drafts[item.id]; openFolds.add("closed-" + item.stream); expanded[item.stream] = true; openedStates.add("idle");
       }
       clearSendFailure(); sayBelow(sentWords(sent) + ".");
-    } catch (e) { delete onTheWay[sending]; did({ note: words, waits: waiting, to: chosen }); if (!heldBack(d, e)) fail(e); }
+    } catch (e) { delete onTheWay[sending]; did(Object.assign({ note: words, to: chosen }, choice)); if (!heldBack(d, e)) fail(e); }
     finally { delete onTheWay[sending]; }
   });
   const button = (label, how, look) => { const b = el("button", look, label); b.id = "note" + how + "-" + key; b.addEventListener("click", () => press(how)); return b; };
@@ -3401,7 +3407,12 @@ function noteForm(item, note) {
     copy.addEventListener("click", async () => { copy.textContent = await copied(text.value) ? "Copied" : "Selected"; setTimeout(() => { copy.textContent = "Copy"; }, 1500); });
     line.append(el("span", "wait", name + " is not on the team: copy the note and send it another way."), copy); box.append(line);
   }
-  box.append(text, waitChoice(key, { waits: waits(), changed: (on) => did({ waits: on }), expects: item.expects, card: true }), ...heldLine(d, (held) => press("board", held)), row);
+  if (forSender) {
+    const line = el("div", "row answerline"), label = el("label", "check"), pick = el("input"), name = memberName(sender.id); pick.type = "checkbox"; pick.id = "noteasnew-" + key; pick.checked = !answers; pick.disabled = off;
+    pick.addEventListener("change", () => { did({ asNew: pick.checked || undefined }); render(); });
+    label.append(pick, document.createTextNode(" Send as a new note")); line.append(el("b", null, answers ? "Your answer to " + name + "'s note" : "A new note to " + name), label); box.append(line);
+  }
+  box.append(text, ...(answers ? [] : [waitChoice(key, { waits: waits(), changed: (on) => did({ waits: on }), expects: item.expects, card: true })]), ...heldLine(d, (held) => press("board", held)), row);
   return box;
 }
 // The blocks of an ask that holds notes, in their order: each note as its form, or as the line that says it went out.
@@ -3412,11 +3423,11 @@ function blocksWithNotes(item, notes) {
   others(item.blocks.length);
   return parts;
 }
-// "Sent to Alice at 14:42, and you wait for an answer", from an item's `sent` {at, to, by, noteId, waits, missed}, and on the item a link
+// "Sent to Alice at 14:42, and you wait for an answer", from an item's `sent` {at, to, by, noteId, waits, answers, missed}, and on the item a link
 // to the tracking card. A note from before 0.45.0 has no `waits`: which of the two it was stays unsaid.
 function sentWords(sent) {
   if (sent.by === "self") return "You send it " + (sent.to ? "to " + sent.to + " " : "") + "yourself, since " + showTime(sent.at, "time");
-  return "Sent to " + sent.to + " at " + showTime(sent.at, "time") + (sent.waits === true ? ", and you wait for an answer" : sent.waits === false ? " as an FYI: nothing waits" : "")
+  return "Sent to " + sent.to + " at " + showTime(sent.at, "time") + (sent.answers ? ", as your answer to their note" : sent.waits === true ? ", and you wait for an answer" : sent.waits === false ? " as an FYI: nothing waits" : "")
     + (sent.missed && sent.missed.length ? ". " + sent.missed.join(" and ") + " did not get it: no longer on the team" : "")
     + (sent.unsure ? ". It may not have arrived: " + (sent.to === "everyone" ? "nobody confirmed it" : sent.to + " did not confirm it") : "");
 }

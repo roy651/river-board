@@ -2096,6 +2096,9 @@ team's page. The link may be `http` or `https`.
   outside the team. Nothing a session writes on the ask sends it. On a board without a team a draft has only its Copy button.
   - The ask closes once its note is out, also when your agent added an answer such as "Sent" to it. A decision or a question with options
     stays open for your choice, an action with a command to run stays open for that, and so does an ask while an answer you have begun stands below the note. An ask with several notes has a box for each, and closes with the last.
+  - On a card made from a colleague's note, a draft for that colleague alone is the answer to the note: "Your answer to Avery's note" stands above the box. It goes out like
+    the answer from the card's own box: it stands at Avery's note and ends the wait there, and your card stays open. Nothing waits on your board then. Tick **Send as a new note** beside the line for a
+    note of its own, with the choice whether you wait. With more receivers, or once Avery heard that the note is done, a draft is always a new note.
   - When the session changes a draft you have worked on, it goes to those of the new draft again, your own words stay in the
     box, and a line says so. A press on a draft that was changed a moment before sends nothing.
   - Somebody who left the team meanwhile does not hold up the others: they get the note, and the ask says who did not. With
