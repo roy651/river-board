@@ -361,7 +361,7 @@ return new Promise((done, fail) => { window.breakOff = () => fail(Object.assign(
         words = a.run('return document.querySelector("[id^=refused-]").textContent')
         self.assertIn("Claude's answer to you, not posted, in Which look for the web shop?", words)
         self.assertIn("Blake deleted the discussion.", words)
-        a.press("Put it away")
+        a.press("Discard")
         a.until('!document.querySelector("[id^=refused-]")')
 
 
@@ -408,7 +408,7 @@ class SuggestPageTest(PageCase):
                 b.press("Suggest it")
                 a.press("No, thanks")
                 b.until('document.querySelector("#mysuggestion-disc-%s").textContent.includes("Alice said")' % card)
-                b.press("Put it away")
+                b.press("Discard")
                 b.until('!document.querySelector("[id^=takesugback-]")')
                 self.until(lambda: self.ask_board(self.alice, "read", card=card)["card"]["suggestions"] == [])  # her board hears of it after his
                 self.close(a, b)

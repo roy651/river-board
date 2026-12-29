@@ -6,7 +6,9 @@ A card a session blocked has `blockedBy` {by: "session", card, item (when it wai
 is finished, or that ask closes, the blocked card goes on in the same batch (`carried_on`): state running, a resume line, and
 an answered item of kind `unblocked`, which ends the waiter of the card's session. The item keeps what the card waited on
 (`waited`): when the finished card is opened again before that session has read the item, the card is blocked again. While such a
-card is `you` for an ask it keeps `blockedBy`, counts as the person's, and goes back to the wait after (board_team.at_rest). A card
+card is `you` for an ask it keeps `blockedBy`, counts as the person's, and goes back to the wait after (board_team.at_rest). When the
+wait ended meanwhile, it goes on in that same batch (`is_back_in_wait`, `how_it_ended`); one the person blocked, or whose blocker is gone,
+asks "Go on with this card?". A card
 the person blocked has no `by`: it asks them instead, once the other card is done (board_team.wake_blocked). So does the
 card of a session whose turns the board runs (board_driver.py), since each turn costs: it goes to `you` with the ask
 "W12 is finished. Go on with this card?", and only the person's Go on starts a turn.
@@ -23,6 +25,8 @@ import board_platform
 from board_cards import Refused, is_on_ice, label_of, recurring
 
 SESSION = "session"  # blockedBy.by of a card a session blocked
+UNBLOCK_PREFIX = "unblock-"  # before a card's id: its ask with Unblock and Keep waiting (board_team.wake_blocked)
+GONE = "The card it waited for is gone"
 PARK_FIELDS = ("waitingOn", "due", "atDue", "dueHandled", "parkedBy")
 WAIT_FIELDS = PARK_FIELDS + ("blocked", "blockedBy")
 UNBLOCKED = "unblocked"  # the kind of the item that tells a session its card goes on
@@ -211,6 +215,32 @@ def is_finished(card, items):
                                                       for item in items)
 
 
+def how_it_ended(store, blocked_by, streams, items):
+    """How a wait ended, in the words its card says it with, or "" while it stands. A session's block ends when the other card is
+    finished, the person's when it is done. A card put away unfinished ends no wait."""
+    if blocked_by.get("member"):
+        return store.teammates_end(blocked_by)
+    target, label = streams.get(blocked_by.get("card")), str(blocked_by.get("label"))
+    if target is None:
+        return GONE
+    is_done = target["data"].get("state") == "done"
+    if blocked_by.get("item"):
+        ask = items.get(blocked_by["item"])
+        return "The ask it waited for is gone" if ask is None else label + " is closed" if is_settled(ask) else label + " got no answer, and its card is done" if is_done else ""
+    return label + " is finished" if is_done or (blocked_by.get("by") == SESSION and is_finished(target, items.values())) else ""
+
+
+def park_kept(before, data, written):
+    """The card's fields after a write of `written`, without a park that is over. A park lasts while the card is parked, or the person's for an ask
+    beside it. Once the card does anything else its date is gone for good, so that it never comes back as overdue. A recurring card keeps its
+    own, from which its next run is counted."""
+    state, was, stays = data.get("state"), before.get("state"), ("parked", "you")
+    if isinstance(data.get("repeat"), dict) or state == was or state == "parked" or (state in stays and was in stays) or not data.get("waitingOn"):
+        return data
+    named = written if state in ("you", "blocked") else ()  # a park this write gives, or the date to nudge a blocked card on
+    return {key: value for key, value in data.items() if key not in PARK_FIELDS or key in named}
+
+
 class Batch:
     """A planned batch with documents changed and added on the way: `docs` holds a collection as the batch leaves it."""
 
@@ -259,6 +289,11 @@ def carried_on(store, planned):
     for doc in batch.docs("streams").values():
         if waits_for(doc, now - was, done, closed):
             go_on(batch, doc, closed.get(doc["data"]["blockedBy"].get("item")) or {})
+        elif doc["id"] in cards and is_back_in_wait(batch, doc):
+            blocked_by = doc["data"]["blockedBy"]
+            ask, ended = items_after.get(blocked_by.get("item")), how_it_ended(store, blocked_by, batch.docs("streams"), items_after)
+            if ended:
+                go_on(batch, doc, ask["data"] if ask and is_settled(ask) else {}, ended)
     for card_id in sorted(cards & set(batch.docs("streams"))):
         card = batch.docs("streams")[card_id]
         if card["data"].get("state") != "you":
@@ -305,6 +340,15 @@ def waits_for(card, finished, done, closed):
     return blocked_by.get("card") in finished
 
 
+def is_back_in_wait(batch, card):
+    """Whether this batch puts a card that was the person's back to the wait it had beside their ask. When that wait ended meanwhile (how_it_ended),
+    nothing else would wake it any more. Keep waiting, on the ask that told them of the end, is their answer already."""
+    data, before = card["data"], batch.store.docs["streams"].get(card["id"])
+    if data.get("state") != "blocked" or data.get("archived") or not isinstance(data.get("blockedBy"), dict) or ("items", UNBLOCK_PREFIX + card["id"]) in batch.written:
+        return False
+    return before is not None and before["data"].get("state") == "you"
+
+
 def is_driven(store, card):
     """Whether the board runs the turns of the card's session now."""
     driver, session = store.driver, card["data"].get("owner") or store.home_session()
@@ -312,14 +356,15 @@ def is_driven(store, card):
     return adapter is not None and driver.can_run(adapter)
 
 
-def go_on(batch, card, answer):
+def go_on(batch, card, answer, ended=""):
     """The card runs, and its session wakes for an item with what the person answered on the ask it waited on (`answer`). A
-    card of a session the board runs asks the person first."""
+    card of a session the board runs asks the person first. With `ended`, how a wait ended while the card was the person's, so do
+    a card they blocked themselves and one whose wait has nothing left to go on from."""
     data, at = card["data"], now_text()
     blocked_by = board_passed.View(batch.store.docs).blocker(data["blockedBy"])  # its title goes into what the session reads
-    what = str(blocked_by.get("label")) + (" is finished" if not blocked_by.get("item") else " is closed" if answer else " got no answer, and its card is done")
+    what = ended or str(blocked_by.get("label")) + (" is finished" if not blocked_by.get("item") else " is closed" if answer else " got no answer, and its card is done")
     waited = {key: data[key] for key in WAIT_FIELDS if data.get(key) is not None}
-    if is_driven(batch.store, card):
+    if is_driven(batch.store, card) or blocked_by.get("by") != SESSION or ended.endswith(" is gone"):
         ask = what + ". Go on with this card?"
         said = "\n".join(str(answer[key]) for key in ("choice", "reply") if answer.get(key))
         blocks = [{"t": "p", "v": "It waited on " + str(blocked_by.get("label")) + (", " + str(blocked_by["title"]) if blocked_by.get("title") else "") + "."}]
@@ -348,7 +393,7 @@ def take_back(batch, target):
     latest = {}  # the last item of each card that went on for this one
     for item in batch.docs("items").values():
         blocked_by = (item["data"].get("waited") or {}).get("blockedBy") or {}
-        if blocked_by.get("card") == target["id"] and not blocked_by.get("item"):
+        if blocked_by.get("card") == target["id"] and not blocked_by.get("item") and not blocked_by.get("member"):
             held = latest.get(item["data"]["stream"])
             if held is None or made_at(item) > made_at(held):
                 latest[item["data"]["stream"]] = item

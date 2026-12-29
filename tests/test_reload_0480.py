@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
 
 import test_board
+import board_door
 from test_board import CHROME
 from test_layout_0380 import card, probe_in_frame
 
@@ -220,7 +221,7 @@ if (sessionStorage.getItem("loads") === "1") (async () => {
         self.assertEqual(status, 200, answer)
         profile = tempfile.mkdtemp(prefix="board-reload-")
         chrome = subprocess.Popen([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--use-mock-keychain", "--password-store=basic", "--hide-scrollbars", "--window-size=1280,900",
-                                   "--remote-debugging-port=0", "--user-data-dir=" + profile, "http://127.0.0.1:%d/" % self.info["port"]],
+                                   "--remote-debugging-port=0", "--user-data-dir=" + profile, "http://127.0.0.1:%d/#key=%s" % (self.info["port"], board_door.page_key(self.info["token"]))],
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, HOME=test_board.REAL_HOME))
         self.processes.append(chrome)
         last = lambda: reports[-1] if reports else {}

@@ -6,6 +6,21 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## 0.59.2 (2026-12-29)
+
+- **The team backlog is simpler: Draft or Ready.** Anybody marks a card as ready. "Move to my board..." makes it a card of yours like any other, and it leaves the backlog for everybody. It lies there idle, unless you write first words for your agent or let it read the card's text. "Give it back", "It is done" and "taken by" are gone.
+- **"Move to the team backlog..."** in the Actions menu gives a card of yours to the team. You see and change the title and the text before they go out.
+- **Add a draft with one line** at the head of the team backlog: type a title and press Enter.
+- **Cards you took from the backlog before** stay on your board, and are like any other. One that has no card on your board is in the team backlog again. Lines that somebody writes on a card after you moved it come to your card, as unread.
+- **"On ice" is called "Your backlog".** "Move to my backlog", "Take it out of the backlog". `board.py backlog <card>` does what `board.py ice` does.
+- **Simpler words.** "Cancel" and "Discard" in place of "Put away". "Save a knowledge item", "Save as knowledge..." and "New knowledge item" in place of "Keep it", "Keep this" and "New entry". "Stop using it" in place of "Old". "Team knowledge" and "Your knowledge" are the names of the two.
+- **A private card stays private.** Only you take the lock off or tick a card public, on the page. What an agent, a command, a snapshot or the phone page writes does not. Before, an agent that wrote a private card anew as a whole made it visible to the team.
+- **What you gave one team ends with it.** "Share anyway", a public tick, and lines such as "Blake's W12 is done" on your cards do not reach the next team.
+- **Fixed: Open and the paper clip** no longer depend on a script of the page, which some browser extensions block. Where the browser still does not take the press, a line beside the button says so.
+- **Fixed: an idea typed on the team's tab** went to your own drawer, out of sight. That drawer is on your own tabs only now.
+- **Fixed: words typed while a discussion, a backlog card, a summary or an answer is being sent** stay in the form. Enter in the empty text of a new backlog card makes the card when it has a title.
+- **Fixed: leaving a team is finished after a stop** of the server, and a followed card's change is not lost after a change to a team on another server.
+
 ## 0.59.1 (2026-12-28)
 
 - **The Chat has a switch: Short, Full, Session.** Short shows what stands on the card, Full adds all that the agent said, as the tick "Full text" did. Your choice is kept. A new browser starts with Short. One you used before keeps Full, or Short if you had taken off the tick.

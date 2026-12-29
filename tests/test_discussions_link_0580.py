@@ -692,6 +692,7 @@ class TeamTest(DiscussionCase):
 
     def test_lines_that_were_never_posted_can_be_copied_after_leaving(self):
         card = self.opened(self.alice)
+        self.until(lambda: not json.loads((self.alice.board_dir / "outbox.json").read_text()))   # else its first line counts as not posted
         self.alice.stop()
         (self.alice.board_dir / board_shared.MARKS_FILE).write_text(json.dumps({"cards": {}, "refused": [
             {"press": "press-refused", "card": card, "title": "Prices", "text": "One too many", "why": "a card holds at most 2000 lines", "at": "2026-12-01T10:00:00Z"}]}))

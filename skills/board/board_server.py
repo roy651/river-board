@@ -23,13 +23,13 @@ import atexit
 import contextlib
 import functools
 import hashlib
-import hmac
 import json
 import os
 import queue
 import re
 import secrets
 import signal
+import socket
 import string
 import sys
 import threading
@@ -41,9 +41,11 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import agent
 import board_areas
+import board_backlog
 import board_close
 import board_connect
 import board_doctor
+import board_door
 import board_driver
 import board_explain
 import board_files
@@ -56,6 +58,7 @@ import board_notes
 import board_overview
 import board_phone_helper
 import board_platform
+import board_private
 import board_agent_asks
 import board_passed
 import board_results
@@ -115,8 +118,8 @@ MAX_ATTACHMENT = 25 * 1024 * 1024
 ATTACHMENT_NAME = re.compile(r"[a-z0-9]{20}(\.[a-z0-9]{1,8})?")
 PLAIN_EXTENSION = re.compile(r"\.([a-z0-9]{1,8})$")
 # The files that let the browser install the page as an app, served without the token, since the browser fetches them
-# itself and cannot send it. Each is a file of this skill's folder and holds nothing of the board. The manifest is
-# served without the token too: it is built per request and carries the board's title, nothing else of the board.
+# itself and cannot send it. Each is a file of this skill's folder and holds nothing of the board. The manifest carries the
+# board's title, so the page names it with a mark in its address (board_door.manifest_mark).
 APP_FILES = {"/sw.js": "text/javascript", "/offline.html": "text/html; charset=utf-8", "/icon.svg": "image/svg+xml",
              "/icon-180.png": "image/png", "/icon-192.png": "image/png", "/icon-512.png": "image/png"}
 MANIFEST_PATH = "/manifest.webmanifest"
@@ -144,6 +147,7 @@ STAND_IN = """
     const response = await ask(path, { method, headers: HEADERS, body: body ? JSON.stringify(body) : undefined });
     const answer = await response.json().catch(() => ({}));
     // `held`: what looks like a secret in a note, which Send anyway names (board_team.refuse_secret).
+    if (response.status === 403 && answer.error === "wrong token") for (const callback of keyListeners) callback();
     if (!response.ok) throw Object.assign(new Error(answer.error || "the board's server answered " + response.status), answer.held ? { held: answer.held } : {}, answer.present ? { present: answer.present } : {}, answer.taker ? { taker: answer.taker } : {});
     return answer;
   }
@@ -193,6 +197,8 @@ STAND_IN = """
     if (presentTab) body.tab = presentTab;
     return fetch("/api/presence", { method: "POST", headers: HEADERS, body: JSON.stringify(body), keepalive: true }).catch(() => {});
   }
+  // The page's key ended (`board.py start --new-key`): the server refuses it.
+  const keyListeners = [];
   let connected = true;
   events.addEventListener("open", () => { connected = true; if (presentAt && Date.now() - presentAt < 60000) presence(true); });
   // The stream reconnects by itself. Until it does, no session counts as listening. The browser says so at every try, each second while
@@ -200,6 +206,7 @@ STAND_IN = """
   events.onerror = () => {
     const error = new Error("lost the connection to the board's server. Open the board again from your coding agent to start it");
     for (const callback of errorListeners) callback(error);
+    if (events.readyState === 2) call("GET", "/api/ping").catch(() => {});  // refused, and not tried again: the ping says whether the key ended
     if (!connected) return;
     connected = false;
     listening = { sessions: [], home: listening.home, agent: listening.agent, drivable: listening.drivable };
@@ -244,6 +251,9 @@ STAND_IN = """
   window.claude = { use: async (name) => (name === "db" ? db : null) };
   window.board = {
     onListening(callback) { listeningListeners.push(callback); callback(listening); },
+    onKeyEnded(callback) { keyListeners.push(callback); },
+    // Whether this browser has another key by now, from a page that was opened since.
+    hasNewKey() { try { const kept = localStorage.getItem("river-board-key"); return !!kept && kept !== TOKEN; } catch (e) { return false; } },
     onTurn(callback) { turnListeners.push(callback); },
     onWork(callback) { workListeners.push(callback); callback(latestWork); },
     presence,
@@ -333,10 +343,15 @@ STAND_IN = """
     moveUnder: (card, parent) => call("POST", "/api/move-under", { card, parent }),
     // "Move to area...": {card, area (an entry's id) or session (its own area), subs} -> {moved, item}. A card that
     // changes session gets a `moved` item, which wakes that session's waiter.
-    moveToArea: (body) => call("POST", "/api/move-area", body),
+    moveToArea: (body) => call("POST", "/api/move-area", Object.assign({ page: true }, body)),
     // The areas: {action: "add", name, session}, {action: "rename", id, name}, {action: "give", id, session} or
     // {action: "close", id}. The server moves the area's cards along.
-    changeAreas: (body) => call("POST", "/api/areas", body),
+    changeAreas: (body) => call("POST", "/api/areas", Object.assign({ page: true }, body)),
+    // Who sees the cards of a board (board_private.py), {area or session, private}: `ask` gives what the question says, {cards, tracked,
+    // linked, ticked} before it becomes private, and {why, people, cards, held, own, seen} before the team sees it. `ask` with {card, area or session,
+    // subs} is about a move there, and moveToArea takes its `seen` as `open`. `set` is the press, with `seen` when the team sees it then.
+    // `goOn` is the press when the file with the private boards could not be read.
+    whoSees: { ask: (body) => call("POST", "/api/who-sees/ask", Object.assign({ page: true }, body)), set: (body) => call("POST", "/api/who-sees/set", Object.assign({ page: true }, body)), goOn: () => call("POST", "/api/who-sees/go-on", { page: true }) },
     moveOut: (card) => call("POST", "/api/move-out", { card }),
     // Open again on a done or archived card, {card, text}: idle, and a text wakes the card's session.
     reopen: (body) => call("POST", "/api/reopen", body),
@@ -669,6 +684,7 @@ class Store:
         self.quiet_since = time.monotonic()
         # Called with each card a write moves into done (not a restore): the team link tells the hub (board_team.py).
         self.on_card_done = None
+        self.teammates_end = lambda blocked_by: ""  # how a wait on a teammate's card ended (board_team.teammates_end)
         self.team_visibility = lambda: "public"  # the team's default (board_team.careful_visibility): what a card with no tick is
         self.team_key = lambda: ""  # the team the board is on (board_team.team_key), for a draft to a teammate
         # Called with each card a write deletes, a restore's too: the team link drops a hub track into it.
@@ -694,6 +710,10 @@ class Store:
             for file in folder.glob("*.json"):
                 doc = json.loads(file.read_text(encoding="utf-8"))
                 self.docs[name][doc["id"]] = doc
+        self.private_file = data_dir.parent / board_private.FILE
+        self.private_boards, self.private_problem = board_private.read(self.private_file)  # which boards are private, and why that cannot be read
+        if self.private_problem:
+            self.private_boards = board_private.by_the_cards(self.docs, self.areas(), self.home_session())
         self.number_old_items()
         self.follow_home()
         self.commit([], restore=True, tabs=board_tabs.sessions_in((name, doc_id, doc) for name in ("streams", "meta") for doc_id, doc in self.docs[name].items()))
@@ -719,9 +739,9 @@ class Store:
         data = view.see(collection, doc["id"], doc["data"])
         return doc if data is doc["data"] else dict(doc, data=data)
 
-    def write(self, writes, restore=False, by_session=False, by_page=False):
+    def write(self, writes, restore=False, by_session=False, by_page=False, boards=None, opened=None):
         """`by_session`: a session's write, so an item made for a card it gives to another session says so. `by_page`: a press of the person's on the board's page, which alone
-        takes the private tick off a card (plan)."""
+        takes the private tick off a card (plan). `boards` and `opened`: see commit."""
         with self.lock:
             # Each write is checked against the cards as the writes before it in the batch leave them, so a batch can
             # renumber a card and its children together (see move_under_writes).
@@ -745,7 +765,7 @@ class Store:
             held = {doc_id: doc["data"] for doc_id, doc in self.docs["streams"].items()} if any(doc is None for _, _, doc in planned) else {}
             gone = {doc_id: {"private": True, **{field: held[doc_id][field] for field in ("privateBy",) if field in held[doc_id]}} for collection, doc_id, doc in planned
                     if collection == "streams" and doc is None and doc_id in held and (held[doc_id].get("private") is True or board_share.private_above(doc_id, held, "public")[1])}
-            self.commit(planned, restore)
+            self.commit(planned, restore, boards=boards, opened=opened)
             self.private_gone.update(gone)
             if restore:
                 self.number_old_items()
@@ -755,7 +775,7 @@ class Store:
             return [dict(self.result(write["collection"], write["press"]), again=True) if before else self.result(*next(made)[:2]) for write, before in zip(asked, made_before)]
 
     def not_opened(self, writes):
-        """What a command says of the cards that these writes would open to the team, if they could: they clear the private tick or leave it out of a whole card, or tick the card public."""
+        """What a command says of the cards that these writes would open to the team, if they could (board_share.with_tick)."""
         said = []
         for write in writes:
             data, doc_id = write.get("data"), str(write.get("doc_id", ""))
@@ -763,11 +783,12 @@ class Store:
                 continue
             doc = self.docs["streams"].get(doc_id)
             before = doc["data"] if doc else self.private_gone.get(doc_id, {})
+            wanted = merge(before, data) if doc and write["op"] == "update" else data
+            private = board_share.with_tick(before, wanted).get("private")
             name = board_waits.name_of(doc or {"id": doc_id or "the card", "data": data})
-            if before.get("private") is True:
-                if data.get("private", True if write["op"] == "update" else None) is not True:
-                    said.append(name + " stays private: only the person takes that off, on the board's page.")
-            elif data.get("private") is False and before.get("private") is not False:
+            if private is True and wanted.get("private") is not True:
+                said.append(name + " stays private: only the person takes that off, on the board's page.")
+            elif wanted.get("private") is False and private is not False:
                 said.append(name + " is not ticked public: only the person does that, on the board's page.")
         return said
 
@@ -939,21 +960,65 @@ class Store:
         before = self.docs["meta"].get(board_tabs.DOCUMENT)
         return "meta", board_tabs.DOCUMENT, {"id": board_tabs.DOCUMENT, "data": {"sessions": sessions}, "version": (before["version"] if before else 0) + 1}
 
-    def commit(self, planned, restore, tabs=()):
-        """Writes the planned documents, all of them or none, and tells the open streams and the team link. `tabs`: sessions
-        that get a tab without a document, as one whose waiter connects does."""
+    def with_private_boards(self, planned, restore, boards, opened):
+        """(the batch with every card's tick as its board wants it, which boards are private after it): see board_private.py."""
+        given = [doc for collection, doc_id, doc in planned if collection == "meta" and doc_id == board_areas.DOCUMENT]
+        before, home, was = self.areas(), self.home_session(), self.private_boards
+        after = board_areas.entries_of(given[0]) if given else before
+        held = board_private.followed(was if boards is None else boards, after, home)
+        if restore and not self.private_file.exists():
+            held = board_private.told_by_a_snapshot(held, planned, after, home)
+        planned, left = board_private.settle(planned, self.docs["streams"], was, held, before, after, home, opened or {}, restore or bool(given) or held != was)
+        for card_id, board in left.items():
+            line_id = self.new_id("talk")
+            line = {"stream": card_id, "item": "", "who": "board", "kind": "update", "at": now_iso(), "text": board_private.line_of(board)}
+            planned.append(("talk", line_id, {"id": line_id, "data": line, "version": 1}))
+        return planned, held
+
+    def keep_private_boards(self, held):
+        """The file goes first, before the cards: after a stop in between, the next start ticks what is missing and opens nothing. One that cannot be read stays as
+        it is until the person says how to go on."""
+        if held != self.private_boards and not self.private_problem:
+            board_team.private_write(self.private_file, held)
+
+    def write_private_boards_anew(self):
+        """The person's Go on (board_private.go_on). The file that could not be read stays beside it."""
         with self.lock:
+            if self.private_problem:
+                try:
+                    with contextlib.suppress(FileNotFoundError):
+                        board_platform.replace(self.private_file, self.private_file.with_name(board_private.FILE + ".broken"))
+                    board_team.private_write(self.private_file, self.private_boards)
+                except OSError as error:
+                    raise Refused(500, "not written: " + str(error)) from error
+                self.private_problem = ""
+                self.announce_listening()
+
+    def commit(self, planned, restore, tabs=(), boards=None, opened=None):
+        """Writes the planned documents, all of them or none, and tells the open streams and the team link. `tabs`: sessions
+        that get a tab without a document, as one whose waiter connects does. `boards`: which boards are private from now on, and `opened`: the cards
+        whose tick of their board comes off, both by the person's press on the page."""
+        with self.lock:
+            planned, held = self.with_private_boards(planned, restore, boards, opened)
             planned = self.with_tabs(planned, tabs)
-            done = []
+            done, was = [], self.private_boards
             try:
+                self.keep_private_boards(held)
+                self.private_boards = held
                 for collection, doc_id, doc in planned:
                     done.append((collection, doc_id, self.docs[collection].get(doc_id)))
                     self.persist(collection, doc_id, doc)
             except OSError as error:
                 self.put_back(done)
+                self.private_boards = was
+                if held != was and not self.private_problem:
+                    with contextlib.suppress(OSError):
+                        board_team.private_write(self.private_file, was)
                 raise Refused(500, "the batch was not applied: " + str(error)) from error
             for collection in dict.fromkeys(collection for collection, _, _ in planned if collection in SNAPSHOT_COLLECTIONS):
                 self.broadcast_docs(collection)
+            if held != was and self.streams:
+                self.announce_listening()  # which boards are private goes to the pages with it
             if any(collection == board_work.COLLECTION for collection, _, _ in planned):
                 text = self.work_event()
                 for role, _, stream in self.streams:
@@ -1026,6 +1091,8 @@ class Store:
             raise Refused(400, "unknown op: " + str(op))
         if collection == "streams" and not by_page:
             data = board_share.with_tick(current["data"] if current else self.private_gone.get(doc_id, {}), data)
+            if current or not restore:
+                data = board_backlog.keep_from_team(current["data"] if current else {}, data)
         # meta/order is the page's manual order of the cards: one field, `ids`, the card ids top first.
         if collection == "meta" and doc_id == "order" and not is_card_order(data):
             raise Refused(400, "meta/order holds only ids, a list of card ids")
@@ -1049,7 +1116,9 @@ class Store:
         # Only a write that sets the state to parked is checked, so the page's own writes and cards already parked
         # keep working.
         if collection == "streams" and not restore and write["data"].get("state") == "parked":
-            if not parkable(data) or iso_utc(data["due"]) <= datetime.now(timezone.utc):
+            # A card that was the person's goes back to the park it had, also when its date passed meanwhile: it then falls due.
+            goes_back = current and current["data"].get("state") == "you" and "due" not in write["data"] and data.get("dueHandled") != data.get("due")
+            if not parkable(data) or (iso_utc(data["due"]) <= datetime.now(timezone.utc) and not goes_back):
                 raise Refused(400, collection + "/" + doc_id + ": a parked card needs waitingOn (what it waits on), due (an ISO UTC time in the future, such as 2026-12-09T08:00:00Z) and atDue (check or ask)")
         # Likewise a write that sets the state to blocked: a blocked card names who or what it waits on.
         if collection == "streams" and not restore and write["data"].get("state") == "blocked" and not blocked_ok(data):
@@ -1072,6 +1141,8 @@ class Store:
         # without a `resume` transcript line. A restore keeps the snapshot's stamp.
         if collection == "streams" and not restore and current and current["data"].get("state") == "parked" and data.get("state") != "parked":
             data = dict(data, unparkedAt=datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"))
+        if collection == "streams" and not restore and current:
+            data = board_waits.park_kept(current["data"], data, write["data"])
         # `doneBy` says that the person marked the card done (board_close.py), until it is open again, by whatever write.
         if collection == "streams" and not restore and data.get("state") != "done":
             data = {key: value for key, value in data.items() if key not in ("doneBy", "doneAt")}
@@ -1431,6 +1502,7 @@ class Store:
                                                     "drive": self.driver.view() if self.driver else {},
                                                     "signIns": self.driver.sign_ins.view() if self.driver else {},
                                                     "offers": self.connect.for_page() if self.connect else [],
+                                                    "privateBoards": dict(board_private.for_page(self.private_boards, self.areas(), self.home_session()), problem=self.private_problem),
                                                     "drivable": {adapter.SESSION_NAME: dict(drive_fields(adapter), problem=self.driver.problem(adapter) if self.driver else None, about=adapter.DRIVE_INFO, since=self.driver.since_of(adapter) if self.driver else None)
                                                                  for adapter in board_driver.driven_adapters()},
                                                     "steps": board_steps.for_page(self, self.pointer_file.parent.parent)}))
@@ -1547,17 +1619,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def check_caller(self):
         """Only this server's own page and board.py get in. Another web page on this machine cannot send this
-        server's Host and Origin, and cannot read the token, which only the page itself and server.json hold."""
+        server's Host and Origin, and knows neither the token, which only server.json holds, nor the page's key (board_door.py)."""
         own = "127.0.0.1:" + str(self.server.server_port)
         if self.headers.get("Host") != own:
             raise Refused(403, "wrong Host")
+        if (self.command, urlparse(self.path).path) == ("POST", "/open"):
+            return  # it comes from a file, so its Origin says nothing: the key does (open_with_key)
         origin = self.headers.get("Origin")
         if origin is not None and origin != "http://" + own:
             raise Refused(403, "wrong Origin")
         url = urlparse(self.path)
-        if url.path in ("/", board_watch.PAGE_PATH):
-            return
-        if url.path == MANIFEST_PATH or url.path in APP_FILES:
+        if url.path in ("/", board_watch.PAGE_PATH) or (self.command, url.path) == ("POST", "/api/page"):
+            return  # these give nothing of the board without a key
+        if url.path in APP_FILES or url.path == MANIFEST_PATH and board_door.same(parse_qs(url.query).get("for", [""])[0], board_door.manifest_mark(self.server.token)):
             # These go out without the token, so another site could load one as an image to learn that a board
             # runs on this port. A browser says where a request comes from; only the board's own page gets them.
             if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
@@ -1568,24 +1642,21 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
                 raise Refused(403, "wrong site")
             return
-        given = self.headers.get("X-Board-Token") or parse_qs(url.query).get("token", [""])[0]
-        if not hmac.compare_digest(given.encode("utf-8"), self.server.token.encode("utf-8")):
+        if not self.server.door.opens(self.given_token(), url.path):
             raise Refused(403, "wrong token")
 
     def route_get(self, url):
         store = self.server.store
         parts = url.path.strip("/").split("/")
-        if url.path == "/":
-            self.send_page()
-        elif url.path == board_watch.PAGE_PATH:
-            self.send_html(board_watch.page(self.server.token))
+        if url.path in ("/", board_watch.PAGE_PATH):
+            self.send_html(PAGE.with_name("door.html").read_text(encoding="utf-8"))
         elif url.path == board_watch.NEWS_PATH:
             query = parse_qs(url.query)
             self.send_json(200, board_watch.news(store.driver, *(query.get(key, [""])[0] for key in ("session", "started", "after"))))
         elif url.path.startswith(board_files.PREFIX):
             self.send_file_page(url)
         elif url.path == MANIFEST_PATH:
-            self.send_manifest()
+            self.send_manifest(parse_qs(url.query).get("token", [""])[0])
         elif url.path in APP_FILES:
             self.send_app_file(url.path)
         elif url.path == "/events":
@@ -1604,7 +1675,8 @@ class Handler(BaseHTTPRequestHandler):
             # `busy`: the sessions with a running card or a reply not closed, for doctor's "not listening" rule; `driven`:
             # those whose turns the board runs, which have no waiter to restart (board_hooks.lost_waiter); `working`: whether one of
             # them is in a turn now, for the installer; `explain`: which agents can explain, and the one that does (board_explain.for_page); `signIn`: {from, until} when the agent's sign-in
-            # ends soon (board_sign_in); `phone`: how the phone page's helper does, for doctor.
+            # ends soon (board_sign_in); `phone`: how the phone page's helper does, for doctor; `shut`: whether a browser got no page
+            # lately, for `board.py start`. A page from before 0.60.0 gets a cookie along (board_door.py).
             self.send_json(200, {"pages": store.count("page"), "waiters": store.count("waiter"), "sessions": store.waiting_sessions(),
                                  "active": store.page_in_use(), "heard": store.heard(), "busy": store.busy_sessions(),
                                  "driven": store.driver.driven_names() if store.driver else [], "working": bool(store.driver and store.driver.working()),
@@ -1612,7 +1684,8 @@ class Handler(BaseHTTPRequestHandler):
                                  "installed": install[1]["version"] if install else None,
                                  "published": published["version"] if published else None, "clone": clone, "team": self.server.team.info_for_ping(),
                                  "explain": board_explain.for_page(store), "signIn": board_sign_in.reminder() if store.count("page") else None,
-                                 "phone": store.phone_view()})
+                                 "phone": store.phone_view(), "shut": self.server.door.was_shut},
+                           self.cookie_for_older_page())
         elif url.path == "/api/changelog":
             self.send_json(200, {"entries": changelog(self.server.project, published_and_clone(self.server.project)[0])})
         elif url.path == "/api/update":
@@ -1669,6 +1742,12 @@ class Handler(BaseHTTPRequestHandler):
             raise Refused(404, "no such address")
 
     def route_post(self, url):
+        if url.path == "/open":
+            self.open_with_key()
+            return
+        if url.path == "/api/page":
+            self.send_opened(self.read_json())
+            return
         if url.path == "/api/attach":
             self.send_json(200, self.save_attachment())
             return
@@ -1788,20 +1867,29 @@ class Handler(BaseHTTPRequestHandler):
             # The page's "Move to area..." and a drop on a tab: {card, area: an entry's id, or session for that
             # session's own area, subs: true to take the open sub-cards along}. `item` is the item that woke the other
             # session, null within one session.
-            store = self.server.store
+            # A card of a private board stays private, but with `open`: the person said that the team may see it.
+            store, link = self.server.store, self.server.team
+            opens = body.get("open") is not None
+            people = self.person_says(body, board_private.people_of, link) if opens else None
             with store.lock:
-                writes = move_area_writes(store.docs["streams"], store.areas(), str(body.get("card")), body.get("area"), body.get("session"),
-                                          body.get("subs") is True, store.home_session(), datetime.now(timezone.utc))
-                results = store.write(writes)
+                writes = self.move_writes(body)
+                if opens:
+                    board_private.check_seen(board_private.ask_move(store, link, writes, people), {"seen": body["open"]})
+                results = store.write(writes, opened=board_private.opening_by_move(store, link, writes) if opens else None)
             woken = next((result["id"] for write, result in zip(writes, results) if write["collection"] == "items"), None)
             self.send_json(200, {"moved": [write["doc_id"] for write in writes if write["collection"] == "streams"], "item": woken})
         elif url.path == "/api/areas":
-            # The page's New area and an area's menu: {action: add, rename, give or close, id, name, session}.
-            store = self.server.store
+            # The page's New area and an area's menu: {action: add, rename, give or close, id, name, session}. `private` with add: who sees its cards.
+            store, boards = self.server.store, None
             with store.lock:
                 areas = board_areas.changed_areas(store.areas(), body, store.new_id("items"))
-                store.write([{"op": "set", "collection": "meta", "doc_id": board_areas.DOCUMENT, "data": {"areas": areas}}])
+                writes = [{"op": "set", "collection": "meta", "doc_id": board_areas.DOCUMENT, "data": {"areas": areas}}]
+                if body.get("action") == "add" and isinstance(body.get("private"), bool) and not board_areas.areas_problem({"areas": areas}):
+                    boards = self.person_says(body, board_private.with_board, store.private_boards, {"area": areas[-1]["id"]}, areas, store.home_session(), body["private"])
+                store.write(writes, boards=boards)
             self.send_json(200, {"areas": areas})
+        elif url.path in ("/api/who-sees/ask", "/api/who-sees/set", "/api/who-sees/go-on"):
+            self.send_json(200, self.person_says(body, self.who_sees, url.path.rsplit("/", 1)[1], body))
         elif url.path == "/api/move-out":
             # The page's ← on a card's grip: the same batch as board.py move-out, computed and written under one lock.
             store = self.server.store
@@ -1850,6 +1938,16 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body.get("session"), str):
                 raise Refused(400, "session must be a string")
             self.send_json(200, {"ended": self.server.store.end_waiter(body["session"])})
+        elif url.path == "/api/key":
+            # `board.py start` and the start page: a key that opens the board in a browser, once. {file: whether to write the file that leads there}.
+            way = self.server.door.new_key(self.given_token(), body.get("file") is True)
+            if way is None:
+                raise Refused(403, "wrong token")
+            self.server.door.was_shut = False
+            self.send_json(200, way)
+        elif url.path == "/api/new-key":
+            self.server.new_token()
+            self.send_json(200, {})
         elif url.path == "/api/stop":
             # The request names the pid it means to stop. A command that read an older server.json may reach the
             # server that already replaced that one on the same port, which must keep running.
@@ -1860,10 +1958,41 @@ class Handler(BaseHTTPRequestHandler):
         else:
             raise Refused(404, "no such address")
 
+    def given_token(self):
+        return self.headers.get("X-Board-Token") or parse_qs(urlparse(self.path).query).get("token", [""])[0]
+
+    def cookie_for_older_page(self):
+        """The header that lets a page from before 0.60.0 in again: such a page alone comes from a browser with the board's token (board_door.py)."""
+        cookie = self.server.door.cookie(self.given_token()) if board_door.is_older_page(self.headers) else None
+        return {"Set-Cookie": cookie} if cookie else {}
+
     def update_offer(self):
         project, driver = self.server.project, self.server.store.driver
         published, clone = published_and_clone(project)
         return board_update_now.offer(project, highest_install(project), published, clone, driver.names_at_work() if driver else [])
+
+    def person_says(self, body, act, *given):
+        """`act` with these, for a press on the page alone, as for /api/files: a browser names its page in Origin, which `check_caller` compared."""
+        if body.get("page") is not True or self.headers.get("Origin") is None:
+            raise Refused(403, board_private.ONLY_THE_PERSON)
+        return act(*given)
+
+    def move_writes(self, body):
+        store = self.server.store
+        return move_area_writes(store.docs["streams"], store.areas(), str(body.get("card")), body.get("area"), body.get("session"),
+                                body.get("subs") is True, store.home_session(), datetime.now(timezone.utc))
+
+    def who_sees(self, action, body):
+        store, link = self.server.store, self.server.team
+        if action == "go-on":
+            return board_private.go_on(store, link)
+        if action == "set":
+            return board_private.set_board(store, link, body)
+        people = None if body.get("private") is True else board_private.people_of(link)
+        if body.get("card") is None:
+            return board_private.ask_board(store, link, body, people)
+        with store.lock:
+            return board_private.ask_move(store, link, self.move_writes(body), people)
 
     def work_action(self, action, body):
         """board.py work: add, note, sync and backfill (see board_work.py)."""
@@ -1897,6 +2026,8 @@ class Handler(BaseHTTPRequestHandler):
             return team.pass_on(body)
         if action in ("send", "reply", "done", "writeback"):  # each writes the outbox first, so nothing is done yet when a file fails
             return board_team.files_tried(lambda: getattr(team, action)(body))
+        if action == "share" and body.get("answer") == "choose" and body.get("page") is not True and self.headers.get("Origin") is None:
+            raise Refused(403, "only the person chooses which cards the team sees, on the board's page. A session has new-only and all")
         if action in ("take", "share", "track", "untrack", "stopwaiting", "keepwaiting", "blockedby", "unblock"):
             return getattr(team, action)(body)
         if action == "visibility":
@@ -2001,26 +2132,52 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def send_json(self, status, payload):
+    def send_json(self, status, payload, headers={}):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        for name, value in headers.items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
-    def send_page(self):
-        # Served as a full document, as claude.ai served it, so the browser does not fall back to quirks mode.
-        head = '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        # What the browser needs to install the page as an app.
-        head += ('<link rel="manifest" href="' + MANIFEST_PATH + '">\n<link rel="icon" href="/icon.svg" type="image/svg+xml">\n'
-                 '<link rel="apple-touch-icon" href="/icon-180.png">\n<meta name="theme-color" content="' + PAGE_BACKGROUND + '">\n')
-        stand_in = "<script>" + STAND_IN.replace("__TOKEN__", json.dumps(self.server.token)).replace("__VERSION__", json.dumps(self.server.version)) + "</script>\n"
-        self.send_html(head + stand_in + PAGE.read_text(encoding="utf-8"))
+    def open_with_key(self):
+        """The form of the file that `board.py start` opens in the browser (board_door.write_opener)."""
+        form = parse_qs(self.rfile.read(min(self.content_length(), 1000)).decode("ascii", "replace"))
+        with self.server.door.lock:
+            good = self.server.door.takes(form.get("key", [""])[0])
+            answer = board_door.welcome(board_door.page_key(self.server.token), self.server.door.new_key(self.server.token)["key"]) if good else ""
+        if answer:
+            self.send_html(answer)
+            return
+        self.send_response(303)  # an old key: the board opens all the same in a browser that has been here
+        self.send_header("Location", "/")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
-    def send_html(self, text):
+    def send_opened(self, body):
+        """The page at `path`, for a browser that shows a key: {path, keys}. The page's key goes along, which door.html keeps."""
+        key = self.server.door.lets_in(body["keys"] + [self.server.door.cookie_key(self.headers)]) if isinstance(body.get("keys"), list) else ""
+        if not key:
+            raise Refused(403, "no key")
+        self.send_html(board_watch.page(key) if body.get("path") == board_watch.PAGE_PATH else self.page(key), {"X-Page-Key": key})
+
+    def page(self, key):
+        # A full document, as claude.ai served it, so the browser does not fall back to quirks mode.
+        head = '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        # What the browser needs to install the page as an app. Safari gets the manifest whose app starts with the key (send_manifest).
+        manifest = MANIFEST_PATH + ("?token=" + key if board_door.is_safari(self.headers) else "?for=" + board_door.manifest_mark(self.server.token))
+        head += ('<link rel="manifest" href="' + manifest + '">\n<link rel="icon" href="/icon.svg" type="image/svg+xml">\n'
+                 '<link rel="apple-touch-icon" href="/icon-180.png">\n<meta name="theme-color" content="' + PAGE_BACKGROUND + '">\n')
+        stand_in = "<script>" + STAND_IN.replace("__TOKEN__", json.dumps(key)).replace("__VERSION__", json.dumps(self.server.version)) + "</script>\n"
+        return head + stand_in + PAGE.read_text(encoding="utf-8")
+
+    def send_html(self, text, headers={}):
         body = text.encode("utf-8")
         self.send_response(200)
+        for name, value in headers.items():
+            self.send_header(name, value)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -2028,15 +2185,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def send_manifest(self):
+    def send_manifest(self, key):
         """The web app manifest. The app's name is the board's title as the page shows it: meta/board's title, else
-        "River Board"."""
+        "River Board". `key`: the page's key, when the app starts with it (page)."""
         board_doc = self.server.store.get("meta", "board") or {}
         title = str(board_doc.get("data", {}).get("title") or "River Board")
         icons = [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
                  {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
                  {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]
-        manifest = {"id": "/", "name": title, "short_name": title[:12], "start_url": "/", "scope": "/", "display": "standalone",
+        manifest = {"id": "/", "name": title, "short_name": title[:12], "start_url": "/" + ("#key=" + key if key else ""), "scope": "/", "display": "standalone",
                     "background_color": PAGE_BACKGROUND, "theme_color": PAGE_BACKGROUND, "icons": icons}
         self.send_open_file(json.dumps(manifest, ensure_ascii=False).encode("utf-8"), "application/manifest+json")
 
@@ -2058,6 +2215,8 @@ class Handler(BaseHTTPRequestHandler):
     def send_events(self, role, session, claude_id, folder, started, process):
         store = self.server.store
         stream = store.open_stream(role, session, claude_id, folder, started, process)
+        if not self.server.door.opens(self.given_token()):
+            stream.put(None)  # a new token was made since the check, and ended the streams that were there
         # The page and the waiter send nothing after their request, so a read returns only when they close the
         # connection. It then ends the stream at once, which keeps the listening state and the idle time exact. A waiter
         # that ends with events still unread resets the connection: that ends the stream too.
@@ -2070,6 +2229,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-store")
+            for name, value in self.cookie_for_older_page().items():  # it connects again within a second of the update
+                self.send_header(name, value)
             self.end_headers()
             if role == "page":
                 # How soon the browser asks again after the connection broke, as when a newer server takes this one's place. Its own
@@ -2088,6 +2249,8 @@ class Handler(BaseHTTPRequestHandler):
             pass  # the page or the waiter went away
         finally:
             store.close_stream(stream)
+            with contextlib.suppress(OSError):
+                self.connection.shutdown(socket.SHUT_RDWR)  # else the read above holds the connection open, and the other side waits on
 
 
 def wants_all(url):
@@ -2252,9 +2415,25 @@ class BoardHTTPServer(ThreadingHTTPServer):
     """On Windows SO_REUSEADDR lets a second socket bind a port that another server listens on, so the fallback to
     any free port below would never happen and two servers could share a port. It is not set there."""
 
+    def __init__(self, *arguments):
+        super().__init__(*arguments)
+        self.door = board_door.Door(self)
+
     def server_bind(self):
         self.allow_reuse_address = not board_platform.windows()
         super().server_bind()
+
+    def new_token(self):
+        """Ends what was given out: `board.py start --new-key`. Every stream ends, also a waiter's: who has the old token can listen as one. The
+        waiters of board.py connect again with the token of the new server.json."""
+        with self.door.lock:
+            self.token = secrets.token_urlsafe(32)
+            write_server_file(self.store.data_dir.parent / "server.json", self.server_port, self.token)
+            self.door.forget_keys()
+        self.team.own_tokens = [self.token, board_door.page_key(self.token)]
+        self.files.forget_tickets()
+        with self.store.lock:
+            self.store.broadcast(None)
 
 
 def main():
@@ -2279,9 +2458,12 @@ def main():
     try:
         server = BoardHTTPServer(("127.0.0.1", port), Handler)
     except OSError:
-        server = BoardHTTPServer(("127.0.0.1", 0), Handler)  # the old port is taken: any free one
+        server, token = BoardHTTPServer(("127.0.0.1", 0), Handler), None  # the old port is taken: any free one. Who has it can hear the old token and key
     server.store = Store(board_dir / "data", board_dir.parent / "board.json")
     server.token = token or secrets.token_urlsafe(32)
+    # A project can be in a folder that a browser on macOS asks about before it reads there. On Linux a browser may read no folder of the home whose name begins with a dot.
+    server.door.folder = registry_dir().parent if sys.platform == "darwin" else board_dir
+    server.door.clear_files()
     server.version = plugin_version()
     server.project = project
     server.explaining = threading.Lock()  # one Explain call at a time on this board
@@ -2299,7 +2481,7 @@ def main():
     write_server_file(server_file, server.server_port, server.token)
     register(project, board_dir.parent / "board.json")
     server.team = board_team.TeamLink(server.store, board_dir, lambda: server.store.count("page"))
-    server.team.own_tokens = [server.token]
+    server.team.own_tokens = [server.token, board_door.page_key(server.token)]
     threading.Thread(target=stop_when_idle, args=(server.store, args.idle_seconds), daemon=True).start()
     threading.Thread(target=run_server_cards, args=(server.store, server.team, project), daemon=True).start()
     threading.Thread(target=sync_work, args=(server.store,), daemon=True).start()

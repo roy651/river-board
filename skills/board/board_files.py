@@ -84,7 +84,7 @@ SECRET = "Its name says that it may hold a secret, so River Board does not open 
 CHANGED = "The file changed while it was opened. Open it again from the board."
 OLD_ADDRESS = "This address is not used any more. Open the file again from its card on the board."
 
-COPIED_CODE = ("function copyButton(text)", "// The person's reply to an item")  # where board.html's renderer of texts starts and ends
+COPIED_CODE = ("function copyButton(", "// The person's reply to an item")  # where board.html's renderer of texts starts and ends
 
 
 class Gone(Refused):
@@ -401,6 +401,10 @@ class Files:
             for old in list(self.tickets)[:-TICKETS_KEPT]:
                 del self.tickets[old]
         return ticket
+
+    def forget_tickets(self):
+        with self.lock:
+            self.tickets.clear()
 
     def of_ticket(self, ticket):
         """The file of an address, looked up again: the same real path, which may still be opened."""

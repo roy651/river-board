@@ -47,7 +47,7 @@ result.sent = sentKnow.pop().fields.skill; result.said = inside().slice(0, 90); 
         self.assertNotIn("~", result["here"][1])
         self.assertIn("stand in every session of these agents, in all projects", result["me"])
         self.assertEqual(result["off"], [False, "Without the tick a session finds it in its list.", "knowSkillTick"])
-        self.assertEqual((result["sent"], result["said"].startswith("Kept. It could not be written to ~/.claude/skills: Permission denied.")), (True, True))
+        self.assertEqual((result["sent"], result["said"].startswith("Saved. It could not be written to ~/.claude/skills: Permission denied.")), (True, True))
 
     def test_an_older_recipe_keeps_its_tick_off_and_another_kind_sends_none(self):
         self.recipe(skill=False)
@@ -168,10 +168,10 @@ for (const e of [...drawer.entries, whole.node.entry]) e.uses = %s; drawer.entri
 const result = { sum: words("knowSum"), mark: words("know-node").includes("still true?") }; await click("know-node"); result.first = byId("knowBody").firstElementChild.id; result.asks = words("knowOldAsk"); await click("knowChangeIt"); result.form = val("knowName"); await cancel();
 await click("know-node"); await click("knowOld"); answerKnow = () => { drawer.entries[0].old = false; return {}; }; await click("knowStill"); result.said = [inside().slice(0, 24), !!byId("knowOldAsk"), words("knowSum")]; finish(Object.assign(result, { sent: sentKnow }));
 """ % json.dumps(USES))
-        self.assertEqual((result["sum"], result["mark"], result["first"], result["form"]), ("Knowledge 1, 1 to confirm", True, "knowOldAsk", "Node"))
-        self.assertEqual(result["asks"], "You last said yes to this on 2026-09-22. Is it still true?Still trueChange itOld")
+        self.assertEqual((result["sum"], result["mark"], result["first"], result["form"]), ("Your knowledge 1, 1 to confirm", True, "knowOldAsk", "Node"))
+        self.assertEqual(result["asks"], "You last said yes to this on 2026-09-22. Is it still true?Still trueChange itStop using it")
         self.assertEqual(result["sent"], [{"name": "node", "base": entry["hash"], "action": "ice"}, {"action": "true", "name": "node", "base": entry["hash"]}])
-        self.assertEqual(result["said"], ["Noted: still true today.", False, "Knowledge 1"])
+        self.assertEqual(result["said"], ["Noted: still true today.", False, "Your knowledge 1"])
 
 
 class RoomTest(SkillsPageCase):

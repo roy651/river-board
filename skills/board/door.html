@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>River Board</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<!-- What the board's address gives to whoever asks (board_door.py). It holds nothing of the board. Its script gets the page with the key
+     that this browser keeps, and puts it in the place of this one. -->
+<style>
+:root { --bg: #ffffff; --fg: #171a22; --quiet: #485062; --code: #3836c4; }
+@media (prefers-color-scheme: dark) { :root { --bg: #171a22; --fg: #e8eaf0; --quiet: #aab2c5; --code: #a5b0ff; } }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 15px; line-height: 1.5; }
+main { max-width: 36rem; margin: 18vh auto 0; padding: 0 24px; }
+h1 { font-size: 20px; font-weight: 600; margin: 0 0 12px; }
+p { margin: 0 0 12px; color: var(--quiet); }
+code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; color: var(--code); }
+</style>
+</head>
+<body>
+<main id="shut" hidden>
+  <h1>Open this board once from its project</h1>
+  <p id="used" hidden><b>This address was used, or is older than two minutes. Ask for a new one.</b></p>
+  <p id="first">This browser has no key to this board, so it shows nothing of it. You do this once. After that the board opens here by itself.</p>
+  <p id="keepsNothing" hidden>This browser keeps no data of this address, so it cannot keep a key either. Each time you open or reload the board here, you need a new address from <code>board.py start --link</code>.</p>
+  <p>Open the project in your coding agent and open the board there: <code>/river-board:board</code> in Claude Code and IBM Bob, <code>/board open</code> in Antigravity, <code>$river-board open</code> in Codex. Or run <code>board.py start</code> in the project's folder. The board opens in your usual browser.</p>
+  <p>For any other browser, ask your agent for the line that <code>board.py start --link</code> prints, and open it there within two minutes.</p>
+  <p>Does this page come again? The session is older than the board: type <code>/reload-plugins</code> in it, or start a new session.</p>
+  <p>Is this an app that Safari put in the Dock? Open the board in Safari, remove this app, and choose File, Add to Dock again.</p>
+</main>
+<script>
+(() => {
+  const NAME = "river-board-key";
+  let once = "", asking = false, timer = 0;
+
+  function kept() { try { return localStorage.getItem(NAME) || ""; } catch (e) { return ""; } }
+  function keep(key) { try { localStorage.setItem(NAME, key); } catch (e) {} }
+  function canKeep() { try { localStorage.setItem(NAME + "-try", "1"); localStorage.removeItem(NAME + "-try"); return true; } catch (e) { return false; } }
+
+  // The key that `board.py start` put into the address leaves it before anything else.
+  function takeFromAddress() {
+    const found = /^#key=([\w-]+)$/.exec(location.hash);
+    if (!found) return;
+    once = found[1];
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+
+  // The page and its key, or null when the server takes none of these keys.
+  async function getPage(keys) {
+    const response = await fetch("/api/page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: location.pathname, keys }) });
+    if (response.status === 403) return null;
+    if (!response.ok) throw new Error("answered " + response.status);
+    return { key: response.headers.get("X-Page-Key"), html: await response.text() };
+  }
+
+  function showShut() {
+    document.getElementById("used").hidden = !once;
+    document.getElementById("first").hidden = !canKeep();
+    document.getElementById("keepsNothing").hidden = canKeep();
+    document.getElementById("shut").hidden = false;
+  }
+
+  async function enter() {
+    if (asking) return;
+    asking = true;
+    clearTimeout(timer);
+    let page, mine;
+    try {
+      do {
+        mine = kept();
+        page = await getPage([mine, once]);
+      } while (!page && kept() !== mine);  // another tab got the key meanwhile
+    } catch (e) {  // the server went away
+      asking = false;
+      timer = setTimeout(enter, 2000);
+      return;
+    }
+    asking = false;
+    if (!page) { showShut(); return; }
+    keep(page.key);
+    document.open();
+    document.write(page.html);
+    document.close();
+  }
+
+  // Another tab of this browser got the key, or the person pasted an address with one.
+  window.addEventListener("storage", (event) => { if (event.key === NAME) enter(); });
+  window.addEventListener("hashchange", () => { takeFromAddress(); if (once) enter(); });
+  takeFromAddress();
+  enter();
+})();
+</script>
+</body>
+</html>

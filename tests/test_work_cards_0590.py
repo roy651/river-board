@@ -310,6 +310,7 @@ class WorkCardTest(TwoBoards):
     def test_a_change_the_hub_refused_for_good_is_not_sent_again(self):
         store = mock.Mock(docs={"streams": {"w1": {"id": "w1", "data": {"no": 1, "title": "Shop", "state": "running", "teamCard": {"id": "card-1", "link": "work-1"}}}}}, lock=mock.MagicMock())
         link = mock.Mock(store=store)
+        link.private_unread.return_value = False
         link.view.return_value, link.read_outbox.return_value = {"cards": {"w1": {}}}, []
         cards = board_links.WorkCards(mock.Mock(link=link, was_backlog=lambda _: False, cards={"card-1": {"card": {"kind": "discussion", "links": [{"id": "work-1", "state": "idle", "private": True}]}}}))
         with mock.patch.object(cards, "queue") as queue, mock.patch.object(cards, "told", return_value={"state": "running", "private": True}) as told:

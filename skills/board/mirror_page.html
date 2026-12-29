@@ -6,7 +6,7 @@
 <meta name="claude:search" content="A private phone view of a work board: the open cards in tabs by state, each folding open to its news, next step, findings and the questions that wait for an answer. Each question has its options as buttons and a text box, and a reply is saved here for the session to read. One plain column on a white background, with small coloured state labels and a bar at the bottom for replies still waiting.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-/* Shell version 13: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
+/* Shell version 14: raise mirror.SHELL_VERSION with every change of this page, so the session republishes it.
    The board's Slate colours, light and dark. The card text comes from the page's database. */
 :root { color-scheme: light dark; --bg: light-dark(#ffffff, #14161c); --ink: light-dark(#171a22, #e8eaf0); --muted: light-dark(#485062, #a9b0bf);
   --line: light-dark(#aab0bd, #4a5160); --soft: light-dark(#f3f4f7, #1f232c); --accent: light-dark(#3836c4, #a5a4ff);
@@ -49,6 +49,7 @@ button.primary { background: var(--accent); color: var(--bg); border-color: var(
 .badges { color: var(--muted); font-size: 14px; margin: 2px 0 0; }
 .muted { color: var(--muted); }
 .label { color: var(--muted); font-size: 13px; margin-bottom: 0; }
+code { background: var(--soft); border-radius: 3px; padding: 0 3px; font: 0.88em ui-monospace, Menlo, Consolas, monospace; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--soft); border-radius: 4px; padding: 8px 10px; margin: 6px 0; font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; }
 .tablebox { overflow-x: auto; margin: 6px 0; }
 table { border-collapse: collapse; font-size: 14px; }
@@ -131,14 +132,88 @@ textarea { width: 100%; min-height: 72px; font: inherit; color: var(--ink); back
     return made;
   }
 
+  // The inline marks of one line, in their order: { at, end, code } for `code`, { at, end, href, shown } for [shown](href), and { at, end, bold } for a
+  // "**" that opens (1) or closes (-1) bold. Any other "**" is no mark and stays as typed. Code comes after the start, a space, an opening bracket or quote, or "**".
+  // Bold is read the way GitHub does it: the opening marks follow the start, a space or punctuation and come before a non-space, the closing ones the other way
+  // round, and these take the nearest opening ones before them. Beyond that, what a "**" of a pattern of paths or of code can look like is no mark:
+  // - in a word with "/**" or "**/", all but one at the word's start or end (src/**/a.py, {**/*.js,**/*.ts}) and the two of **a**/b;
+  // - at such a word's start before a "/", when the word is a pattern by its other signs, or stands inside a text that is bold already;
+  // - at such a word's end after a "/" (src/**), when it has nothing to close, or something later closes the same bold;
+  // - f(**kwargs) and {**a, **b}.
+  // This function is the same in board.html and mirror_page.html. Its tests cut it out by counting braces, so one in a pattern is \x7b or \x7d. Each character is looked at a fixed number of times, so a long line stays quick.
+  function marksOf(line) {
+    const taken = new Uint8Array(line.length + 1), marks = [];
+    const codes = [...line.matchAll(/(^|\*\*|[\s(["'“‘])`([^`]+)`/g)].map(m => ({ at: m.index + m[1].length, end: m.index + m[0].length, code: m[2] }));
+    const links = [...line.matchAll(/\[([^[\]]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/gi)].map(m => ({ at: m.index, end: m.index + m[0].length, href: m[2], shown: m[1] }));
+    for (const mark of codes.concat(links).sort((a, b) => a.at - b.at)) if (!taken[mark.at]) { marks.push(mark); taken.fill(1, mark.at, mark.end); }
+    // In a bare address only a "**" at its end can be a mark, one that closes.
+    for (const m of line.matchAll(/https?:\/\/[^\s<>"'`。，؜‎‏‪-‮⁦-⁩]+/gi)) {
+      let end = m.index + m[0].length;
+      while (".,;:!?)]\x7d".includes(line[end - 1])) end--;
+      taken.fill(1, m.index, line.startsWith("**", end - 2) ? end - 2 : end);
+    }
+    const edge = (ch) => !ch || /[\s\p{P}\p{S}]/u.test(ch), space = (ch) => !ch || /\s/.test(ch);  // both also at the start and the end of the line
+    const found = [];
+    for (const { 0: word, index: from } of line.matchAll(/\S+/g)) {
+      if (!word.includes("**")) continue;
+      const isPath = /\/\*\*|\*\*\//.test(word.replace(/([^\s/*])\*\*\/\*\*(?=[^\s/*])/g, "$1")), head = from + /^[("'“‘[\x7b]*/.exec(word)[0].length;
+      let tail = from + word.length;
+      while (tail > head && ")\"'”’]\x7d.,;:!?".includes(line[tail - 1])) tail--;
+      const runs = [...word.matchAll(/\*{2,}/g)].map(m => ({ at: from + m.index, end: from + m.index + m[0].length })), last = runs[runs.length - 1];
+      const isPattern = isPath && (/^["'\x7b]*["'\x7b]\*\*\//.test(word) || runs.some(run => run.at > head && run.end < tail) || line[last.at - 1] === "/" || (runs[0].at === head && /[*?\x7b[!(]/.test(line[runs[0].end + 1] || "")));
+      const leadsOff = line.startsWith("**/", head);
+      for (const { at, end } of runs) {
+        const before = line[at - 1], after = line[end], rest = line.slice(end, end + 61);
+        if (end - at > 3 || (taken[at] && taken[end - 1])) continue;
+        const leads = isPath && after === "/", ends = isPath && before === "/";
+        const opens = !taken[end - 1] && edge(before) && !space(after) && !/^\w+[)\]\x7d]/.test(rest) && !(/[(\x7b[,]/.test(before || "") && /^\w+,/.test(rest)) && (!isPath || (at === head && !(leads && isPattern)));
+        const closes = !taken[at] && !space(before) && edge(after) && !(/[,([\x7b<|=]/.test(before) && !space(after)) && (!isPath || (end === tail && !(leadsOff && isPattern)) || (!leadsOff && !ends && after === "/" && runs.length === 2 && at === last.at && runs[0].at === head));
+        if (opens || closes) found.push({ at, end, opens, closes, leads, ends, word: from, quoted: head > from, alone: runs.length > 1 && last.end === tail });
+      }
+    }
+    let closesLater = false;
+    for (const run of found.slice().reverse()) {
+      run.closesLater = closesLater;
+      if (run.closes && !run.ends) closesLater = true; else if (run.opens && (!run.leads || run.alone)) closesLater = false;
+    }
+    const solid = new Int32Array(line.length + 1).fill(-1);  // the last character before each place that is no space and no punctuation
+    for (let at = 0; at < line.length; at++) solid[at + 1] = /[^\s\p{P}]/u.test(line[at]) ? at : solid[at];
+    const open = [];
+    for (const run of found) {
+      const from = open[open.length - 1], isPatternsEnd = run.ends && from && (run.closesLater || from.leads || (run.quoted && from.word < run.word));
+      if (run.closes && from && !isPatternsEnd && solid[run.at] >= from.end) { open.pop(); marks.push({ at: from.end - 2, end: from.end, bold: 1 }, { at: run.at, end: run.at + 2, bold: -1 }); }
+      else if (run.opens && !(run.leads && open.length && !run.alone)) open.push(run);
+    }
+    return marks.sort((a, b) => a.at - b.at);
+  }
+
+  // A text with its code and bold drawn. A written link stays as typed here.
+  function marked(tag, value) {
+    const made = node(tag);
+    String(value === undefined || value === null ? "" : value).split("\n").forEach((line, n) => { if (n) made.append("\n"); addMarked(made, line); });
+    return made;
+  }
+  function addMarked(parent, line) {
+    let box = parent, last = 0, depth = 0;
+    for (const mark of marksOf(line)) {
+      if (mark.href) continue;
+      box.append(line.slice(last, mark.at)); last = mark.end;
+      depth += mark.bold || 0;
+      if (!mark.bold) box.append(node("code", "", mark.code));
+      else if (!depth) box = parent;
+      else if (mark.bold > 0 && depth === 1) { box = node("strong"); parent.append(box); }
+    }
+    box.append(line.slice(last));
+  }
+
   function addBlocks(parent, blocks) {
     for (const block of Array.isArray(blocks) ? blocks : []) {
       if (!block || typeof block !== "object") continue;
-      if (block.t === "p") parent.append(node("p", "", block.v));
-      else if (block.t === "h") parent.append(node("h4", "", block.v));
+      if (block.t === "p") parent.append(marked("p", block.v));
+      else if (block.t === "h") parent.append(marked("h4", block.v));
       else if (block.t === "list") {
         const list = node("ul");
-        for (const entry of Array.isArray(block.v) ? block.v : []) list.append(node("li", "", entry));
+        for (const entry of Array.isArray(block.v) ? block.v : []) list.append(marked("li", entry));
         parent.append(list);
       } else if (block.t === "code" || block.t === "note") {
         if (block.label) parent.append(node("p", "label", block.label));

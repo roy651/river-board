@@ -89,12 +89,10 @@ class View:
             if blocked_by is not data["blockedBy"]:
                 seen["blockedBy"] = blocked_by
         came = fields_of(data.get("fromTeam"))
-        if came.get("lines"):  # the chat it had in the team's backlog is for the person alone
-            seen["fromTeam"] = {key: value for key, value in came.items() if key != "lines"}
-        if came and not came.get("passedOn"):
-            blocks = without_theirs(data.get("blocks"), placeholder("The text of this card is " + name_of(came.get("by")) + "'s, from the team backlog. " + NOT_PASSED), name_of(came.get("by")))
-            if blocks != data.get("blocks"):
-                seen["blocks"] = blocks
+        if came.get("lines") or came.get("text"):  # from the team's backlog (board_backlog.py). The chat it had there is for the person alone
+            seen["fromTeam"] = {key: value for key, value in came.items() if key not in ("lines", "earlier")}
+            if came.get("text") and came.get("theirs") and not came.get("passedOn"):
+                seen["fromTeam"]["text"] = [placeholder("The text of this card is " + name_of(came.get("by")) + "'s, from the team backlog. " + NOT_PASSED)]
         if holds_team_part(data):
             seen["blocks"] = list(data.get("copyBlocks") or []) + [placeholder(TEAM_PART)]
         return dict(data, **seen) if seen else data
@@ -164,8 +162,7 @@ class View:
         text, card_id = letters(data.get("text")), data.get("stream")
         if card_id not in self.hidden:
             self.hidden[card_id] = self.hidden_texts(card_id)
-        runs = [text[at:at + PIN_RUN] for at in range(len(text) - PIN_RUN + 1)]
-        if not text or not any(text in words or (words in text and len(words) >= PIN_WORDS) or any(run in words for run in runs) for words in self.hidden[card_id]):
+        if not shares(text, self.hidden[card_id]):
             return data
         return dict(data, text="A pin on a teammate's words. " + NOT_PASSED)
 
@@ -183,6 +180,17 @@ class View:
 def letters(text):
     """The text without spaces, signs and case: the page shows it without the marks of its formatting."""
     return "".join(sign for sign in str(text or "").casefold() if sign.isalnum())
+
+
+def shares(text, theirs):
+    """Whether `text`, by its letters, is a part of one of these texts, holds one, or has PIN_RUN letters in a row with one."""
+    runs = [text[at:at + PIN_RUN] for at in range(len(text) - PIN_RUN + 1)]
+    return bool(text) and any(text in words or (words in text and len(words) >= PIN_WORDS) or any(run in words for run in runs) for words in theirs)
+
+
+def is_of(text, theirs):
+    """Whether somebody else's words are in this text, also when it was cut or written on."""
+    return shares(letters(text), [words for words in map(letters, theirs) if words])
 
 
 def texts_in(value):
@@ -288,6 +296,6 @@ def check_writes(store, writes, merge):
             continue
         write["data"] = {key: put_back(value, seen[key], held.get(key)) if key in seen else value for key, value in data.items()}
         after = merge(held, write["data"]) if write["op"] == "update" else write["data"]
-        deciding = {"talk": ("who", "by", "kind", "text"), "items": ("askedBy", "by", "replies"), "streams": ("team", "run", "fromTeam"), "pins": ("stream", "text")}[collection]
+        deciding = {"talk": ("who", "by", "kind", "text"), "items": ("askedBy", "by", "replies"), "streams": ("team", "run"), "pins": ("stream", "text")}[collection]
         if any(after.get(key) != held.get(key) for key in deciding):
             raise Refused(403, collection + "/" + doc_id + " holds a teammate's words, which the person has not passed on to you: leave its " + ", ".join(deciding) + " as they are")

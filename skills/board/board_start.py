@@ -204,18 +204,19 @@ def home_agent(project):
 
 
 def open_board(project):
-    """The address of the board's page, with its server started when it sleeps. One that runs is left as it is, also an older
-    one: a restart would cut off an agent at work."""
+    """The address of the board's page, with a key for this browser, and with the board's server started when it sleeps. One that runs is
+    left as it is, also an older one: a restart would cut off an agent at work."""
     server, answer = running_board(project)
     if answer:
-        return address(server)
+        return board.with_key(server, address(server))
     state = presence(project)
     if state != "here":
         raise Refused(409, "The workspace in " + board_install.tilde(project) + (" is gone." if state == "gone" else " may not be read by River Board."))
     done = board_install.run_board(PLUGIN, project, "start", adapter=home_agent(project), quiet=True)
     if done.returncode:
         raise Refused(500, "The workspace did not start: " + last_line(done.stderr))
-    return done.stdout.strip().partition(" ")[0]
+    server = board.read_server_file(project)
+    return board.with_key(server, address(server))
 
 
 def forget(board_id):

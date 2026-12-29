@@ -649,12 +649,13 @@ class OwnWaitTest(NotesCase):
         self.assertEqual(self.alice.card("a")["blockedBy"]["card"], "w12")
         self.assertEqual(self.sends("b", **parked), "parked")
         self.assertEqual(self.sends("c"), "idle")
+        self.assertEqual(self.sends("d", **dict(parked, due=ago(hours=1))), "parked")  # and falls due (test_wait_over_0600)
         # A wait that is over would hold the card for good.
-        self.assertEqual(self.sends("d", **dict(parked, due=ago(hours=1))), "idle")
         self.assertEqual(self.sends("e", **dict(parked, waitingOn="")), "idle")
-        self.assertEqual(self.sends("f", blocked="Waiting on W99", blockedBy={"card": "w99", "label": "W99"}), "idle")
         self.write(self.alice, "streams", "w12", op="update", state="done")
-        self.assertEqual(self.sends("g", **blocked), "idle")
+        # One that is over by now asks the person whether the card goes on (test_wait_over_0600).
+        self.assertEqual(self.sends("f", blocked="Waiting on W99", blockedBy={"card": "w99", "label": "W99"}), "you")
+        self.assertEqual(self.sends("g", **blocked), "you")
 
     def test_a_colleagues_card_that_is_done_or_not_shared_any_more_holds_nobody(self):
         blake = self.joined("Blake")
@@ -667,7 +668,9 @@ class OwnWaitTest(NotesCase):
         self.write(blake, "streams", "b2", op="update", state="done")
         self.write(blake, "streams", "b3", op="update", private=True)
         self.until(lambda: there("b2")[1].get("card", {}).get("state") == "done" and there("b3")[0] == 404, 20)
-        self.assertEqual([self.sends("s" + card, **by(card)) for card in ("b1", "b2", "b3")], ["blocked", "idle", "idle"])
+        self.assertEqual([self.sends("s" + card, **by(card)) for card in ("b1", "b2", "b3")], ["blocked", "you", "you"])
+        asks = {item["stream"]: (item["title"], item["options"]) for item in self.docs(self.alice, "items").values() if item.get("goOn")}
+        self.assertEqual(asks, {"sb2": ("Blake's b2 is finished. Go on with this card?", ["Go on", "Not now"]), "sb3": ("Blake's b3 is no longer shared. Go on with this card?", ["Go on", "Not now"])})
 
     def test_a_day_without_a_time_is_no_date_to_park_until(self):
         """The store takes such a `due` on a card that is not parked, and the press on its note must still get an answer."""

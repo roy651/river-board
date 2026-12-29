@@ -162,7 +162,7 @@ class SharingTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: seen(bob, "alice") == ["w4"], SYNC), seen(bob, "alice"))
         self.answered(bob, "--all")
         self.assertTrue(wait_until(lambda: seen(alice, "bob") == ["w1", "w2"], 10), seen(alice, "bob"))
-        status, answer = cara.call("POST", "/api/team/share", {"answer": "choose", "cards": ["w1"]})
+        status, answer = cara.call("POST", "/api/team/share", {"answer": "choose", "cards": ["w1"], "page": True})
         self.assertEqual((status, answer["ticked"]), (200, 1))  # w1 is chosen and shares by default; w2 is not chosen
         self.assertTrue(wait_until(lambda: seen(alice, "cara") == ["w1"], 10), seen(alice, "cara"))
 
@@ -583,7 +583,7 @@ class PageShareTest(test_board.BoardTest):
                    {"op": "set", "collection": "streams", "doc_id": "w2", "data": {"no": 2, "title": "Two", "state": "running"}})
         page = test_board.PAGE.read_text()
         el_line = next(line for line in page.splitlines() if line.startswith("const el = "))
-        names = ["teamJoined", "sharingShown", "ownPrivate", "sharedBlock", "privateBy", "lockIcon", "titleLock", "shareMarkText", "shareButtons", "shareMarks",
+        names = ["teamJoined", "sharingShown", "ownPrivate", "sharedBlock", "privateBy", "lockIcon", "titleLock", "isPrivateBoard", "boardsTick", "shareMarkText", "shareButtons", "shareMarks",
                  "newStreamPrivacy", "drawPrivateChoice", "hasNumber", "cardLabel"]
         script = test_board.PageCodeTest.NODE_PRELUDE + test_board.PageCodeTest.FAKE_DOM + el_line + "\n" + """
 globalThis.fetch = (path, options) => realFetch(base + path, options);
@@ -594,6 +594,7 @@ FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
 document.createElementNS = (ns, tag) => new FakeNode(tag);
 const failures = []; function fail(e) { failures.push(String(e && e.message || e)); } function clearSendFailure() {} function loadTeam() {}
 let team = { link: { state: "connected", sharing: "on", visibility: "public", marks: { w2: { status: "held", reason: "looks like a GitHub token in a code block", findings: [{ id: "f1", reason: "looks like a GitHub token in a code block", approvable: true }] } } } };
+const listening = {}, tabOf = () => "s:";  // no board is private here (test_private_boards_page_0600)
 const nodes = { nsPrivateRow: new FakeNode("label"), nsPrivate: new FakeNode("input") };
 nodes.nsPrivateRow.hidden = true; nodes.nsPrivate.dataset = {};
 document.getElementById = (id) => nodes[id];

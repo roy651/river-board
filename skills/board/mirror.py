@@ -31,6 +31,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 import agent
+import board_door
 import board_doctor
 import board_items
 import board_notes
@@ -54,7 +55,7 @@ OFF = {"off": True}
 MAX_OPS = 50
 # The version of mirror_page.html. Raise it with every change of the page: `board.py mirror` then says to republish
 # the page over its slug. A page published before 0.35.0 has none in meta/mirror.
-SHELL_VERSION = 13
+SHELL_VERSION = 14
 # A reply stays on the page this long after its ask left the copy.
 REPLY_KEPT = timedelta(days=1)
 
@@ -327,13 +328,13 @@ def without_secret(doc, own_tokens):
 
 
 def own_tokens(data_dir):
-    """This board's own tokens, which no page may show: its server's, and the one it is on its team with, also without the
-    team's id at the end (`<secret>.<team id>`)."""
+    """This board's own tokens, which no page may show: its server's, the page's key (board_door.py), and the one it is on its
+    team with, also without the team's id at the end (`<secret>.<team id>`)."""
     found = []
     for name in ("server.json", "team.json"):
         try:
             token = json.loads((data_dir.parent / name).read_text(encoding="utf-8"))["token"]
-            found += [token] + ([token.rpartition(".")[0]] if "." in token else [])
+            found += [token] + ([token.rpartition(".")[0]] if "." in token else []) + ([board_door.page_key(token)] if name == "server.json" else [])
         except (OSError, ValueError, KeyError, TypeError):
             pass
     return found

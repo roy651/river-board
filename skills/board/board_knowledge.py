@@ -381,7 +381,7 @@ def refuse_secret(fields, own_tokens=()):
     for where, text in (("the title", fields.get("title")), ("the sentence", fields.get("description")), ("the tags", ", ".join(map(str, fields["tags"])) if isinstance(fields.get("tags"), list) else fields.get("tags")), ("the text", fields.get("text"))):
         kind = board_share.secret_in(str(text or ""), own_tokens)
         if kind:
-            raise Refused(409, "Not kept: " + where + (" look like they hold " if where == "the tags" else " looks like it holds ") + kind + ". Take it out first")
+            raise Refused(409, "Not saved: " + where + (" look like they hold " if where == "the tags" else " looks like it holds ") + kind + ". Take it out first")
 
 
 def plain_name(title):

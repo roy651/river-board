@@ -3,7 +3,9 @@ the board's clerk work without a model.
 
 Usage: python3 board.py [--project <folder>] <command> ...
 
-  start                         start the server when it is not running, and open the page when no page is open
+  start [--link] [--new-key]    start the server when it is not running, and open the page when no page is open. --link
+                                prints an address that opens the board in any browser of this computer, once and within
+                                two minutes; --new-key ends the keys of all browsers that open this board
   get <collection> <id>         one document as {"id", "data", "version"}. This and every other command shows a teammate's words only
                                 once the person passed them on (board_passed.py)
   list <collection>             every document of a collection, one per line
@@ -242,10 +244,25 @@ def board_dir(project):
 
 
 def read_server_file(project):
+    """{port, pid, token} and `file`, where they stand, or None."""
+    path = board_dir(project) / "server.json"
     try:
-        return json.loads((board_dir(project) / "server.json").read_text(encoding="utf-8"))
+        server = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    return dict(server, file=str(path)) if isinstance(server, dict) else None
+
+
+def has_new_token(server):
+    """Whether the board has another token since `server` was read, as after `start --new-key`. `server` has it then."""
+    try:
+        fresh = json.loads(Path(server["file"]).read_text(encoding="utf-8"))
+        if fresh["token"] == server["token"]:
+            return False
+        server.update(fresh)
+        return True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def request(server, method, path, body=None, timeout=30):
@@ -255,6 +272,8 @@ def request(server, method, path, body=None, timeout=30):
     response = connection.getresponse()
     answer = json.loads(response.read() or b"{}")
     connection.close()
+    if response.status == 403 and answer.get("error") == "wrong token" and has_new_token(server):
+        return request(server, method, path, body, timeout)
     return response.status, answer
 
 
@@ -284,6 +303,21 @@ def older_than_plugin(ping_answer):
         return True
     theirs = version_tuple(ping_answer["version"])
     return theirs is not None and theirs < mine
+
+
+def key_for_browser(server, with_file):
+    """A key that opens the board in a browser, once: {key, file} (board_door.py). None from a server that has none, as one from before 0.60.0."""
+    try:
+        status, answer = request(server, "POST", "/api/key", {"file": with_file}, timeout=5)
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    return answer if status == 200 else None
+
+
+def with_key(server, url):
+    """The board's address with such a key."""
+    way = key_for_browser(server, with_file=False)
+    return url + "#key=" + way["key"] if way else url
 
 
 def lock_free(project):
@@ -2906,7 +2940,9 @@ def parse_arguments():
     parser = argparse.ArgumentParser(description="The session's side of the board.")
     parser.add_argument("--project")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("start")
+    start = commands.add_parser("start")
+    start.add_argument("--link", action="store_true", help="print an address that opens the board in any browser of this computer, once and within two minutes")
+    start.add_argument("--new-key", action="store_true", help="end the keys of all browsers that open this board, and the board's token")
     get = commands.add_parser("get")
     get.add_argument("collection")
     get.add_argument("doc_id")
@@ -3362,15 +3398,23 @@ def main():
 
     if args.command == "start":
         renew_scripts()
+        if args.new_key:
+            checked(*request(server, "POST", "/api/new-key", {}))
+            server = read_server_file(project)
         url = "http://127.0.0.1:" + str(server["port"]) + "/"
-        pages = checked(*request(server, "GET", "/api/ping"))["pages"]
+        if args.link:
+            print(with_key(server, url))
+            return
+        answer = checked(*request(server, "GET", "/api/ping"))
+        pages = 0 if answer.get("shut") or args.new_key else answer["pages"]  # an open page does not help the browser that got none
         quiet = bool(os.environ.get("RIVER_BOARD_NO_BROWSER"))  # set by the scenario tests, whose boards are not the person's
         if pages == 0 and not quiet:
-            board_platform.open_in_browser(url)
+            way = key_for_browser(server, with_file=True)
+            board_platform.open_in_browser(Path(way["file"]).as_uri() if way else url)
         if pages == 0:
-            print(url + (" (not opened: RIVER_BOARD_NO_BROWSER is set)" if quiet else " (opened)"))
+            print(url + (" (not opened: RIVER_BOARD_NO_BROWSER is set)" if quiet else " (opened). If no page came: start --link"))
         else:
-            print(url + " (already open in " + str(pages) + " page" + ("" if pages == 1 else "s") + ")")
+            print(url + " (already open in " + str(pages) + " page" + ("" if pages == 1 else "s") + "). For another browser: start --link")
     elif args.command == "get":
         if args.collection == "items":
             args.doc_id = item_ids_resolved(server, [args.doc_id]).get(args.doc_id, args.doc_id)

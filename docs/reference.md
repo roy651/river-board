@@ -157,7 +157,8 @@ check off there.
   show as thumbnails, other files as a chip with name and size. Claude opens each file before acting on the reply.
 - **Structure in replies**: Claude's transcript lines and answers, and your own replies, show paragraphs, bullet
   and numbered lists, `inline code`, **bold**, `#` headings, `|` tables, `[text](https://...)` links, and fenced
-  blocks as code boxes with a Copy button.
+  blocks as code boxes with a Copy button. Paragraphs, headings and lists on a card's Summary and in an ask show code, bold and links too. A code box, a note to send
+  and the cells of a table there show as typed. The phone page shows bold and code. A `**` in a path, as in `src/**/shop.py`, stays.
 - **Answers you have read** stay on Summary: the newest five, each a line with its time and what you had
   asked. A click opens one, and all of them are on the Chat tab. The newest stands open when it is long, until the
   findings are written again.
@@ -234,6 +235,31 @@ what you type and what Claude writes never overwrite each other. Claude reads an
 command line over the server. After `/board`, Claude runs `board.py wait` in the background: it ends, and wakes
 the session, when a reply waits or a parked card comes due on one of that session's cards. Each session waits
 under its own name: the server refuses a second waiter under a name that already listens.
+
+### Who gets the page
+
+Everybody who is signed in to this computer can reach 127.0.0.1. So the board's address alone shows nothing of the board, only how to open
+it. Your browser has a key, and with it the page opens by itself:
+
+- `board.py start` opens the board with a key that works once and for two minutes. The browser gets it from a file that only you can read,
+  never from the command line. This key stands in no address and in no history. (The page's key, which the browser keeps, does stand in the
+  address of an attached file: see "Attached files" below.)
+- The browser then keeps the page's key, for this address and port. A reload, a bookmark, a second tab and the installed app open by
+  themselves, also after the server started again or was updated.
+- A page that is open while the board goes from an older version to 0.60.0 gets its key by itself. A browser in which no page was open says
+  once what to do.
+- For another browser: `board.py start --link` prints an address that works once and for two minutes. A private window, and a browser whose
+  site data you clear or block, need it each time.
+- `board.py start --new-key` ends the keys of all browsers, the board's token, and every connection that was made with them. Do this once after
+  the update to 0.60.0 when others are signed in on this computer: whoever opened the page before then may still have the old token. The
+  sessions' waiters, the hooks and an agent at work go on by themselves. Open pages of the browser that opens load again. A page in another browser
+  says what to do. An app that Safari put in the Dock must be added again.
+- When another program has taken the port while the server was down, the board gets another address, a new token and a new key, since that program
+  could have heard the old ones. Bookmarks and installed apps still lead to the old address: make them again from the page that `board.py start` opens.
+
+It keeps out who finds the address. It does not keep out a program that runs as you, or an administrator of the computer. And while the
+board's server is down, another user can take its port and read the key that a browser shows there. That key ends when the board's server starts
+again while they have the port. If they left it before that, it does not: `board.py start --new-key` ends it.
 
 ### Connecting a session
 
@@ -364,11 +390,13 @@ server that went away again. Leave them unset in normal use.
 Attached files go to `POST /api/attach` (the file's bytes as the body) and are kept as
 `.claude/board/attachments/<id>`; `GET /api/attachments/<id>` serves them back. Both need the board's token, like
 every other route. Only PNG, JPEG, GIF and WebP are served inline; every other file is served as a download, so
-nothing uploaded can run as a page on the board's address. A file's address holds the board's token, so it
+nothing uploaded can run as a page on the board's address. A file's address holds the page's key, so it
 shows in the browser's history and in a downloaded file's "where from" details. Snapshots do not include the files.
 
 Open is a link to `/file/open`, with the path and a key that only this server can make for that path. It works from the board's own page only, looks the file up again and
-leads to an address `/file/<ticket>`, which is the one the tab keeps. The ticket stands for that one
+leads to an address `/file/<ticket>`, which is the one the tab keeps. The link does not run out: it is good as long as the board's token, also after a restart of the server. Chrome
+notes the link, with the path and the key, in its history file, and it stays in the address of a tab that was refused, for instance when the file is gone. It opens only
+what the page may open at that moment. The ticket stands for that one
 file for an hour, in the server's memory, and is not the board's token. Each use of the address looks the file up again. The file's text
 is in a frame with a sandbox policy, so nothing in it can reach the board. `POST /api/files/look` says which of a card's paths are there
 and may be opened, with their links, without reading them, and `POST /api/files/show` shows a file in its folder.
@@ -705,6 +733,8 @@ each card shows its board, or the name of its session's own tab. Its session sho
 - **A board's panel** (the i on its tab): rename it (its cards follow), give it to another session (its cards go
   along, and that session wakes once), or remove it (its cards go back to its session's own board). A rename to a name that
   another session's cards carry is refused, with their number.
+- **Who sees the cards on a board**, on a team only: "The team" or "Only you", in the panel of each board and in the form for a new one. See
+  [Private boards](#private-boards).
 - **A session's own tab**: Rename in its panel gives it a short label of your own (at most 20 characters), shown to every viewer; an
   empty label brings the session's name back. "Remove session" in another session's panel takes its tab off the page, after you confirm: its open
   cards go to the archive (Bring back to the board restores each) and its waiter stops listening. A session that still
@@ -739,8 +769,9 @@ each card.
 
 A name of a card or an ask in a text, such as W20.10 or W20.10-D23, is a link to it: in the chat, the summary, the asks and their answers, the log, the digest, discussions, knowledge
 and the chat's position Session. It is one only when that card or ask is there, and also when it is archived, settled or in your backlog. A card's own name on itself is no link, and neither is a name in code, in a
-path, in a web address, in a text to copy or in a card's head. In a colleague's words W12 is a card of theirs, so there only "Bob's W12", with your name, leads to your card. Avery's W12 is a link in the
-[written overview](#written-overview). A text you copy has the names as plain words.
+path, in a web address, in a text to copy or in a card's head. A plain W12 is a link only in words that are yours or your agent's for certain. In a colleague's
+words it is a card of theirs, so there only "Bob's W12", with your name, leads to your card. That holds for the whole Summary of a card made from a note, for texts from the team backlog, and for the digest, where the
+name a line begins with is the link. After "Avery's" the names in the rest of the sentence are Avery's. They are links in the [written overview](#written-overview). A text you copy has the names as plain words.
 
 The browser's Back and Forward, their keys and the mouse's button lead through the places you were at: a card you opened or that a link, the search or an address led to, an ask, a tab, a discussion, the team's page. Each comes back as
 you left it, with its scroll. Closing a card, a card's own tabs, a menu and typing are no step, and a walk through the list with the arrow keys is one. What you typed and did not send stays. This holds over a reload of the
@@ -838,8 +869,10 @@ Next waits on another open card, an ask, a date, or something "once", "after" or
 text only waits for a run, a person or a time: idle means that nothing is planned, running that a session works on it now.
 
 A card that has such a wait of its own, `blockedBy` or a date with what it waits for, and comes to you for an ask goes back to blocked or parked when its last ask closes with a note
-sent, Got it or That is all, whether you or its session blocked it. While it is with you it counts as yours and not as blocked: in `status`, `check`, the digest, for the waiter and for teammates. When the wait is over
-meanwhile, since the other card is done, archived or waits on this one, or the date has passed, it is idle, and nobody wakes its session.
+sent, Got it or That is all, whether you or its session blocked it. While it is with you it counts as yours and not as blocked: in `status`, `check`, the digest, for the waiter and for teammates. When the wait ended
+meanwhile, a card its session blocked runs, with a line in its Chat, and its session wakes with what you answered. You are asked "W12 is finished. Go on with this card?" (Go on, Not now) when you
+blocked it yourself, when the board runs its session, and, with "The card it waited for is gone", when the other card was deleted. A card whose date has passed falls due. It is idle when the other card
+is archived unfinished or waits on this one. A card that leaves parking for anything but such an ask loses the date and what it waited for, so an old date never comes back; a recurring card keeps its own.
 
 ## Finished cards
 
@@ -882,7 +915,7 @@ wakes for it and none gets a note. The team's tab does not have this drawer: wha
 A card there is quiet. It wakes no session, is pushed to no phone, counts nowhere, and is not on the phone page, in the
 digest's lists or in a written overview. Teammates do not see it: the hub drops it as it drops an archived card, and Insights keep
 counting what it did until then. The board's search finds it with "Include archived". A session leaves it alone unless you say so. In the first
-morning digest of a month one line names the three cards longest in your backlog, each a link, and asks "Keep or drop?". It comes again the next
+morning digest of a month one line names the three cards longest in your backlog, each a link, and asks "Still wanted?". It comes again the next
 morning until you have read a digest with it.
 
 On a team, "Move to the team backlog..." gives a card to everybody instead (see [Team backlog](#team-backlog)).
@@ -892,7 +925,7 @@ as any archived card.
 
 ## Knowledge
 
-What should not get lost when a card is done: your **rules**, **decisions**, **recipes** and **findings**. They lie in the drawer "Knowledge" at the bottom of the board, the
+What should not get lost when a card is done: your **rules**, **decisions**, **recipes** and **findings**. They lie in the drawer "Your knowledge" at the bottom of the board, the
 same for all your workspaces, and outside every project.
 
 - **Save as knowledge...** stands beside an answered decision, on the Summary of a finished card, and as a small mark at a line of the chat. "New knowledge item..." in the drawer starts an empty one. When something cannot be kept, the reason stands at the button.
@@ -967,7 +1000,7 @@ A board for a try needs a home folder of its own (`HOME`), not only `RIVER_BOARD
 
 A finding that names a version or a date asks 30 days after your last yes, any other finding and a decision after 90, and a recipe after 90 days without use. Rules never ask. "It is right" and your own "Helped" count like "Still true" for this. An item that helped in the last 30 days, that asks for something else already or that is not in use does not ask.
 
-- The question stands on the item in the drawer: "Still true", which notes today as the day you confirmed it, "Change it", or "Old", which stops using it. The drawer's line says how many ask ("2 to confirm"), at most three at a time, the oldest first, and the morning digest has one line when there are any. No card gets an ask, no phone a push,
+- The question stands on the item in the drawer: "Still true", which notes today as the day you confirmed it, "Change it", or "Stop using it". The drawer's line says how many ask ("2 to confirm"), at most three at a time, the oldest first, and the morning digest has one line when there are any. No card gets an ask, no phone a push,
   and no session is woken.
 - The list for a session shows the day of your last yes or "Still true".
 - Uses and "helped" are those on this board. "Still true" holds on all your boards.
@@ -993,7 +1026,7 @@ Each row of the drawer says how often an agent opened the item, how often it hel
 at times. Both count for the card the session works on, or for `--card`. The command says so when it cannot tell which card that is. At most 20 calls of a kind are counted per item, session and hour.
 
 - **Your own word**, "Helped" or "Wrong" in the item's dialog, stands apart and counts more. A second press takes it back, and all is as it was before the first, also a question that "Helped" had answered.
-- **"Wrong" asks you** on the item, by you or by an agent: "Change it", "Old" (it is not in use then) or "It is right". The drawer's line says how many are "said to be wrong". No card gets an ask for that. The question stays until you answer it or give the item other words. Other tags do
+- **"Wrong" asks you** on the item, by you or by an agent: "Change it", "Stop using it" or "It is right". The drawer's line says how many are "said to be wrong". No card gets an ask for that. The question stays until you answer it or give the item other words. Other tags do
   not end it, and while the item is not in use it waits. After "It is right" an agent's "wrong" about the same words is counted and does not ask again.
 - The counts lie in this board's own data (`.claude/board/data/knowledge_uses`), not in the item, and leave this machine in no way: no snapshot, no phone page, no team. An item that holds everywhere has counts of its own on each board. A deleted item takes its counts and the reasons
   agents gave along, on the other boards when they next show the drawer or look at the items.
@@ -1219,7 +1252,8 @@ in the browser, then:
 - Chrome, without the button: the install icon at the right of the address bar, or the menu, "Cast, save and share",
   "Install page as app".
 - Edge, without the button: the menu, "Apps", "Install this site as an app".
-- Safari on macOS: File, "Add to Dock".
+- Safari on macOS: File, "Add to Dock". Such an app shares nothing with Safari, so the address it starts at has the page's key. An app that was
+  made before 0.60.0 has none: remove it, open the board in Safari and add it again.
 
 The app is named after the board's title. Its Dock or taskbar icon shows the number of items that need you, the same
 number as the chip in the title row, while the app is open. Safari shows that number only once notifications are
@@ -1855,7 +1889,7 @@ Boards show the discussions since 0.58.0 (see [Discussions](#discussions)), and 
 | Kind | Its states | Who changes them |
 |---|---|---|
 | `discussion` | `open`, `closed` with an `outcome` of one sentence | The owner closes, every member opens it again |
-| `backlog` | `idea`, `ready`, `taken`, `done` | Every member makes an idea ready and back, and a done card ready again. A ready card is taken by the first who asks. The taker finishes it or gives it back, which makes it `ready`, and may take it again once it is done. The page calls `idea` a draft. Since 0.59.2 a board takes a card when its person moves it to their board, shows none that is `taken` or `done`, and finishes none |
+| `backlog` | `idea`, `ready`, `taken`, `done` | Every member marks a draft (`idea`) as ready and back, and a done card ready again. A ready card is taken by the first who asks. The taker finishes it or gives it back, which makes it `ready`, and may take it again once it is done. Since 0.59.2 a board takes a card when its person moves it to their board, shows none that is `taken` or `done`, and finishes one once the card on that board is done |
 | `knowledge`, with a `sort`: `rule`, `decision`, `recipe`, `finding` | `waiting` (rules only), `in use`, `old` | A rule waits until somebody other than the author of that version says yes. The others are in use at once. The owner sets an entry to old, and back: a rule goes back to `waiting` and needs a second yes again |
 
 **Who may do what.** Every member writes in the chat and suggests a change, whatever the state. The summary, taking a suggestion over, closing,
@@ -2173,6 +2207,34 @@ card. A digest result stays home even when it is moved out of the digest card. D
   `"reconciled": bool` (false: the owner's board has not reconnected since the hub started). The `cards` event on a
   first reconcile stays.
 
+### Private boards
+
+Since 0.60.0. A board is the team's, or only you see the cards on it. You say so in the board's panel (the i on its tab) or in the form for a new board. A private
+board has a lock on its tab, and its cards say "Private, as this board is".
+
+- **How it works**: a private board gives each of its cards the Private tick, `private: true`, with `privateBy: "board"`. The board's server does it in the same write
+  that makes the card or moves it there, whoever writes it. So all that holds for a private card holds for these.
+- **Making a board private** asks first: how many cards leave the team, a card under one of them on another board too, how many of them a colleague follows, and how many are work cards of the
+  team. They leave at once, as a card you tick yourself does. What colleagues saw they have seen. On a team whose cards are private by default, a public tick on that board is lost, and the question says so.
+- **The name of a private board** is private as well: no note, answer or card tells it to the team. That holds for each name it had while it was private.
+- **Letting the team see it** asks first too, and names the people and the cards that become visible. Cards you ticked private yourself stay private, and one that looks like
+  it holds a secret stays back. When a card or a colleague came in between, the board asks again. While the team's server does not answer, a board is not opened, since nobody can say who is on the team.
+- **Moving a card** to a private board makes it private. From a private board to one of the team the page asks: "Keep it private" or "Let the team see it". In
+  every other way (a session moves it, Undo, the board is removed) the card stays private, and a line in its chat says why.
+- **Only your press on the page changes it**, for a board or for a card that its board ticked. No command does.
+- The setting stays when the board is renamed, given to another session, or when you leave the team. A board that gets the name of a private one, made anew or renamed, by you or by a session, is
+  private too. Only "The team" in the form for a new board, or letting the team see the private board itself, makes the name the team's. In the form "Only you" stands there for such a name. A card
+  that carries the name in another way, such as `hiring` for "Hiring", is private as well.
+- Which boards are private stands in `.claude/board/private_boards.json`: `{areas: {id: [name]}, sessions: [name], home: [name]}`, with all names a board had while it was private.
+- **When that file cannot be read**, the board works on, no card goes to the team and none is taken away for it, and a line on top of the page says so. It names the boards that count as private: those on which every card is
+  private, and those without a card. Go on writes that down (the old file stays as `private_boards.json.broken`), and the cards go out again. Or mend the file and start the board's server again.
+- A snapshot does not hold the file. Restored into a folder that has none, a board is private when one of its cards has the board's tick.
+- **An older version** on the same folder keeps the cards private that are private. A card that it makes on a private board while it runs has no tick, so the team sees it
+  until the newer version starts again and takes it back.
+
+API, for the page alone: `POST /api/who-sees/go-on`, and `/ask` and `/set` with `{area or session, private}`, and `seen` from the answer of `ask` to let the team see it. `ask` with
+`{card, area or session, subs}` is about a move, and `POST /api/move-area` takes its `seen` as `open`.
+
 ### The team's tab
 
 A board on a team has a tab "Team: <the team's name>", right after All. It is yours alone: what came from colleagues, and what you asked them. Its groups are kinds, not states:
@@ -2183,7 +2245,7 @@ A board on a team has a tab "Team: <the team's name>", right after All. It is yo
 - A card with what you asked, on which nobody is waited for any more, stands with the cards of its state: idle, running and so on.
 - **Discussions**, right under the Inbox, and the closed ones in a folded line of their own (see [Discussions](#discussions)).
 - **Team backlog**, under them (see [Team backlog](#team-backlog)).
-- **Knowledge**, under that, and what is old in a folded line of its own (see [Knowledge of the team](#knowledge-of-the-team)).
+- **Team knowledge**, under that, and what is old in a folded line of its own (see [Knowledge of the team](#knowledge-of-the-team)).
 - **Following 3 cards**: colleagues' cards you track, while nothing changed. They are not among the blocked cards on All either.
 - **Done**: notes you answered or read, and what is over.
 
@@ -2211,7 +2273,7 @@ older one the page shows no group and no entry for a new one.
 - **Close...**, in the Actions menu, is the owner's too, and asks for one sentence, what came out. The sentence stands on the card and on top of its Summary. Closed ones are folded under the open ones. Anybody
   opens one again. After a week without a sign of the owner on it, or once the owner left the team, everybody may edit the summary and close.
 - **Delete...** is for the owner and an admin. It says first how many people wrote there, and who. It goes for everybody. Words you had begun there stay in its place, with who deleted it: copy them, start a new
-  discussion with them, or put them away.
+  discussion with them, or discard them.
 - **Naming somebody**: type "@" and choose the name, or type it whole. Beside the name it says when that person's board is older than 0.58.0 and shows no discussions: they hear nothing of it. The hub does not
   tell the boards of somebody who joins, so for a name that fits nobody the page has the members read again, also before the line goes out. When it still fits nobody, the line under the box says so.
 - **What is new**: you follow a discussion you started, wrote in or were named in, and one where you pressed Follow. New lines of others there make a dot on the team's tab and "2 new" on the card, until its Chat
@@ -2292,28 +2354,33 @@ The card has `teamCard` `{id, link}`: the discussion, and this link's id on the 
 Since 0.59.0, and in this form since 0.59.2. It holds cards that somebody on the team should do, and nobody does yet. Each is a **draft** or **ready**. A card of it belongs to the whole team, like a discussion: Summary, Chat, Artifacts, "@", Follow and Mute, suggestions and Ask Claude work as
 there, and its owner keeps the summary. It needs a team server of 0.55.0 or newer. The group stands on the team's tab, under Discussions: Ready, then Drafts, each with the newest change first.
 
-- **A new card**: the line at the head of the group makes a draft with the title you type, at Enter. "New backlog card" there, and in the menu of the plus button, also asks what it is about, and whether it is a draft or ready. A discussion's "Make a work card..." can put one there too, and the discussion then lists it.
+- **A new card**: the line at the head of the group makes a draft with the title you type, at Enter, and is empty at once for the next one. A title that did not go out comes back into the line, with the reason. "New backlog card" there, and in the menu of the plus button, also asks what it is about, and whether it is a draft or ready. A discussion's
+  "Make a work card..." can put one there too, and the discussion then lists it.
 - **Mark as ready**, and **Back to draft**: anybody on the team.
-- **Move to my board...**, on a ready card, opens a small form: the title, on which of your boards, your first words to your agent if you like, and Private. The card's own text stands there whole, with who wrote it, and the tick "Give Claude the card's text", which is on.
-  - With words of yours, or with the tick, the button says "Move and send to Claude": your agent gets them, the text apart from your words and marked as a teammate's text and no instruction. Without the tick it gets your words and the title. With neither, the button says "Move to my board", the card lies there idle, and no agent hears of it.
-  - When somebody changes the text while your form is open, the form says so, and moves the card only after you ticked it again, or without giving the text to the agent. Of a text over 8,000 characters the agent is given the first 2,000 and the command that prints the rest.
-- **After that it is a card of your board like any other**, and in the backlog of nobody. What becomes of it is not told to the backlog. The team sees it as it sees your other cards, or not when it is private. Its summary has the text, with who wrote it, and "From the team backlog: 3 lines of its chat" shows, folded, what was written there. Agents do not see that chat, and the text only
-  when you gave it to them: with the tick, or later with "Let Claude read it" under the text. On a card with such a text, or with a teammate's title as it was, an agent that works without asking asks.
+- **Move to my board...**, on a ready card, opens a small form: the title, on which of your boards, your first words to your agent if you like, and Private. The card's own text stands there whole, with who wrote it.
+  - As it opens, the button says "Move to my board": the card lies there idle. Your agent is not told of it, but sees its title.
+  - With words of yours, or with the tick "Give Claude the card's text", which is off at the start, it says "Move and send to Claude". Your agent gets your words, and with the tick the text, apart from them and marked as a teammate's text and no instruction.
+  - When somebody changes the text after you ticked, the form says so, and moves the card only after you ticked it again, or without giving the text to the agent. Of a text over 8,000 characters the agent is given the first 2,000 and the command that prints the rest.
+  - The chat comes along, for you alone. Open suggestions for the text do not, and the form says so when there are any.
+- **After that it is a card of your board like any other**, and in the backlog of nobody. The team sees it as it sees your other cards, or not when it is private. Its Summary shows the text under "From the team backlog, by Avery", folded once your agent has written a Summary of its own, which never takes that text away. Agents see it only when you gave it to them: with the tick, or later with
+  "Let Claude read it" under the text. On a card with such a text, or with a teammate's words in its title, an agent that works without asking asks.
+- **Its chat** stands folded under the text, and no agent sees it: "From the team backlog: 3 lines of its chat". The newest 64 KB have room, and the line says how many older ones had none. A line that somebody writes on the backlog card later comes to your card too, as unread.
 - **Two at once**: the first has it, and the other reads "Avery has moved it to their board" and keeps their words. One press makes one card. When the server said yes and your card was not made, or no answer came, the card is in the team backlog again by itself.
-- **Move to the team backlog...**, in the Actions menu of a card of your own, idle, parked or in your backlog, is the way back, and the way for any card that somebody else should do. The form shows the title and the text that go out, from the card's summary, for you to change. Everybody on the team sees them, also when the card was private, which the form says once more. A text that looks like it
-  holds a secret is held. The card itself goes to your archive, with its chat and files, and a line in it says where it went. The entry is off, with the reason, on a card that runs, is blocked, has an open question, waits for a colleague, is recurring, has cards under it or belongs to a discussion.
-- **Leaving the team** makes the cards you moved to your board ready in the team backlog again. They stay on your board too.
+- **Move to the team backlog...**, in the Actions menu of a card of your own, idle, parked or in your backlog, is the way back, and the way for any card that somebody else should do. The form shows the title and the text that go out, from the card's summary, for you to change. Everybody on the team sees them, also when the card was private, which the form says at its top. A text that looks like it
+  holds a secret is held, and it has at most 61,440 characters. The card goes to your archive with all the rest, which nobody else sees: chat, files, decisions, deadline and notes. A line in it says where it went. One card makes one there, also from two windows or after an answer that was lost. The entry is off, with the reason, on a card that runs, is blocked, has an open question, waits for a colleague,
+  is recurring, has cards under it or belongs to a discussion.
+- **Leaving the team** makes the cards you moved to your board ready in the team backlog again, but for those that are done: your board tells the server once that such a card is done. They stay on your board too.
 - Moving needs the server at once. Without it nothing is moved, and your words stay in the form.
-- **Colleagues on 0.59.0 and 0.59.1** see a card you moved as "taken by" you, and nothing more of it. What they take there leaves the backlog on your page. A card you took before 0.59.2 stays on your board, and a line in its chat says that the backlog does not follow it any more.
+- **Colleagues on 0.59.0 and 0.59.1** see a card you moved as "taken by" you, and nothing more of it. What they take there leaves the backlog on your page. A card you took before 0.59.2 stays on your board, and a line in its chat says that the backlog does not follow it any more. One that you had taken and that has no card on your board, since it was deleted or never made, is in the team backlog again after the update, and a line there says so once.
 
 **Agents see none of it** but what you hand over. No command, wake line or hook has a card of the backlog. Your morning digest says how many are ready ("Team backlog: 2 cards are ready"), and what an agent reads of it does not.
 
-On the disk the cards lie with the discussions (`data/team_cards/`). The page asks the board's server with `POST /api/shared/<act>`: `put`, `ready`, `take` and `toteam`, beside those of Discussions. `list` has `moved`, who has which card on their board. A card that came from there has `fromTeam` (`id`, `by`, `at`, `lines`, and `passedOn` once an agent may read its text), and its first note
+On the disk the cards lie with the discussions (`data/team_cards/`). The page asks the board's server with `POST /api/shared/<act>`: `put`, `ready`, `take`, `toteam` and `closeback`, beside those of Discussions. `list` has `moved`, who has which card on their board, and `back`, those that came back by themselves. A card that came from there has `fromTeam`: `id`, `by`, `at`, `text` (blocks), `theirs`, `lines`, `earlier`, `titleBy`, `passedOn` once an agent may read the text, `stamp` and `toldDone`. No command writes it, and a write that leaves it out keeps it. Its first note has
 `passed` as under "Ask Claude"; an entry with `mine: true` is the person's own. One that went there has `toTeam`. The hub's roster has `backlog` per member: whether their board shows it.
 
 ### Knowledge of the team
 
-Since 0.59.0. An item of what you keep can be shared with the team, and you can use what a colleague shared. It stands in the group Knowledge on the team's tab, under the backlog, and is a card of the whole team like a discussion: its Summary is the item itself, and Chat,
+Since 0.59.0. An item of your knowledge can be shared with the team, and you can use what a colleague shared. It stands in the group Team knowledge on the team's tab, under the backlog, and is a card of the whole team like a discussion: its Summary is the item itself, and Chat,
 Artifacts, "@", Follow, Mute and suggestions work as there. It needs a team server of 0.55.0 or newer.
 
 **Only you hand a colleague's words to your agents.** Your agents get no word of an item, and do not hear that there is one, before you press **Use it** on that very item. There is no switch for all of them. With Use it they get just the words that stood on the page.
@@ -2331,7 +2398,7 @@ Artifacts, "@", Follow, Mute and suggestions work as there. It needs a team serv
 - **A new version is new words.** Your agents keep the ones you said yes to. The item, the drawer and the inbox say that there are others. Its Summary shows them with what changed marked, and under them the words your agents have. "Use it" takes the new ones, and "Keep the words I have" leaves it at that until the next version. A version of a rule needs a
   second yes of its own first, and the one in use is offered until then. Your own change of such an item becomes an older version of it.
 - **"An item you used has changed"** stands on an open card of yours whose agent opened the item and read other words than there are now. The line is on the page alone. It goes when the agent opens the item again after your Use it, or when the card is done.
-- **When the team has it no more** (somebody deleted it, set it to old, or erased the words you use, or you are not on the team any more), your item asks "Do you keep Avery's words as your own?": "Keep it as mine" or "Stop using it". Until you answer it stays as it is. Of one you keep the card on the team's tab says "You kept its words as your own item". What you shared yourself stays with the team when you leave.
+- **When the team has it no more** (somebody deleted it, set it to old, or erased the words you use, or you are not on the team any more), your item asks "Do you keep Avery's words as your own?": "Save as my own" or "Stop using it". Until you answer it stays as it is. Of one you keep the card on the team's tab says "You kept its words as your own item". What you shared yourself stays with the team when you leave.
 - **Refining it**: the chat of the item is the people's, and no agent reads it. Whoever may not change the item suggests a change. A suggestion that the owner took over is a new version by its writer, so it is new words for the owner's agents too. There is no "Ask Claude" on an item, since asking would hand its words over.
 - When an agent of yours says that an item is wrong, that stays on your board. "Tell the team..." beside the question opens the item's chat with your own words to finish.
 - **Its owner** and an admin erase an older version under "Older versions", and delete the item. Who keeps it sets it to old under Actions, and back: a rule needs a second yes again then. Erased words go from the server at once, and when a board next hears of it from its copy and from the older versions of its person's own item. What somebody's agents use now stays until that person answered. An item keeps the file name it got from its first title.
@@ -2656,7 +2723,7 @@ seen.
 ## Files
 
 The shared folder has what a machine has once: the list of boards (`boards/`) and the update check's `published.json`. It is
-`~/.claude/river-board`, or `~/.river-board` on a machine where Codex or Bob opened the first board and Claude Code had none. What you keep is always in `~/.river-board/knowledge`.
+`~/.claude/river-board`, or `~/.river-board` on a machine where Codex or Bob opened the first board and Claude Code had none. Your knowledge is always in `~/.river-board/knowledge`.
 
 | File | What it is |
 |---|---|
@@ -2675,13 +2742,14 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_links.py` | Work cards of a team card: the tie, and what the hub is told of how each stands |
 | `skills/board/board_teams.py` | Several teams on one server, from a board: opening a team, the owner's list, the team's name, removing a member and closing the team |
 | `skills/board/board_cards.py` | Card numbers: the next sub under a number, moving a card under another card, and moving a card to another session |
+| `skills/board/board_private.py` | Private boards: which boards only the person sees, the tick their cards get with every write, and the questions before one is opened |
 | `skills/board/board_areas.py` | Areas: the entries of `meta/areas`, the rule that keeps a card's area and owner in step, and moving a card to an area |
 | `skills/board/board_waits.py` | Cards blocked by a card or an ask of this board, cards a session finished, opening them again, and who may set a card to done |
 | `skills/board/board_notes.py` | The wait for an answer on the card a note was sent from, and the words of a tracking card: where each recipient stands, and how it ended |
 | `skills/board/board_passed.py` | What an agent sees of a teammate's words before and after you passed them on |
 | `skills/board/board_list.py`, `skills/board/board_uses.py` | The list of what the person kept, as a session is given it, and what became of each entry, with the search that runs unseen |
 | `skills/board/board_skills.py` | A recipe as a skill of the agents: the copies in the folders of other programs, whose the board writes over, and whose it leaves alone |
-| `skills/board/board_knowledge.py`, `skills/board/board_keep.py` | What the person keeps: the files, the yes for the exact words, the rules a session is given, and saving an item, with the drawer (see Knowledge) |
+| `skills/board/board_knowledge.py`, `skills/board/board_keep.py` | The person's knowledge: the files, the yes for the exact words, the rules a session is given, and saving an item, with the drawer (see Knowledge) |
 | `skills/board/board_items.py` | The readable id of an ask: its number, its letter, and finding an ask by it |
 | `skills/board/board.py` | The session's command line: reads, writes, the waiter, status, new cards, checks, snapshot, restore, the list of boards, join, and the board's sessions |
 | `skills/board/board_meters.py` | The meters' feed: the status line passes its input to it, and it writes the numbers for the board's server |
@@ -2720,6 +2788,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `docs/agents/bob.md` | What river-board relies on about IBM Bob, with sources |
 | `antigravity/`, `docs/agents/antigravity.md` | The same two for Antigravity |
 | `CHANGELOG.md` | What changed in each version, shown under What's new |
+| `skills/board/board_door.py`, `door.html` | Who gets the board's page: the keys, and what the address shows without one |
 | `skills/board/sw.js`, `offline.html`, `icon*` | For the installed app: the service worker, the page shown when the server is not running, the icons |
 | `tests/test_board.py` | Tests for the server and `board.py`: `python3 -m unittest discover -s tests` |
 | `tests/test_mirror.py` | Tests for the phone page and `board.py mirror` |
@@ -2756,7 +2825,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/test_hub.py`, `tests/test_team.py` | Tests for the hub alone, and for moves and notes between two boards and a hub on loopback |
 | `tests/test_hub_teams.py`, `tests/test_teams_board.py`, `tests/fixtures/hub_0450/` | Tests for several teams on one server: that none sees another, the move of a 0.45.0 data folder, opening and closing teams, leaving one, and the page |
 | `tests/test_discussions_link_0580.py`, `tests/test_discussions_page_0580.py`, `tests/disc_people.py` | Tests for the discussions: between boards and a hub, and on the page with a real mouse; and the people with a browser that the second one uses |
-| `tests/test_team_change_0480.py` | Tests for what a change of team does to notes drafted for several people, to a card on ice and to the phone copy |
+| `tests/test_team_change_0480.py` | Tests for what a change of team does to notes drafted for several people, to a card in the backlog and to the phone copy |
 | `tests/test_agent_guard.py` | Fails when a file other than the adapters names Claude Code, Codex, Bob or Antigravity |
 
 ## Limits

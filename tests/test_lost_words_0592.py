@@ -11,6 +11,7 @@ import unittest
 
 import test_buttons_0590
 import test_open_file_0590
+from test_ask_page_0590 import PageCase
 from disc_people import PeopleCase
 from test_backlog_0590 import BacklogCase
 from test_board import CHROME
@@ -129,6 +130,95 @@ class LostWordsTest(BacklogCase, PeopleCase):
         self.assertEqual(a.run('return Object.entries(sendingTo).filter(([key]) => key.startsWith("left:")).map(([, f]) => [f.text, f.left]);'), [["Photos of the bags", "the backlog card “Photos of the bags”"]])
 
 
+@unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
+@unittest.skipIf(os.name == "nt", "the browser is driven over a pipe")
+class TypedMeanwhileTest(PageCase):
+    """Words typed in a form of a discussion between the press and the server's answer."""
+    FOOT = 'return document.getElementById("movedText").textContent;'
+
+    def opens(self, card, view="stacked"):
+        page = self.page(self.alice, "alice")
+        self.open(card, page, view)
+        return page
+
+    def test_in_an_agents_answer_they_stay_in_its_box(self):
+        card = self.talk()
+        self.answers(self.asks(card)["asked"], "The calm one.")
+        for view in ("stacked", "split"):
+            with self.subTest(view):
+                a = self.opens(card, view)
+                if view == "split":  # posted in the first round: asked again
+                    self.answers(self.asks(card)["asked"], "The calm one.")
+                a.until('[...document.querySelectorAll(".said.mine button")].some(b => b.textContent === "Change it first")')
+                a.run(SLOW % "line")
+                a.press("Change it first")
+                a.type(" Yes.")
+                posted = len(self.texts(self.blake, card))
+                post = '([...document.querySelectorAll(".said.mine button")].find(b => b.textContent === "Post to the team"))'
+                a.click(post)
+                a.until("window.goOn")
+                a.click("[id^=saytext-]")
+                a.run('const t = document.activeElement; t.setSelectionRange(t.value.length, t.value.length);')
+                a.type(" And tell Avery.")
+                a.run("goOn(); goOn = null;")
+                a.until("!sendingNow.size")
+                self.until(lambda: len(self.texts(self.blake, card)) == posted + 1)
+                self.assertEqual(self.texts(self.blake, card)[-1], ("Alice", "The calm one. Yes."))
+                self.assertEqual(a.run('return document.querySelector("[id^=saytext-]").value;'), "The calm one. Yes. And tell Avery.")
+                self.assertEqual(a.run(self.FOOT), "The answer is posted as you sent it. What you typed since is still in the form.")
+                # The next press posts them, and then the answer is gone from her chat.
+                a.click(post)
+                a.until("window.goOn")
+                a.run("goOn();")
+                a.until('!document.querySelector("[id^=saytext-]") && !sendingNow.size')
+                self.until(lambda: self.texts(self.blake, card)[-1] == ("Alice", "The calm one. Yes. And tell Avery."))
+                self.close(a)
+
+    def test_in_the_sentence_that_closes_they_go_into_the_box_of_the_chat(self):
+        card = self.opened(self.alice)
+        a = self.opens(card)
+        a.run(SLOW % "close")
+        a.press("Actions")
+        a.press("Close...")
+        a.type("The calm one")
+        a.press("Close the discussion")
+        a.until("window.goOn")
+        a.click("#discclose-disc-" + card)
+        a.run('const t = document.activeElement; t.setSelectionRange(t.value.length, t.value.length);')
+        a.type(" And tell Avery")
+        a.run("goOn();")
+        a.until('!panel && !sendingNow.size && discCard("disc-%s").disc.state === "closed"' % card)
+        self.assertEqual(self.ask_board(self.alice, "read", card=card)["card"]["outcome"], "The calm one")
+        self.tab(a, card, "talk")
+        self.assertEqual(a.run('return document.querySelector("#ask-disc-%s").value;' % card), "And tell Avery")
+        self.assertEqual(a.run(self.FOOT), "The discussion is closed with the sentence as you sent it. What you typed since is in the box of its chat.")
+
+    def test_in_the_form_of_a_work_card_they_stay(self):
+        gate = "const real = state.db.batch; state.db.batch = async (writes) => { const answer = await real(writes); await new Promise(done => { window.goOn = done; }); return answer; };"
+        for place, slow, press, said in (("a board", gate, "Send to Claude", "Claude has the card as you sent it."), ("the team backlog", SLOW % "put", "Put it in the team backlog", "It is in the team backlog, and stands under the summary here.")):
+            with self.subTest(place):
+                card = self.talk("For " + place)
+                a = self.opens(card)
+                a.run(slow)
+                a.press("Actions")
+                a.press("Make a work card...")
+                if place != "a board":
+                    a.run('const p = document.querySelector("#workplace-disc-%s"); p.value = "backlog"; p.dispatchEvent(new Event("change"));' % card)
+                a.click("#worktext-disc-" + card)
+                a.type("Draw the calm one.")
+                a.press(press)
+                a.until("window.goOn")
+                a.click("#worktext-disc-" + card)
+                a.run('const t = document.activeElement; t.setSelectionRange(t.value.length, t.value.length);')
+                a.type(" And the bags.")
+                a.run("goOn();")
+                a.until("!sendingNow.size")
+                self.assertEqual(a.run('return document.querySelector("#worktext-disc-%s").value;' % card), "Draw the calm one. And the bags.")
+                self.assertEqual(a.run(self.FOOT), said + " What you typed since is still in the form.")
+                self.until(lambda: len(self.ask_board(self.alice, "read", card=card)["card"]["links"]) == 1)
+                self.close(a)
+
+
 def click_that_does_not_count(page, element):
     """A script clicks after the last press has lost its effect, five seconds on. Each look at the page counts as a press here, so nobody looks meanwhile."""
     page.run("setTimeout(() => { window.counted = navigator.userActivation.isActive; %s.click(); }, 5700);" % element)
@@ -204,6 +294,11 @@ class OpenLinkTest(test_open_file_0590.PageTest):
         for wrong in (address.replace("a.md", "b.md"), address.replace("a.md", ".env"), address.split("&key=")[0], address[:-1] + ("0" if address[-1] != "0" else "1")):
             self.assertEqual(self.raw("GET", wrong)[0], 404, wrong)
         self.assertEqual([self.raw("GET", address, **{"Sec-Fetch-Site": site})[0] for site in ("cross-site", "same-site", "same-origin")], [403, 403, 303])
+        # The links of an open page go on after a restart of the server.
+        self.processes[-1].kill()
+        self.processes[-1].wait()
+        self.start_server()
+        self.assertEqual(self.raw("GET", address)[0], 303)
         # A file that may not be opened any more is refused at the press.
         (self.project / "a.md").unlink()
         self.assertEqual(self.raw("GET", address)[0], 404)
