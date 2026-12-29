@@ -172,10 +172,10 @@ class TeamKnowledge:
         if entry["teamKey"] != self.link.team_key() or not self.shared.on_team():
             return {"why": "left", "by": ""} if entry["fromWorkspace"] == board_knowledge.workspace_of(self.project) else None   # another board of the person's may be on that team still
         card_id = entry["teamCard"]
-        held = self.shared.cards.get(card_id)
+        held, gone = self.shared.cards.get(card_id), self.shared.gone   # once: `kept` asks without the lock
         if held is None:
-            if card_id in self.shared.gone:
-                return {"why": "deleted", "by": self.shared.gone[card_id]}
+            if card_id in gone:
+                return {"why": "deleted", "by": gone[card_id]}
             missing = self.shared.can and self.shared.fetched_at and entry["fromWorkspace"] == board_knowledge.workspace_of(self.project)
             return {"why": "gone", "by": ""} if missing else None
         card = held["card"]

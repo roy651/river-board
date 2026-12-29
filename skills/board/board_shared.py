@@ -100,7 +100,7 @@ class Taken(Refused):
 class SharedCards:
     def __init__(self, link):
         self.link = link
-        self.lock = threading.RLock()       # the copy and the marks. Never held across a call to the hub, nor when the link's lock is asked for
+        self.lock = threading.RLock()       # the copy and the marks. Never held across a call to the hub, nor when the link's lock or the store's is asked for
         self.reading = threading.Lock()     # one reader of the hub at a time: the loop, or a press that wants to see what it did
         self.wake = threading.Event()
         self.all_due = True                 # the list is compared at the next pass
@@ -529,9 +529,9 @@ class SharedCards:
         with self.lock:
             marks, me, admin = self.marks(), self.me(), on and self.link.permissions()["admin"]
             cards = [self.readable_row(held, marks["cards"].get(card_id) or {}, pending.get(card_id, []), me, admin, entries) for card_id, held in self.cards.items()] if on and self.can else []
-            return {"can": on and self.can, "declines": self.declines, "cards": sorted(cards, key=lambda card: card["updatedAt"], reverse=True), "hubOk": self.link.state == "connected",
-                    "removed": self.link.removed(), "fetchedAt": self.fetched_at, "refused": marks["refused"] if on else [], "left": marks["left"] + ([] if on else marks["refused"]), "gone": self.gone if on else {}, "moved": self.moved if on else {}, "back": marks["back"] if on else {},
-                    "kept": self.knowledge.kept(entries, marks["cards"])}
+            answer = {"can": on and self.can, "declines": self.declines, "cards": sorted(cards, key=lambda card: card["updatedAt"], reverse=True), "hubOk": self.link.state == "connected",
+                    "removed": self.link.removed(), "fetchedAt": self.fetched_at, "refused": marks["refused"] if on else [], "left": marks["left"] + ([] if on else marks["refused"]), "gone": self.gone if on else {}, "moved": self.moved if on else {}, "back": marks["back"] if on else {}}
+        return dict(answer, kept=self.knowledge.kept(entries, marks["cards"]))  # it takes the store's lock, which comes before this one
 
     def on_team(self):
         return self.link.team() is not None and not self.link.removed() and not self.link.leaving()
