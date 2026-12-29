@@ -144,14 +144,14 @@ change("items", "c", { status: "closed" }); out.other = place("w3"); finish(out)
         self.assertEqual((result["within"], result["left"], result["other"]), ("you", ["idle", "Needs you, 2 cards"], "running"))
 
     def test_a_card_open_before_the_person_stays_when_its_session_closes_the_ask(self):
-        """Idle is folded, as at the first start: without the hold the card would vanish while it is read."""
+        """Idle is folded, as at the first start: without the hold the card would vanish while it is read. In the split view the pane keeps it, and its row goes."""
         cards = [card("w1", 1, "you"), card("w2", 2, "idle")]
         for split in (False, True):
             result = self.probe(cards, [ask("a", "w1"), ask("b", "w2")], ("setView('split'); byId('row-w2').click();" if split else "byId('head-w2').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); byId('head-w2').click();") + """ await wait(50);
 const at = () => { const c = byId("row-w2") || document.querySelector('.stream[data-stream="w2"]'), g = c && c.closest(".stategroup"); return g ? g.id : null; };
-const out = { open: at() }; change("items", "b", { status: "closed" }); out.closed = [at(), band()];
+const out = { open: at() }; change("items", "b", { status: "closed" }); out.closed = [at(), band()]; out.pane = !!document.querySelector('.stream[data-stream="w2"] .tabs');
 document.body.click(); await wait(50); out.left = at(); finish(out);""", folds="default")
-            self.assertEqual(result, {"open": "group-you", "closed": ["group-you", "Needs you, 2 cards, 1 of them answered"], "left": None, "calls": result["calls"]}, "split" if split else "stacked")
+            self.assertEqual(result, {"open": "group-you", "closed": [None, "Needs you, 1 card"] if split else ["group-you", "Needs you, 2 cards, 1 of them answered"], "pane": True, "left": None, "calls": result["calls"]}, "split" if split else "stacked")
 
     def test_a_closed_card_goes_back_at_once(self):
         """Also the one pressed last: folded shut, it is not being read."""
@@ -182,7 +182,7 @@ const more = (id, stream, fields) => { state.items.push(Object.assign({ id, stre
         """The session ends its turn and sets `you`, as SKILL.md says; also after an answer and with a new ask, and with Read."""
         for split in (False, True):
             result = self.probe([card("w1", 1, "running"), card("w2", 2, "idle")], [ask("a", "w1")], self.HAND + ("setView('split'); await wait(30); press(byId('row-w1'));" if split else "press(byId('head-w1'));") + """ await wait(30);
-const look = () => [group("w1"), band(), byId("needChip").textContent], out = {};
+const look = () => [group("w1"), byId("band-you") && band(), byId("needChip").textContent], out = {};
 change("streams", "w1", { state: "you" }); out.over = look();
 change("streams", "w1", { state: "running" }); change("items", "a", { status: "closed" }); out.closed = look();
 Object.assign(state.streams[0], { state: "you" }); more("b", "w1"); out.again = look();
@@ -190,7 +190,7 @@ change("streams", "w1", { state: "running" }); change("items", "b", { status: "c
 Object.assign(state.streams[0], { state: "you" }); more("c", "w1", { kind: "action", options: ["Read"], finish: true }); out.finished = look().concat(held, pills("w1")[0]); finish(out);""")
             one = ["you", "Needs you, 1 card", "1 needs you"]
             self.assertEqual({key: result[key] for key in ("over", "closed", "again", "finished")},
-                             {"over": one, "closed": ["you", "Needs you, 1 card, 1 of them answered", "0 need you"], "again": one, "finished": one + ["you", "finished, unread"]}, "split" if split else "stacked")
+                             {"over": one, "closed": ["running", None, "0 need you"] if split else ["you", "Needs you, 1 card, 1 of them answered", "0 need you"], "again": one, "finished": one + ["running" if split else "you", "finished, unread"]}, "split" if split else "stacked")
 
     def test_a_card_typed_in_stays_when_its_session_asks(self):
         """You is folded: the card would leave the page with its box and the focus."""
@@ -318,10 +318,10 @@ change("items", "b", { status: "closed" }); out.second = group("w2"); change("it
 
     def test_choosing_another_card_without_a_click_lets_the_first_go(self):
         cards = [card("w1", 1, "running"), card("w1-1", 1, "idle", sub=1, parent="w1"), card("w2", 2, "you")]
-        for how in ('key(byId("splitList"), "ArrowDown");', 'document.querySelector("#splitPane .childline .famlink").click();'):
+        for how in ('key(byId("splitList"), "ArrowDown");', 'document.querySelector("#splitPane .childline .famlink").click();'):  # the first by the keys: the list stands still until they leave it
             result = self.probe(cards, [ask("a", "w1"), ask("b", "w2")], self.HAND + """
-setView("split"); await wait(30); press(byId("row-w1")); await wait(30); change("items", "a", { status: "closed" });
-const out = { held: group("w1"), was: chosenId }; """ + how + """ await wait(50); Object.assign(out, { chosen: chosenId, after: group("w1"), band: band() }); finish(out);""")
+setView("split"); await wait(30); press(byId("row-w1")); await wait(30); change("items", "a", { status: "answered", repliedAt: "2026-12-01T10:00:00Z" });
+const out = { held: group("w1"), was: chosenId }; """ + how + """ await wait(50); Object.assign(out, { chosen: chosenId }); byId("ask-" + chosenId).focus(); await wait(50); Object.assign(out, { after: group("w1"), band: band() }); finish(out);""")
             self.assertEqual((result["held"], result["was"]), ("you", "w1"))
             self.assertNotEqual(result["chosen"], "w1")
             self.assertEqual((result["after"], result["band"]), ("running", "Needs you, 1 card"), how)

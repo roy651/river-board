@@ -1467,6 +1467,16 @@ const FOCUS_HOLDS_MS = 60000, heldByFocus = new Set();
 let lastTouched = Date.now(), focusTimer = 0;
 for (const name of ["keydown", "pointerdown", "pointermove", "wheel"]) document.addEventListener(name, () => { lastTouched = Date.now(); }, { capture: true, passive: true });
 function isAway() { return Date.now() - lastTouched >= FOCUS_HOLDS_MS; }
+// The split view's list stands still while the person is in it: with the pointer, or with the focus when they go by the keys. The focus that a press left
+// on a row does not count, since the person reads in the pane then. listWaits: something in the list waits for them to leave it.
+let pointerInList = false, byKeys = false, listWaits = false, listRows = { of: "", ids: [] };  // listRows: the rows of the last drawing, in their order, and the tab and the search they were for
+document.addEventListener("keydown", () => { byKeys = true; }, true);
+document.addEventListener("pointerdown", () => { byKeys = false; }, true);
+function listInHand() { return splitShown() && !isAway() && (pointerInList || (byKeys && document.getElementById("splitList").contains(document.activeElement))); }
+function listLeft() { setTimeout(() => { if (listWaits && !listInHand()) render(); }, 0); }
+document.getElementById("splitList").addEventListener("pointerenter", () => { pointerInList = true; });
+document.getElementById("splitList").addEventListener("pointerleave", () => { pointerInList = false; listLeft(); });
+document.getElementById("splitList").addEventListener("focusout", listLeft);
 // The sessions whose waiter is connected to the board's server, and the home session, which owns the cards with no
 // owner. A reply wakes Claude at once only while the session that owns its card waits.
 let listening = { sessions: [], home: "" };
@@ -3668,16 +3678,22 @@ function wouldHide(s) { return isFolded(ownPlace(s)) && unsent(s); }
 // when it comes to You, and when its last ask closes. `reading`: the open cards the person sees or pressed last. They stay under You when
 // their last ask closes. And no card with the focus or with words not sent goes into a folded group. A card in hand or read stays where it
 // is when its agent has read a reply on it, as long as that is all that moves it, and does not go into a folded group when the agent closes that reply.
-// A card held stays until the person goes elsewhere (letGo). In the split view that is another card in the pane, however it came there. A change to
-// done moves any card, but for the words.
+// A card held stays until the person goes elsewhere (letGo). A change to done moves any card, but for the words. The split view has rules of its own (staysInList).
 function holdPlaces(inHand, reading) {
   const drawn = new Map(), up = new Set(), forReply = new Set();
-  if (splitShown()) for (const id of [...held.keys()]) if (id !== chosenId && !state.streams.some(s => s.id === id && wouldHide(s))) held.delete(id);
+  const split = splitShown(), still = listInHand(); listWaits = false;
   for (const s of state.streams.filter(x => !x.archived)) {
     const own = ownPlace(s), was = drawnIn.get(s.id), done = own === "done", focused = s.id === inHand && (!isAway() || unsent(s));
     if (movedUp(s)) up.add(s.id);
     if (runsForReply(s)) forReply.add(s.id);
-    else if (heldForReply.has(s.id)) held.delete(s.id);  // the reply is closed, or its session wrote a state: it moves as any card
+    if (split) {
+      const moves = !!was && was !== own;
+      if (moves && (still || staysInList(s, own))) held.set(s.id, was); else held.delete(s.id);
+      if (moves && still) { listWaits = true; heldByFocus.add(s.id); } else heldByFocus.delete(s.id);
+      drawn.set(s.id, placeKey(s));
+      continue;
+    }
+    if (heldForReply.has(s.id) && !forReply.has(s.id)) held.delete(s.id);  // the reply is closed, or its session wrote a state: it moves as any card
     if (held.has(s.id)) { if (own === held.get(s.id) || own === "incoming" || (done && !wouldHide(s))) held.delete(s.id); }
     else if (was && was !== own && was !== "incoming" && own !== "incoming") {
       const seen = focused || reading.has(s.id), answered = was === "you" && drawnUp.has(s.id) && seen;
@@ -3697,14 +3713,17 @@ function holdPlaces(inHand, reading) {
   for (const id of heldByFocus) if (!held.has(id)) heldByFocus.delete(id);
   watchFocusHolds();
 }
+// In the split view the open card is in the pane, which does not move, so its row goes to its group at once. It stays for two reasons: the card in the pane says
+// "sent to Claude", or it has words not sent and its group is folded.
+function staysInList(s, own) { return wouldHide(s) || (s.id === chosenId && own !== "done" && !movedUp(s) && state.items.some(i => i.stream === s.id && unseen(i))); }
 function watchFocusHolds() {
   clearTimeout(focusTimer);
-  if (heldByFocus.size) focusTimer = setTimeout(endFocusHolds, isAway() ? FOCUS_HOLDS_MS : lastTouched + FOCUS_HOLDS_MS - Date.now());
+  if (heldByFocus.size || listWaits) focusTimer = setTimeout(endFocusHolds, isAway() ? FOCUS_HOLDS_MS : lastTouched + FOCUS_HOLDS_MS - Date.now());
 }
 function endFocusHolds() {
-  const going = isAway() ? state.streams.filter(s => heldByFocus.has(s.id) && !unsent(s)) : [];
+  const going = isAway() && !splitShown() ? state.streams.filter(s => heldByFocus.has(s.id) && !unsent(s)) : [];
   for (const s of going) held.delete(s.id);
-  if (going.length) render(); else watchFocusHolds();
+  if (going.length || (isAway() && listWaits)) render(); else watchFocusHolds();
 }
 // The person went to the card `id`, or to none: every other card takes its place at the next drawing. Whether one does.
 function letGo(id) {
@@ -7393,7 +7412,11 @@ function render() {
     if (state.query) { ({ live, old } = searchCards(live, old.concat(iced))); iced = []; }
     // In split view the archive's rows are in the list, and #streams, the pane, holds the chosen card alone.
     const split = splitShown();
-    if (split) fellBack = drawSplit(live, old, iced);
+    if (split) {
+      const now = JSON.stringify([tab, state.query]), kept = listInHand() && listRows.of === now ? heldOrder(live, listRows.ids) : live;
+      if (kept.some((s, n) => s !== live[n])) { listWaits = true; watchFocusHolds(); }
+      listRows = { of: now, ids: kept.map(s => s.id) }; fellBack = drawSplit(kept, old, iced);
+    }
     else { sb.replaceChildren(...drawGroups(live, s => renderStream(s))); drawIce(iced, s => renderStream(s)); }
     document.getElementById("archiveSec").hidden = split || !old.length || teamOn;
     document.getElementById("archiveSum").textContent = "Archive (" + old.length + ")";

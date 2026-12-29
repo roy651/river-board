@@ -8,7 +8,7 @@ plugin.json has no heading here.
 
 ## 0.60.3 (2026-12-29)
 
-- **A card stands where its label says.** When your agent has read your answer and works on it, the card says "running" and now stands under Running too, with its colour and in the number of that group, in both views and on every board. When the agent closes your answer, the card goes back or to where the agent puts it. A card that asks you something else stays under Needs you. The card you have open stays in its place until you go to another one.
+- **A card stands where its label says.** When your agent has read your answer and works on it, the card says "running" and now stands under Running too, with its colour and in the number of that group, in both views and on every board. When the agent closes your answer, the card goes back or to where the agent puts it. A card that asks you something else stays under Needs you. In the split view its row moves at once, also of the card you have open, and the open card stays as it is. In the stacked view the card you have open stays in its place until you go to another one.
 - **Your agent's draft for a colleague is the answer to their note.** On a card made from a note, a draft for the one who wrote it says "Your answer to <name>'s note", and "Send to" puts it at their note: their wait ends, and your card goes on. Tick "Send as a new note" for a note of its own, as before.
 - **The number beside a group is that of the cards in it.** Needs you left out the cards you had answered. Its tooltip says how many those are.
 - **Fixed: a finished card could stay under Needs you** after you had gone on to another card, when Done is folded and you had once begun an answer on it that could not be sent any more.
