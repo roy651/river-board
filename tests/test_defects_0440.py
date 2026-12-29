@@ -58,7 +58,7 @@ const sent = look();
 Object.assign(state.items.find(i => i.id === "a1"), { status: "closed" }); render();
 finish({ before, sent, after: look() });""")
         self.assertEqual(result["before"], {"order": ["w1", "w2", "w3"], "band": "3", "full": "Needs you, 3 cards", "chip": "3 need you"})
-        self.assertEqual(result["sent"], {"order": ["w1", "w2", "w3"], "band": "2", "full": "Needs you, 2 cards, and 1 answered", "chip": "2 need you"})
+        self.assertEqual(result["sent"], {"order": ["w1", "w2", "w3"], "band": "3", "full": "Needs you, 3 cards, 1 of them answered", "chip": "2 need you"})
         self.assertEqual(result["after"]["order"], ["w2", "w3", "w1"])
 
     def test_no_button_of_a_title_wraps_alone(self):

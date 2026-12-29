@@ -3580,12 +3580,9 @@ function runsForReply(s) { return ownPlace(s) === "running" && stateKey(s) !== "
 function ownPlace(s) { return movedUp(s) ? "you" : worksOnReply(s) ? "running" : parksItself(s) ? "parked" : followsQuietly(s) ? "following" : stateKey(s); }
 // The group a card stands in: its own, but for one that is held.
 function placeKey(s) { return held.get(s.id) || ownPlace(s); }
-// Words, a choice or a file on the card that were not sent yet.
-function unsent(s) {
-  const begun = (d) => !!d && !!(String(d.reply || "").trim() || d.choice || noteBegun(d) || (d.files || []).length || (d.notSent || []).length);
-  const own = ["ask:", "team:", "tell:", "reopen:"].map(kind => kind + s.id), items = state.items.filter(i => i.stream === s.id).flatMap(i => [i.id, "team:" + i.id]);
-  return own.concat(items).some(key => begun(drafts[key])) || s.id in renaming;
-}
+// Words, a choice or a file on the card that were not sent yet: the card has the pencil for them. What was begun on an ask that is closed
+// meanwhile, or people chosen for a note without a word of the person's, cannot be sent any more, or is no loss.
+function unsent(s) { return unsentTexts().has(s.id); }
 // Where words, a choice or files stand that the person has not sent, by card, for the pencil on the card and the way to them: { tab: the card's tab that has them ("" for
 // any), box: the element, panel: the form of the Actions menu }. The first place found of each card. Only what can still be sent: a form that the card offers no more is not
 // drawn. A form that began with words of the card counts once they were changed.
@@ -3660,9 +3657,11 @@ function wouldHide(s) { return isFolded(ownPlace(s)) && unsent(s); }
 // when it comes to You, and when its last ask closes. `reading`: the open cards the person sees or pressed last. They stay under You when
 // their last ask closes. And no card with the focus or with words not sent goes into a folded group. A card in hand or read stays where it
 // is when its agent has read a reply on it, as long as that is all that moves it, and does not go into a folded group when the agent closes that reply.
-// A card held stays until the person goes elsewhere (letGo). A change to done moves any card, but for the words.
+// A card held stays until the person goes elsewhere (letGo). In the split view that is another card in the pane, however it came there. A change to
+// done moves any card, but for the words.
 function holdPlaces(inHand, reading) {
   const drawn = new Map(), up = new Set(), forReply = new Set();
+  if (splitShown()) for (const id of [...held.keys()]) if (id !== chosenId && !state.streams.some(s => s.id === id && wouldHide(s))) held.delete(id);
   for (const s of state.streams.filter(x => !x.archived)) {
     const own = ownPlace(s), was = drawnIn.get(s.id), done = own === "done", focused = s.id === inHand && (!isAway() || unsent(s));
     if (movedUp(s)) up.add(s.id);
@@ -3852,13 +3851,13 @@ function drawGroups(cards, draw) {
     const members = cards.filter(s => placeOf.get(s) === st), folded = isFolded(st);
     const group = el("section", "stategroup" + (onTeam ? " kind" : "") + " st-" + st + (folded ? " folded" : "")); group.id = "group-" + st;
     const band = el("button", "groupband"); band.id = "band-" + st;
-    // An answered card stays in its group until its session reads the answer, or, when the person reads it, until they leave it.
-    // It does not count as needing the person any more.
-    const answered = st === "you" ? members.filter(s => { const f = facts(s); return f.answered || (!f.open.length && ownPlace(s) !== "you"); }).length : 0, count = members.length - answered + (st === "inbox" ? entries.length : 0);
+    // The number is that of the cards in the group. An answered card stays under You until its session reads the answer, or, when the person reads it,
+    // until they leave it: the tooltip says how many ask nothing any more.
+    const answered = st === "you" ? members.filter(s => { const f = facts(s); return f.answered || (!f.open.length && ownPlace(s) !== "you"); }).length : 0, count = members.length + (st === "inbox" ? entries.length : 0);
     // Folded, a line of its own has room for the word: "Following 3 cards".
     const words = folded && ["following", "talks", "closed", "backlog", "teamknow", "knowold"].includes(st);
     band.append(el("span", "bandlabel", words ? name : short), el("span", "bandcount", words && st === "following" ? plural(count, "card") : count));
-    const full = name + ", " + count + (count === 1 ? " card" : " cards") + (answered ? ", and " + answered + " answered" : "");
+    const full = name + ", " + count + (count === 1 ? " card" : " cards") + (answered ? ", " + answered + " of them answered" : "");
     const naming = folded ? members.filter(s => s.disc && s.disc.named.length).length : 0;
     if (naming) { const mark = el("span", "pill you bandnames", naming === 1 ? "one names you" : naming + " name you"); band.append(mark); }
     band.title = full + (naming ? ", " + (naming === 1 ? "one names you" : naming + " name you") : "") + (folded ? ". Open the group" : ". Fold the group"); band.setAttribute("aria-label", full); band.setAttribute("aria-expanded", String(!folded));
