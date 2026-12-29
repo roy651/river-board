@@ -96,10 +96,11 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 (or with team share)
   team leave                    leaves the team; when the hub does not answer, the leave waits for it ("pending")
   team share --new-only | --all
-                                answers the sharing question: --new-only ticks Private on every card without a tick
-                                of its own, --all shares every card that is not private (explicit ticks are kept)
+                                answers the sharing question: --new-only makes every card that is there private
+                                (again later: but for those the person made public since),
+                                --all shares every card that is not private
   team visibility public|private
-                                the team's default for cards without a tick (admin only, through the hub)
+                                whether the team sees a card nobody made public or private (admin only, through the hub)
   team send --to <id,id | all> --text <text> [--fyi] [--card <id>] [--no-track] [--title <title>]
             [--expects answer|done|read]
                                 a note to teammates. The card --card names waits for the answers unless --fyi or --no-track; without a

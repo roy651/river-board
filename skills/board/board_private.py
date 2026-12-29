@@ -27,7 +27,7 @@ from board_tabs import sessions_in
 FILE = "private_boards.json"
 BY, BOARD = "privateBy", "board"
 NONE = {"areas": {}, "sessions": [], "home": []}
-ONLY_THE_PERSON = "only the person says who sees a board or a card, on the board's page"
+ONLY_THE_PERSON = "only the person makes a board or a card public or private, on the board's page"
 AWAY = "The team's server does not answer, so nobody can say who would see it. Try again when it does."
 STOPPED = "First look at the line on top of the page: which boards are private could not be read."
 
@@ -174,8 +174,21 @@ def settle(planned, streams, was, held, before, after, home, opened, everything)
     return kept + [("streams", doc_id, doc) for doc_id, doc in changed.items()], left
 
 
+def key_of(card, entries, home):
+    """The board a card stands on, for comparing: ("area", its id) or ("session", whose own board it is)."""
+    entry = board_areas.entry_of(card, entries)
+    return ("area", entry["id"]) if entry else ("session", card.get("owner") or home)
+
+
+def seen_on(seen, home):
+    """{card id: the board it stood on}, from what the page showed when the person answered: [{area or session, cards}]. A session of "" is the home session."""
+    if not (isinstance(seen, list) and all(isinstance(one, dict) and isinstance(one.get("cards"), list) and all(isinstance(card_id, str) for card_id in one["cards"]) for one in seen)):
+        raise Refused(400, "seen is a list of boards, each with its cards")
+    return {card_id: ("area", one["area"]) if one.get("area") else ("session", one.get("session") or home) for one in seen for card_id in one["cards"]}
+
+
 def line_of(board):
-    return "It was on " + ("the board " + board if board else "a board") + " that only you see, and is not any more. It stays private."
+    return "It was on " + ("the private board " + board if board else "a private board") + ", and is not any more. It stays private."
 
 
 # The person's press, on the page alone.

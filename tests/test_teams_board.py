@@ -630,16 +630,18 @@ finish(result);
             {"id": "p1", "no": 1, "title": "Ticked one", "state": "idle", "private": False}, {"id": "p2", "no": 2, "title": "Ticked two", "state": "idle", "private": False}, {"id": "w3", "no": 3, "title": "No tick", "state": "idle"}]}}
         fixture["team"]["link"].update(sharing="asking", ask="ticked", ticked=2, visibility="private", cards=3)
         result = self.at_both_widths(fixture, """
-const box = () => byId("teamConsent"), result = { says: box().firstChild.textContent, buttons: [...box().querySelectorAll("button")].map(b => b.textContent), first: box().querySelector("button.primary").textContent, wide: wide() };
+const box = () => byId("teamConsent"), all = [...box().querySelectorAll("button")].map(b => b.textContent); byId("pickPublic-s:").click(); await wait(30); const result = { all, says: box().firstChild.textContent, buttons: [...box().querySelectorAll(".choice button")].map(b => b.textContent), first: box().querySelector("button.primary").textContent, wide: wide() };
 button(box(), "Choose...").click(); await wait(50); result.list = [...box().querySelectorAll("label")].map(l => l.textContent.trim());
 box().querySelector("input").click(); button(box(), "Share the ticked cards").click(); button(box(), "Share none of them").click(); await wait(50);
 result.sent = calls.filter(c => c[0] === "share").map(c => c[1]); finish(result);
 """.replace("const box = ", "asked(\"share\", {}); const box = ", 1))
-        self.assertEqual(result["says"], "This team shares only the cards you tick public. 2 cards have such a tick from before you joined. Nothing is shared until you answer.")
+        self.assertEqual(result["says"], "Your team sees only the cards you make public. 2 cards are public from before you joined. Nothing is shared until you answer.")
+        self.assertEqual(result["all"], ["Public", "Private", "Share nothing"])  # the boards of a private team start private
         self.assertEqual((result["buttons"], result["first"]), (["Share none of them", "Share all 2", "Choose..."], "Share none of them"))
         self.assertEqual(result["list"], ["W1 Ticked one", "W2 Ticked two"])
-        self.assertIn({"answer": "new-only"}, result["sent"])
-        self.assertIn({"answer": "choose", "cards": ["p1"]}, result["sent"])
+        stood = [{"session": "", "cards": ["p1", "p2", "w3"]}]
+        self.assertIn({"answer": "new-only", "seen": stood}, result["sent"])
+        self.assertIn({"answer": "choose", "cards": ["p1"], "seen": stood}, result["sent"])
 
     def test_a_card_that_followed_a_team_left_does_not_say_tracking(self):
         track = {"member": "alice", "card": "a12", "filter": {"kind": "any"}, "label": "W12"}

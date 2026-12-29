@@ -119,7 +119,7 @@ class TickOverHttpTest(unittest.TestCase):
         self.assertEqual(self.board.card("w1")["title"], "Cleared")
         self.assertEqual(self.board.cli("update", "streams", "w1", "--data", json.dumps({"title": "More"})).stderr, "")
         done = self.board.cli("set", "streams", "w3", "--data", json.dumps({"no": 3, "title": "New", "private": False}))
-        self.assertEqual((done.returncode, done.stderr.strip(), self.board.card("w3")), (0, "W3 is not ticked public: only the person does that, on the board's page.", {"no": 3, "title": "New"}))
+        self.assertEqual((done.returncode, done.stderr.strip(), self.board.card("w3")), (0, "W3 does not become public: only the person does that, on the board's page.", {"no": 3, "title": "New"}))
 
     def test_moves_keep_it(self):
         self.write({"op": "set", "collection": "streams", "doc_id": "w2", "data": {"no": 2, "title": "Two"}})

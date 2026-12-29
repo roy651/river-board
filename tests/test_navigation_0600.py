@@ -556,10 +556,10 @@ window.board.session = async ({ only }) => only ? { why: "" } : { why: "", turns
         for width in (1280, 400):
             with self.subTest(width):
                 page = Still(self, self.cards(), width=width)
-                shown = "const b = document.getElementById('stepBack'); return !b.hidden && b.getClientRects().length > 0;"
+                shown = "const b = document.getElementById('stepBack'); return !b.hidden && !b.disabled && b.getClientRects().length > 0;"
                 page.press_card("w1")
                 self.assertFalse(page.run(shown), "in a tab of the browser")
-                page.run("Object.defineProperty(asApp, 'matches', { value: true }); drawStepBack();")
+                page.run("Object.defineProperty(asApp, 'matches', { value: true }); drawSteps();")
                 self.assertTrue(page.run(shown))
                 self.assertTrue(page.run("return document.documentElement.scrollWidth <= innerWidth;"))
                 page.click("#stepBack")
@@ -569,7 +569,7 @@ window.board.session = async ({ only }) => only ? { why: "" } : { why: "", turns
     def test_the_arrow_shows_only_while_it_leads_somewhere(self):
         page = Still(self, self.cards())
         page.run("Object.defineProperty(asApp, 'matches', { value: true });")
-        shown = "return !document.getElementById('stepBack').hidden;"
+        shown = "const b = document.getElementById('stepBack'); return !b.hidden && !b.disabled;"
         page.press_card("w4")
         self.assertTrue(page.run(shown))
         page.press_card("w4")
@@ -586,7 +586,7 @@ window.board.session = async ({ only }) => only ? { why: "" } : { why: "", turns
             page.run('selectCard("w%d");' % (n % 4 + 1))
         presses = 0
         while page.run(shown) and presses < 60:
-            page.run('const at = stepAt.step; document.getElementById("stepBack").click(); for (let n = 0; n < 40 && stepAt.step === at; n++) await new Promise(done => setTimeout(done, 10)); drawStepBack(); window.stuck = stepAt.step === at;')
+            page.run('const at = stepAt.step; document.getElementById("stepBack").click(); for (let n = 0; n < 40 && stepAt.step === at; n++) await new Promise(done => setTimeout(done, 10)); drawSteps(); window.stuck = stepAt.step === at;')
             self.assertFalse(page.run("return stuck;"), presses)
             presses += 1
         self.assertGreater(presses, 40)
@@ -623,9 +623,9 @@ class PencilTest(WaysCase):
                 page.click("#tab-needs-w3")
                 page.click("#reply-q2")
                 page.type("Not sent")
-                self.assertEqual(page.run(self.PENS), {}, "the open card has none")
+                self.assertEqual(page.run(self.PENS), {"w3": "Not sent yet"}, "the open card has it too")
                 close()
-                self.assertEqual(page.run(self.PENS), {"w3": "Unsent text"})
+                self.assertEqual(page.run(self.PENS), {"w3": "Not sent yet"})
                 page.run('tabs.w3 = "updates";')
                 page.press_card("w3")
                 page.wait(500)
@@ -635,7 +635,7 @@ class PencilTest(WaysCase):
                 self.assertEqual(page.run(self.PENS), {}, "cleared")
                 # A file, and the box of the card.
                 page.run('drafts["ask:w4"] = { reply: "", files: [{ id: "a.png", name: "a.png", type: "image/png", size: 9 }] }; render();')
-                self.assertEqual(page.run(self.PENS), {"w4": "Unsent text"})
+                self.assertEqual(page.run(self.PENS), {"w4": "Not sent yet"})
                 page.press_card("w4")
                 self.assertTrue(page.run('return document.getElementById("ask-w4").getClientRects().length > 0;'))
 
@@ -659,7 +659,7 @@ class PencilTest(WaysCase):
                 page.type("One more thing")
                 close()
                 page.wait(50)
-                self.assertEqual(page.run(self.PENS), {"w1": "Unsent text"})
+                self.assertEqual(page.run(self.PENS), {"w1": "Not sent yet"})
                 page.press_card("w1")
                 page.until('document.getElementById("reopentext-w1")')
                 self.assertEqual(page.run('return document.getElementById("reopentext-w1").value;'), "One more thing")
@@ -674,7 +674,7 @@ class PencilTest(WaysCase):
                 page.run('document.getElementById("remind-wait-w2").focus();')
                 page.type("a run")
                 close()
-                self.assertEqual(page.run(self.PENS), {"w2": "Unsent text"})
+                self.assertEqual(page.run(self.PENS), {"w2": "Not sent yet"})
 
     def test_what_can_be_sent_no_more_and_what_was_not_changed_show_none(self):
         items = [item("q1", "w1", kind="decision", status="closed"), item("q2", "w2", kind="decision", status="answered", reply="Left"), item("q3", "w3", kind="decision", options=["Left"]), item("q4", "w4", kind="decision", status="answered", reply="Left")]
@@ -682,27 +682,27 @@ class PencilTest(WaysCase):
         page.run("""drafts.q1 = { reply: "Too late", choice: "", files: [] };                                 // the ask is closed
 editing.add("q2"); drafts.q2 = { reply: "Left", choice: "", files: [] };                                     // opened to be changed, and as it went out
 editing.add("q4"); drafts.q4 = { reply: "Right", choice: "", files: [] };
-drafts.q3 = { reply: "", choice: "Left", files: [] };                                                        // a choice is no text
+drafts.q3 = { reply: "", choice: "", files: [] };
 drafts["toteam:w5"] = { reply: "The card's own words", was: "The card's own words", title: "Card w5", wasTitle: "Card w5", files: [] };
 render();""")
-        self.assertEqual(page.run(self.PENS), {"w4": "Unsent text"})
+        self.assertEqual(page.run(self.PENS), {"w4": "Not sent yet"})
         # A note that an ask holds, once its words differ from the agent's.
         page.run('drafts.q3.note = "As written"; drafts.q3.draft = JSON.stringify(["As written", null]); render();')
-        self.assertEqual(page.run(self.PENS), {"w4": "Unsent text"})
+        self.assertEqual(page.run(self.PENS), {"w4": "Not sent yet"})
         page.run('drafts.q3.note = "In my words"; render();')
-        self.assertEqual(page.run(self.PENS), {"w3": "Unsent text", "w4": "Unsent text"})
+        self.assertEqual(page.run(self.PENS), {"w3": "Not sent yet", "w4": "Not sent yet"})
         self.assertEqual(page.run('return unsentOn.get("w3");'), {"box": "note-q3", "tab": "needs", "panel": ""})
 
     def test_a_send_that_failed_and_a_reload(self):
         page = Still(self, self.cards())
         page.run('drafts["ask:w4"] = { reply: "", files: [], notSent: [{ said: "x", press: "p", at: 1, shown: { reply: "Not out" }, fromBox: { reply: "Not out", choice: "", files: [] } }] }; render();')
-        self.assertEqual(page.run(self.PENS), {"w4": "Unsent text"})
+        self.assertEqual(page.run(self.PENS), {"w4": "Not sent yet"})
         # A title being changed and the text of Remind me are there after a reload, with their pencil.
         page.run('delete drafts["ask:w4"]; window.noteBoxesOff = true; reminding.w2 = { due: "", waitingOn: "a run", edit: false, was: JSON.stringify({ due: "", waitingOn: "", edit: false }) }; state.streams.find(s => s.id === "w2").state = "idle"; renaming.w4 = "Another title"; render();')
-        self.assertEqual(page.run(self.PENS), {"w2": "Unsent text", "w4": "Unsent text"})
+        self.assertEqual(page.run(self.PENS), {"w2": "Not sent yet", "w4": "Not sent yet"})
         page.again()
         self.assertEqual(page.run("return [reminding.w2.waitingOn, renaming.w4, document.getElementById('rename-w4').value];"), ["a run", "Another title", "Another title"])
-        self.assertEqual(page.run(self.PENS), {"w2": "Unsent text", "w4": "Unsent text"})
+        self.assertEqual(page.run(self.PENS), {"w2": "Not sent yet", "w4": "Not sent yet"})
 
     def test_a_narrow_list_shows_it_too(self):
         page = Still(self, self.cards())
