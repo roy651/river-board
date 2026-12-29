@@ -227,7 +227,7 @@ class InvitesPageTest(InvitesPageCase):
         self.assertEqual(a.run("return copied"), [first])
         a.click('#serverPasses [id^="link-remove-"]')
         self.focus(a, "linkNo")
-        self.assertRegex(a.run('return document.querySelector("#teamServer #linkQuestion").textContent'), r"^Remove the link made on \d{4}-\d\d-\d\d\?The link stops working at once")
+        self.assertRegex(a.run('return document.querySelector("#teamServer #linkQuestion").textContent'), r"^Remove the link made on \d{4}-\d\d-\d\d \d\d:\d\d\?The link stops working at once")
         a.click("#linkGo")
         a.until('!document.getElementById("serverPasses") && !serverForm.made')
         self.assertEqual(self.hub.call("POST", "/api/teams", {"pass": first.rsplit("/", 1)[1][:-len(".open")], "team": "Shop", "name": "Kim"})[0], 410)
