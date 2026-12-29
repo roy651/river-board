@@ -397,12 +397,12 @@ def ignore_team_files(board_dir):
     """Adds the team's files to .claude/board/.gitignore, so a board kept in git never commits the token or notes."""
     path = board_dir / ".gitignore"
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = path.read_text(encoding="utf-8", errors="surrogateescape").splitlines()  # the person's own file, in whatever letters
     except OSError:
         lines = []
     missing = [name for name in TEAM_FILES if name not in lines]
     if missing:
-        path.write_text("\n".join(lines + missing) + "\n", encoding="utf-8")
+        path.write_text("\n".join(lines + missing) + "\n", encoding="utf-8", errors="surrogateescape")
 
 
 def only_to_send(item):
@@ -496,7 +496,10 @@ class TeamLink:
             except LocalFile:
                 pass  # there is a team.json: the threads read it again
             self.started = True
-        ignore_team_files(self.board_dir)  # on every start, so a board that joined under an older version is covered
+        try:
+            ignore_team_files(self.board_dir)  # on every start, so a board that joined under an older version is covered
+        except OSError as error:
+            print("The team's files are not in .gitignore: " + str(error), file=sys.stderr, flush=True)
         threading.Thread(target=self.receive, daemon=True).start()
         threading.Thread(target=self.send_loop, daemon=True).start()
         threading.Thread(target=self.cache_loop, daemon=True).start()
@@ -1143,7 +1146,7 @@ class TeamLink:
             try:
                 team = self.team()
                 off = team is None or self.removed()
-                if not off and not self.late.started:
+                if not off:
                     self.late.start()
             except LocalFile as error:
                 self.file_failed(error)
@@ -2703,23 +2706,26 @@ class TeamLink:
                 self.require_link()
             if card["data"].get("state") != "incoming" or team["role"] != "recipient":
                 raise Refused(409, "only an incoming note is taken")
-            at, where = now_text(), ""
-            if under:  # first, so a move the server refuses leaves the note as it was
-                writes, _ = move_under_writes(self.store.docs["streams"], card_id, under)
-                self.store.write(writes)
+            at, where, moves = now_text(), "", []
+            if under:
+                moves, _ = move_under_writes(self.store.docs["streams"], card_id, under)
                 where = " under " + label_of(self.store.get("streams", under)["data"])
             place = {} if under else self.place_of_taken(team, body)
             note = self.store.get("items", card_id)
             from_note = board_notes.taken_card(self.store.get("streams", card_id)["data"], note["data"] if note else None)
             if from_note.get("summary"):
                 from_note["team"] = {"theirs": {"summary": from_note["summary"]}}
-            self.store.write(close_note(card_id, "Taken", at) + [
-                {"op": "update", "collection": "streams", "doc_id": card_id, "data": dict({"state": "idle"}, **place, **from_note, **touched(at))},
-                talk(card_id, "you", "click", "Made it a card" + where, at)])
-            answer = self.place_of(card_id)
-        if not team.get("teamLeft"):
-            self.queue("/api/take", {"noteId": team["noteId"]})
-        return answer
+            # The outbox first, as in send, and the card in one write: work that failed leaves the note as it was, and can run again (files_tried).
+            told = None if team.get("teamLeft") else self.queue("/api/take", {"noteId": team["noteId"]})
+            try:
+                self.store.write(one_update_each(moves + close_note(card_id, "Taken", at) + [
+                    {"op": "update", "collection": "streams", "doc_id": card_id, "data": dict({"state": "idle"}, **place, **from_note, **touched(at))},
+                    talk(card_id, "you", "click", "Made it a card" + where, at)]))
+            except Exception:
+                if told:
+                    self.unqueue(told)
+                raise
+            return self.place_of(card_id)
 
     def place_of(self, card_id):
         """What the page says of a note that is a card now: its label, and where it is."""
@@ -2791,6 +2797,7 @@ class TeamLink:
             to_all = body.get("all") is True and not team.get("fyi") and len(team.get("to") or []) > 1
             # The outbox first, as in send.
             if team.get("fyi"):
+                self.remember_fyi({"id": client_id, "to": [team["from"]["id"]], "card": card_id, "title": board_notes.item_title(named), "at": now_text()})
                 # `answers` names the note to a hub that takes it (0.45.0); another hub, and an older board, go by the first line.
                 self.queue("/api/send", {"clientId": client_id, "to": [team["from"]["id"]], "text": named, "fyi": True, "answers": team["noteId"]}, card=card_id)
             else:
@@ -3319,7 +3326,7 @@ class TeamLink:
         """An answer to an FYI note comes to the card the note was sent from, as an open item with Got it: an idle card is the
         person's again, any other keeps its state, since it runs or waits for something else. False when there is no such card any
         more, or it is done or archived: the answer then gets a card of its own."""
-        sent = self.store.get("talk", "sent-" + note_id)
+        sent = self.line_of_sent(note_id)
         card = self.store.get("streams", sent["data"].get("stream")) if sent else None
         if card is None or card["data"].get("archived") or card["data"].get("state") in ("done", "incoming") or not board_waits.is_ordinary(card):
             return False
@@ -3331,6 +3338,10 @@ class TeamLink:
         self.store.write(state + [
                           {"op": "set", "collection": "items", "doc_id": ANSWER_PREFIX + note_id, "data": self.answer_item(ANSWER_PREFIX + note_id, card["id"], member, line, fyi=True)}, line])
         return True
+
+    def line_of_sent(self, note_id):
+        """The chat line of a note of the person's, on the card it went out from, or None. Words back on an FYI are a note too (reply)."""
+        return self.store.get("talk", "sent-" + note_id) or self.store.get("talk", "reply-" + note_id)
 
     def answer_item(self, item_id, card_id, member, line, title=None, **fields):
         """The open item for a teammate's words on the person's note, with those before it that the person has not read."""
@@ -3603,7 +3614,7 @@ class TeamLink:
 
             # The wait changes for those it goes to alone, and for them to what the person chose.
             before = {member["id"]: note["status"].get(member["id"]) for member in to}
-            signs = {member["id"]: dict(board_notes.no_sign(member["name"]), expects="answer") if waits else dict(before[member["id"]] or board_notes.no_sign(member["name"]), expects="nothing") for member in to}
+            signs = {member["id"]: dict(board_notes.no_sign(member["name"]), expects="answer", asked=note_id) if waits else dict(before[member["id"]] or board_notes.no_sign(member["name"]), expects="nothing") for member in to}
             note = dict(note, to=list({member["id"]: member for member in note["to"] + to}.values()), status=dict(note["status"], **signs), quiet=None)
             if waits:
                 note.update(ids=note["ids"] + [note_id], lastSign=at, onItsWay=True, stopped=None, refused=None, before={"id": note_id, "status": before})
@@ -3759,7 +3770,7 @@ class TeamLink:
         writes = []
         fields = dict({"state": "incoming", "archived": False}, **touched(at))
         if card is None:
-            sent = self.wait_of(note_id) or self.store.get("talk", "sent-" + note_id)
+            sent = self.wait_of(note_id) or self.line_of_sent(note_id)
             source = {"sentFrom": sent["data"]["stream"]} if sent and self.store.get("streams", sent["data"].get("stream")) else {}  # the finished card, which the page links to
             fields.update(title="Answer from " + member["name"], team=dict({"noteId": note_id, "role": "answers", "passedOn": None}, **source), order=next_order(self.store.docs["streams"]))
             writes += self.number(fields, None)

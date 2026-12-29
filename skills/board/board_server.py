@@ -2034,11 +2034,11 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("page") is not True and self.headers.get("Origin") is None:
                 raise Refused(403, "only the person passes a teammate's words on to an agent, on the board's page")
             return team.pass_on(body) if action == "passon" else board_team.files_tried(lambda: team.take_and_send(body))
-        if action in ("send", "reply", "done", "writeback"):  # each writes the outbox first, so nothing is done yet when a file fails
+        if action in ("send", "reply", "take", "done", "writeback"):  # each writes the outbox first, so nothing is done yet when a file fails
             return board_team.files_tried(lambda: getattr(team, action)(body))
         if action == "share" and body.get("answer") == "choose" and body.get("page") is not True and self.headers.get("Origin") is None:
             raise Refused(403, "only the person chooses which cards the team sees, on the board's page. A session has new-only and all")
-        if action in ("take", "share", "track", "untrack", "stopwaiting", "keepwaiting", "blockedby", "unblock"):
+        if action in ("share", "track", "untrack", "stopwaiting", "keepwaiting", "blockedby", "unblock"):
             return getattr(team, action)(body)
         if action == "visibility":
             return team.set_visibility(body)

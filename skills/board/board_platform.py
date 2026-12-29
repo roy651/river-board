@@ -588,11 +588,20 @@ def read_text(path, once=False):
     """A file's text. On Windows a file cannot be opened at the moment another thread or process swaps a new one into its
     place, so the read is tried again as long as replace is. A missing file raises FileNotFoundError at once. Any other error that
     stays is raised too: a caller must not take such a file for a missing one."""
+    return read_tried(lambda: path.read_text(encoding="utf-8"), once)
+
+
+def read_bytes(path):
+    """The same for a file that may hold more than text, or half a letter."""
+    return read_tried(path.read_bytes)
+
+
+def read_tried(read, once=False):
     for _ in range(REPLACE_TRIES - 1 if windows() and not once else 0):
         try:
-            return path.read_text(encoding="utf-8")
+            return read()
         except FileNotFoundError:
             raise
         except OSError:
             time.sleep(REPLACE_PAUSE)
-    return path.read_text(encoding="utf-8")
+    return read()
