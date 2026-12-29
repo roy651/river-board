@@ -619,7 +619,7 @@ def highest_install(project):
 def published_and_clone(project):
     """What the update check kept of the newest published river-board ({version, changelog} or None), and, for an agent that
     runs it from a git clone, {folder, version, commands}: the clone, the version in it now, and the two commands that
-    update it, or the one line that installed it (board_updates.install_line). Else None."""
+    update it, or what installed it: one line, and on Windows three, with `shell`, where they are typed. Else None."""
     adapter = agent.current()
     install = highest_install(project)
     if install or not adapter.RUNS_FROM_CLONE:
@@ -630,10 +630,11 @@ def published_and_clone(project):
     folder, base = found
     script = PLUGIN_ROOT / "skills" / "board" / "board.py"
     if board_updates.install_record(PLUGIN_ROOT).get("source") == board_updates.SOURCE:
-        commands = [board_updates.install_line(Path(folder), project, adapter.NAME)]
+        commands, shell = board_updates.update_lines(Path(folder), project, adapter.NAME), "Git Bash" if board_platform.windows() else ""
     else:
         commands = ["git -C " + board_platform.typed(Path(folder)) + " pull", board_platform.command_line(script, "init", "--agent", adapter.NAME, "--yes")]
-    return board_updates.published_at(base), {"folder": folder, "version": plugin_version(), "commands": commands}
+        shell = ""
+    return board_updates.published_at(base), dict({"folder": folder, "version": plugin_version(), "commands": commands}, **({"shell": shell} if shell else {}))
 
 
 def changelog(project, published):

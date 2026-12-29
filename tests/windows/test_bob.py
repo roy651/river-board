@@ -11,7 +11,9 @@ Run from the plugin folder:
 """
 
 import contextlib
+import functools
 import http.client
+import http.server
 import json
 import os
 import re
@@ -64,6 +66,36 @@ process.exit(require("child_process").spawnSync("python", given.length ? [fake, 
 WINDOW = """import json, os, sys
 with open(os.path.join(os.environ["FAKE_BOB"], "window.json"), "w") as file:
     json.dump({"terminal": sys.stdin.isatty() and sys.stdout.isatty(), "folder": os.getcwd()}, file)
+"""
+
+# Started in a console window of its own: runs a command there, waits until its output holds a question, and types the answer on the keyboard.
+TYPE = """import ctypes, json, subprocess, sys, time
+from ctypes import wintypes
+command, output, typed = json.loads(sys.argv[1])
+
+class Key(ctypes.Structure):
+    _fields_ = [("down", wintypes.BOOL), ("repeat", wintypes.WORD), ("key", wintypes.WORD), ("scan", wintypes.WORD), ("letter", wintypes.WCHAR), ("state", wintypes.DWORD)]
+
+class Record(ctypes.Structure):
+    _fields_ = [("kind", wintypes.WORD), ("key", Key)]
+
+kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel.GetStdHandle.restype = wintypes.HANDLE
+kernel.WriteConsoleInputW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Record), wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+keyboard = kernel.GetStdHandle(wintypes.DWORD(-10))
+with open(output, "wb") as screen:
+    child = subprocess.Popen(command, stdout=screen, stderr=subprocess.STDOUT)
+    while child.poll() is None and b"[Y/n]" not in open(output, "rb").read():
+        time.sleep(0.1)
+    time.sleep(0.5)
+    for letter in typed:
+        for down in (1, 0):
+            record = Record(1, Key(down, 1, 13 if letter == "\\r" else ord(letter.upper()), 0, letter, 0))
+            if not kernel.WriteConsoleInputW(keyboard, ctypes.byref(record), 1, ctypes.byref(wintypes.DWORD())):
+                screen.write(b"could not type")
+    code = child.wait()
+with open(output + ".code", "w") as file:
+    file.write(str(code))
 """
 
 
@@ -144,6 +176,20 @@ class Machine:
         payload = json.dumps(dict(given, session_id="0123456789abcdef0123456789abcdef", cwd=str(self.project), hook_event_name=event), ensure_ascii=False)
         return json.loads(self.start(["node", "-e", AS_BOB], json.dumps([command, str(self.project), payload]))[1])
 
+    def typed(self, line, answer):
+        """Runs a line in Git Bash in a console window, and types the answer to its question. Gives (exit code, all it printed)."""
+        output, script = self.root / "typed.txt", self.root / "type.py"
+        output.with_name("typed.txt.code").unlink(missing_ok=True)
+        script.write_text(TYPE, encoding="utf-8")
+        window = subprocess.Popen([sys.executable, str(script), json.dumps([[str(git_bash()), "-c", line], str(output), answer])], cwd=self.project, env=self.environment(),
+                                  creationflags=subprocess.CREATE_NEW_CONSOLE)
+        try:
+            window.wait(150)
+        except subprocess.TimeoutExpired:
+            subprocess.run(["taskkill", "/PID", str(window.pid), "/T", "/F"], capture_output=True)
+        code = output.with_name("typed.txt.code")
+        return int(code.read_text()) if code.is_file() else "no end", output.read_text(encoding="utf-8", errors="replace") if output.is_file() else "no output"
+
     def told(self, command, shell):
         """Types a command that the board told somebody, in PowerShell or in Git Bash."""
         return self.start(["powershell", "-NoProfile", "-Command", command + "; exit $LASTEXITCODE"] if shell == "powershell" else [str(git_bash()), "-c", command])
@@ -178,6 +224,11 @@ class Machine:
             if kept.is_file():
                 subprocess.run(["taskkill", "/PID", str(json.loads(kept.read_text())["pid"]), "/T", "/F"], capture_output=True)
         shutil.rmtree(self.root, ignore_errors=True)
+
+
+class Files(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
 
 
 def until(true, seconds):
@@ -347,8 +398,29 @@ class LineTest(unittest.TestCase):
         self.assertEqual((self.left(), self.machine.plugin.exists()), ([], False), said)
         self.assertTrue((self.machine.project / ".claude" / "board.json").is_file())
 
-    def test_the_three_lines_start_no_bob(self):
-        """Download, look, run, as the README says, here with a file in place of the download. A Bob that starts may update itself."""
+    def test_the_three_lines_of_the_readme(self):
+        """Each typed as it stands there, but that a server on this machine has the file. The last one asks, and the answer comes from the keyboard."""
+        lines = re.search(r"```\n(curl [^`]* -o [^`]*)```", (PLUGIN / "README.md").read_text(encoding="utf-8")).group(1).splitlines()
+        self.assertEqual(len(lines), 3)
+        with contextlib.closing(http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Files, directory=str(PLUGIN)))) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            address = re.search(r"https://\S+/main/", lines[0]).group(0)
+            code, said = self.machine.start([str(git_bash()), "-c", lines[0].replace(address, "http://127.0.0.1:" + str(server.server_address[1]) + "/")])
+            server.shutdown()
+        self.assertEqual((code, said), (0, ""))
+        self.assertEqual((self.machine.home / "river-board-install.sh").read_bytes(), SCRIPT.read_bytes())
+        code, said = self.machine.start([str(git_bash()), "-c", lines[1]])
+        self.assertEqual((code, said.replace("\r\n", "\n")), (0, SCRIPT.read_text(encoding="utf-8")))
+        for typed, wanted, words in (("n\r", 1, "Nothing was changed. Run the line again when you like."), ("\r", 0, 'The board "Dana\'s shop" is at http://')):
+            code, said = self.machine.typed(lines[2] + " --no-open", typed)
+            self.assertEqual((code, said.count("Go on? [Y/n]")), (wanted, 1), said)
+            self.assertIn(words, said)
+            self.assertEqual(self.machine.plugin.exists(), wanted == 0)
+        self.assertEqual(self.machine.start([str(git_bash()), "-c", "sh ~/river-board-install.sh --uninstall --yes"])[0], 0)
+        self.assertEqual((self.left(), self.machine.bobs_starts()), ([], []))
+
+    def test_the_line_run_from_a_file_starts_no_bob(self):
+        """A Bob that starts may update itself."""
         shutil.copy(SCRIPT, self.machine.home / "river-board-install.sh")
         run = [str(git_bash()), "-c", 'sh ~/river-board-install.sh --agent bob "$@"', "sh"]
         for options in (["--dry-run"], ["--yes", "--no-open"], ["--yes", "--no-open"]):

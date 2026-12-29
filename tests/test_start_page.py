@@ -298,6 +298,10 @@ class AgentsTest(StartTest):
         self.assertEqual({name: (row["found"], row["version"], row["signedIn"], row["connected"]) for name, row in rows.items()},
                          {"claude": (True, "2.1.358", True, False), "codex": (True, "0.180.0", False, False), "bob": (True, "2.2.0", None, False), "antigravity": (False, "", None, False)})
         self.assertNotIn(ACCOUNT, json.dumps(said))
+        shutil.rmtree(machine.root / "lib" / "node_modules" / "@ibm")
+        (machine.bin / "bob").unlink()
+        machine.script("bob", "exit 1")
+        self.assertEqual(machine.agents()["bob"]["problem"], "The board needs Bob 2.2 or later, and no file says which version this one is.")
         self.assertNotIn("Alice", json.dumps(said))
         self.assertEqual((rows["codex"]["signIn"], rows["antigravity"]["install"][:21]), ("codex login", "Install Antigravity's"))
 

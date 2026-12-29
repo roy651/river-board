@@ -157,7 +157,8 @@ def ask(adapter, driver, task, role, prompt, seconds):
             raise Failed(502, board_unable.in_a_sentence(adapter, why))
         raise Failed(502, name + " could not answer: " + board_unable.words_of(adapter, error.text)[:REASON_MAX].rstrip(".") + ".")
     except (AgentGone, OSError):
-        raise Failed(502, name + " ended before it answered. Try again.")
+        doubt = adapter.version_doubt() if hasattr(adapter, "version_doubt") else ""
+        raise Failed(502, (name + " ended before it answered. Try again. " + doubt).rstrip())
     finally:
         if not asked:
             driver.release_slot(slot)

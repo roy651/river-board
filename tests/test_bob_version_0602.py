@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -59,6 +60,16 @@ if [ -x "$basedir/node" ]; then
 else
   exec node  "$basedir/global/5/node_modules/@ibm/bob/dist/bob.js" "$@"
 fi
+"""
+# pnpm 12's script holds 150 lines before these.
+PNPM_12_SH = """#!/bin/sh
+basedir="$basedir_abs"
+if [ -x "$basedir/node" ]; then
+  exec "$basedir/node"  "$basedir_abs"/'../global/v11/b0d6/node_modules/@ibm/bob/dist/bob.js' "$@"
+else
+  exec node  "$basedir_abs"/'../global/v11/b0d6/node_modules/@ibm/bob/dist/bob.js' "$@"
+fi
+# cmd-shim-target={target}
 """
 YARN_CMD = """@"%~dp0..\\Data\\global\\node_modules\\.bin\\bob.cmd"   %*
 """
@@ -119,6 +130,10 @@ class ReadTest(Place):
                     self.package(modules, "2.1.0")
                 self.assertEqual(agent_bob.version_in_files(self.command(text, name)), "2.1.0")
 
+    def test_the_script_of_pnpm_11_and_later(self):
+        program = self.package("global/v11/b0d6/node_modules", "1.9.3")
+        self.assertEqual(agent_bob.version_in_files(self.command(PNPM_12_SH.format(target=program))), "1.9.3")
+
     def test_the_two_scripts_of_yarn(self):
         self.package("Data/global/node_modules", "2.0.9")
         self.command(YARN_INNER_CMD, "bob.cmd", "Data/global/node_modules/.bin")
@@ -127,13 +142,28 @@ class ReadTest(Place):
     def test_what_is_no_package_of_bob_gives_nothing(self):
         other = self.package("lib/node_modules", "3.0.0", "some-other-bob")
         around = self.command("#!/bin/sh\nexec /usr/bin/env node \"$BOB_PLACE\" \"$@\"\n", "around")
-        turning = self.command("#!/bin/sh\nexec \"$basedir/turning\" \"$@\"\n", "turning")
         broken = self.package("broken/node_modules")
         (broken.parents[1] / "package.json").write_text("{")
-        for executable in (str(other), around, turning, str(broken), str(self.root / "gone"), str(self.bin)):
+        for executable in (str(other), around, str(broken), str(self.root / "gone"), str(self.bin)):
             with self.subTest(executable):
                 self.assertEqual(agent_bob.version_in_files(executable), "")
         self.assertFalse(self.starts.exists())
+
+    def test_a_script_that_names_itself_comes_to_an_end(self):
+        turning, found = self.command("#!/bin/sh\nexec \"$basedir/bob\" \"$@\"\n"), []
+        look = threading.Thread(target=lambda: found.append(agent_bob.version_in_files(turning)), daemon=True)
+        look.start()
+        look.join(10)
+        self.assertEqual(found, [""])
+
+    def test_a_program_one_may_not_look_at(self):
+        """Path.is_file raises there before Python 3.14, and took the other agents of the machine with it."""
+        closed = self.package("closed/node_modules").parents[1]
+        closed.chmod(0)
+        self.addCleanup(closed.chmod, 0o755)
+        for named in (str(closed / "dist" / "bob.js"), "/" + "x" * 5000 + "/bob.js"):
+            with self.subTest(named[:40]):
+                self.assertEqual(agent_bob.version_in_files(self.command('#!/bin/sh\nexec "' + named + '" "$@"\n')), "")
 
 
 class SaidTest(Place):
@@ -148,13 +178,14 @@ class SaidTest(Place):
     def test_the_installer_and_the_board(self):
         with self.bob("2.2.0"):
             one = board_install.Found("bob")
-            self.assertEqual((one.shown, one.too_old, one.cannot_run, agent_bob.drive_problem()), ("IBM Bob 2.2.0", False, "", ""))
+            self.assertEqual((one.shown, one.too_old, one.cannot_run, one.doubt, agent_bob.drive_problem()), ("IBM Bob 2.2.0", False, "", "", ""))
 
     def test_a_version_nobody_can_read_does_not_stand_in_the_way(self):
         """The board asks Bob itself at the first turn (board_driver.py, `initialize`)."""
         with self.found(self.command(NOBODYS.format(starts=self.starts))):
             one = board_install.Found("bob")
             self.assertEqual((one.shown, one.too_old, one.cannot_run, agent_bob.drive_problem()), ("IBM Bob (its version is not known)", False, "", ""))
+            self.assertEqual(one.doubt, "The board needs Bob 2.2 or later, and no file says which version this one is.")
 
     def test_the_board_wants_a_newer_one_than_the_installer(self):
         with self.bob("2.1.0"):

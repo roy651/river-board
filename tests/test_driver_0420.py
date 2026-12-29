@@ -635,6 +635,13 @@ class StopTest(DriverTest):
         self.answer(ask, "Try again")
         self.closed(note)
 
+    def test_a_bob_that_only_ends_and_whose_version_nobody_knows(self):
+        """As a Bob 1 does, which does not know `acp`, behind a command from which no package is found."""
+        (self.bob / "bin" / "bob").write_text("#!/bin/sh\nexit 1\n")
+        self.note("Hello?")
+        _, item = self.the_ask("Bob could not finish")
+        self.assertTrue(item["blocks"][0]["v"].endswith("Bob did not start: the program ended. The board needs Bob 2.2 or later, and no file says which version this one is."), item["blocks"])
+
     def test_the_limit_of_turns_an_hour(self):
         self.switch(True, turnsPerHour=2)
         self.closed(self.note("One"))

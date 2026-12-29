@@ -136,10 +136,12 @@ class LineTest(unittest.TestCase):
 teamForm.made = { link: "%s", line: "%s", invite: { name: "Mia", expiresAt: "2026-12-31T00:00:00Z" } };
 const box = document.createElement("div"); box.append(...adminParts()); const shown = [...box.querySelectorAll(".codebox pre")].map(p => p.textContent);
 box.querySelector(".codebox .copy").click(); const copied = teamForm.made.copied;
+const windows = [...box.querySelectorAll(".hint")].find(h => h.textContent.startsWith("On Windows")), to = windows && windows.querySelector("a").href;
 teamForm.made = { link: "x", line: null, invite: { name: "Mia", expiresAt: "2026-12-31T00:00:00Z" } };
-finish({ shown, copied, bare: adminParts().filter(p => p.matches(".codebox")).length });
+finish({ shown, copied, to, bare: adminParts().filter(p => p.matches(".codebox")).length });
 """ % (link, board_join.install_line(link)), ["--virtual-time-budget=20000"])
         self.assertEqual((result["shown"], result["copied"], result["bare"]), ([board_join.install_line(link), link], True, 1))
+        self.assertEqual(result["to"], board_updates.ON_WINDOWS)
 
 
 class AddedTest(unittest.TestCase):

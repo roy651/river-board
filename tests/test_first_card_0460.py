@@ -91,6 +91,16 @@ finish({ published: updateState(ping("0.46.0", "0.47.0"), "0.46.0"), installed: 
         self.assertTrue(result["published"]["tip"].endswith("run in a terminal: " + line))
         self.assertIn("river-board 0.47.0 is installed and this board's server runs 0.46.0.", result["installed"]["more"])
 
+    def test_on_windows_the_dot_gives_three_lines(self):
+        lines = ["curl x -o f", "less f", "cd /work && sh f --agent bob"]
+        result = self.probe("""
+const ping = (version, published) => ({ version: "0.46.0", published, clone: { folder: "/app", version, commands: %s, shell: "Git Bash" } });
+finish({ published: updateState(ping("0.46.0", "0.47.0"), "0.46.0"), installed: updateState(ping("0.47.0", "0.47.0"), "0.46.0") });
+""" % json.dumps(lines))
+        self.assertEqual((result["published"]["commands"], result["installed"]["commands"]), (lines, lines))
+        self.assertIn("To update, run these three, one after the other, in Git Bash.", result["published"]["more"])
+        self.assertIn("river-board 0.47.0 is installed and this board's server runs 0.46.0. Run these three, one after the other, in Git Bash.", result["installed"]["more"])
+
 
 class AgentLookTest(unittest.TestCase):
     """The server looks at the version of the home session's Bob, and tells the page."""

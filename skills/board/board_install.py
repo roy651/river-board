@@ -152,7 +152,8 @@ class Found:
         numbers = tuple(int(part) for part in self.version.split(".") if part)
         self.too_old = bool(numbers) and numbers < getattr(self.adapter, "MIN_VERSION", ())
         self.cannot_run = self.adapter.drive_problem() if self.adapter.DRIVE_COMMAND and not self.too_old else ""
-        self.shown = self.adapter.DISPLAY_NAME + (" " + self.version if self.version else " (its version is not known)" if hasattr(self.adapter, "version_in_files") else "")
+        self.doubt = self.adapter.version_doubt() if hasattr(self.adapter, "version_doubt") else ""
+        self.shown = self.adapter.DISPLAY_NAME + (" " + self.version if self.version else " (its version is not known)" if self.doubt else "")
 
     def update_words(self):
         oldest = ".".join(str(part) for part in self.adapter.MIN_VERSION)
@@ -468,7 +469,7 @@ class Plan:
         its warning, which comes last."""
         lines = ["River Board " + named(COPY, self.commit) + ": a page on this machine with a card for each piece of work you give your agent.",
                  "Found: " + listed([one.shown for one in self.usable] + ["Python " + platform.python_version()]) + "."
-                 + "".join(" " + one.update_words() for one in self.old) + "".join(" " + one.cannot_run + "." for one in self.usable if one.cannot_run)]
+                 + "".join(" " + one.update_words() for one in self.old) + "".join(" " + one.cannot_run + "." for one in self.usable if one.cannot_run) + "".join(" " + one.doubt for one in self.usable if one.doubt)]
         files = ([] if self.kept else ["its files to " + tilde(self.app) + (" (now " + named(self.plugin, commit_of(repository_in(self.app))) + ")" if self.record else "")])
         files += [CONNECTS[one.name] + " to " + listed([tilde(path) for path in places(one.name, self.folder_for(one))]) for one in self.connect]
         if self.hooked and files:
@@ -522,7 +523,7 @@ def install(args):
     if plan.writes and not args.yes:
         answer = ask("Go on? [Y/n]")
         if answer is None:
-            raise Stop("Nothing was changed: there is no terminal here to ask you. To go on, end the line with: sh -s -- --yes")
+            raise Stop("Nothing was changed: there is no terminal here to ask you. To go on without the question, add --yes to the options of the line.")
         if answer not in ("", "y", "yes"):
             raise Stop(LATER)
     icon = wants_icon(plan)
@@ -602,7 +603,7 @@ def show_board(plan, plugin, adapter):
     address, opened = open_board(plugin, plan.place, adapter, plan.args.no_open)
     print('The board "' + title + '" is ' + ("open in your browser: " if opened else "at ") + address)
     if new and adapter.DRIVE_COMMAND and not any(one.cannot_run for one in plan.usable if one.adapter is adapter):
-        print("Go on there: write your first card. " + adapter.SHORT_NAME + " answers on it.")
+        print("Go on there: write your first card. " + adapter.SHORT_NAME + " answers on it" + (", if it is new enough." if any(one.doubt for one in plan.usable if one.adapter is adapter) else "."))
     elif new:
         print("Next, " + adapter.FIRST_STEPS + ".")
     print("To open it another time, run the same line in this folder" + (", or type " + adapter.BOARD_COMMAND + " in " + adapter.DISPLAY_NAME if adapter else "") + ". The line also updates River Board.")
@@ -650,7 +651,7 @@ def uninstall(args):
             return 0
         answer = "y" if args.yes else ask("Take River Board out? [y/N]")
         if answer is None:
-            raise Stop("Nothing was changed: there is no terminal here to ask you. To go on, end the line with: sh -s -- --uninstall --yes")
+            raise Stop("Nothing was changed: there is no terminal here to ask you. To go on without the question, add --yes to the options of the line.")
         if answer not in ("y", "yes"):
             raise Stop(LATER)
         let_turns_end([project for project, _ in running_boards(plugin)], asks=not args.yes)
@@ -724,7 +725,7 @@ def main():
     try:
         if os.environ.get(board_hooks.DRIVEN_VARIABLE):
             raise Stop("Nothing was changed: the board runs this turn, and the installer would end the board's server and this turn with it. "
-                       "The person has to run it in a terminal of their own: " + board_updates.INSTALL_LINE)
+                       "The person has to run it in a terminal of their own: " + board_updates.how_to_install())
         if args.join:
             if args.uninstall:
                 raise Stop("Nothing was changed: --uninstall and --join do not go together.")

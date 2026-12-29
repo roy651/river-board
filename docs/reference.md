@@ -62,7 +62,7 @@ A git clone of yours is never pulled: the page shows its commands. The request h
 a failure. The dot says a newer version is published and gives the two commands, with a copy button in What's new:
 `git -C <clone> pull` and `python3 <board.py> init --agent <agent> --yes`. After the pull it gives the second one until the
 server runs the new version. Nothing is pulled by itself. For the folder `install.sh` keeps (`~/.river-board/app`) the dot gives
-one line in place of the two: the one that installed it, with this board's folder in front and `--agent` for the board's agent, so
+one line in place of the two, on Windows the three of [On Windows](#on-windows): what installed it, with this board's folder in front and `--agent` for the board's agent, so
 that an update connects no other. An empty file `check_updates_off` in the shared folder (see [Files](#files)) turns the
 check off there.
 
@@ -480,7 +480,7 @@ Tried on a Windows machine with a stand-in for IBM Bob, not with Bob itself. The
 - Install first: [Git for Windows](https://git-scm.com/download/win), Python 3.9 or later from [python.org](https://www.python.org/downloads) with "Add python.exe to PATH" ticked,
   and Bob's shell, whose `bob` command has to answer in a new terminal. For recurring cards and the time of the morning digest also `py -m pip install tzdata`.
 - On a company's machine, ask first whether you may install River Board and Bob's shell there.
-- Then download the script, look at it (`q` ends that), and run it. In Git Bash, in your project's folder (`cd /c/Users/...`):
+- Then download the script, look at it, and run it, one line after the other. The file starts with `#!/bin/sh`: when a web page stands in it, stop there. `q` ends the look. In Git Bash, in your project's folder (`cd /c/Users/...`):
 
   ```
   curl -fsSL https://raw.githubusercontent.com/roy651/river-board/main/install.sh -o ~/river-board-install.sh
@@ -488,7 +488,7 @@ Tried on a Windows machine with a stand-in for IBM Bob, not with Bob itself. The
   sh ~/river-board-install.sh --agent bob
   ```
 
-  The options of the table above go behind the last line. `--agent bob` is there since Codex's part needs a link, which Windows lets few people make.
+  The options of the table above go behind the last line, but `--uninstall` stands alone: `sh ~/river-board-install.sh --uninstall`. `--agent bob` is there since Codex's part needs a link, which Windows lets few people make.
   PowerShell and cmd have no `sh`. After the install you can use any of them. For an update, the three lines again.
 - Bob updates itself when it starts in a terminal and you are signed in, unless its setting "Enable auto-updates" or your company's says otherwise. Sign in on the
   board opens it like that. The installer does not start Bob: it reads the version from the files of Bob's package. For a card the board runs `bob acp`, which
@@ -1526,7 +1526,7 @@ approval settings do not allow.** The i beside a Bob session's tab says so too.
 
 The board's server runs Bob's turns itself (`board_driver.py`, over `bob acp`), on every board with a Bob session. It needs Bob
 Shell 2.2.0 or later: the server reads the version from the files of Bob's package when it starts, and again every two minutes while Bob is older or
-missing. When no file tells the version, Bob itself says it at the first turn. Until then Bob reads your cards at its next prompt, and the page says why. As long as a board whose home session is Bob
+missing. When no file tells the version, the installer and the start page say so, and Bob itself tells it at the first turn. A Bob 1 cannot, and ends: the ask then says which version the board needs. Until then Bob reads your cards at its next prompt, and the page says why. As long as a board whose home session is Bob
 has no card, the form for the first one is open.
 
 The settings that cost money, start an agent or let one work without asking are yours alone: "Bob works without asking (risky)", "Antigravity works without asking (risky)", "Codex works without asking (risky)", "Explain with" and "Overview in the morning digest". The server refuses a session's write to them, and a restored snapshot keeps the values this

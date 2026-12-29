@@ -9,6 +9,7 @@ Run from the plugin folder:
 """
 
 import fcntl
+import io
 import json
 import os
 import pty
@@ -36,6 +37,7 @@ sys.path.insert(0, str(PLUGIN / "skills" / "board"))
 import agent_bob  # noqa: E402
 import agent_codex  # noqa: E402
 import board_install  # noqa: E402
+import board_launcher  # noqa: E402
 import board_server  # noqa: E402
 import board_updates  # noqa: E402
 
@@ -226,7 +228,7 @@ class InstallTest(unittest.TestCase):
         before = machine.files()
         code, said = machine.run()
         self.assertEqual((code, machine.changed(before)), (1, []))
-        self.assertTrue(said.strip().endswith("To go on, end the line with: sh -s -- --yes"), said)
+        self.assertTrue(said.strip().endswith("To go on without the question, add --yes to the options of the line."), said)
 
     def test_enter_installs_and_opens_a_board_of_the_folder(self):
         machine = Machine(self)
@@ -474,6 +476,9 @@ class InstallTest(unittest.TestCase):
         code, said = machine.run("--yes")
         self.assertEqual((code, machine.bobs_starts()), (0, []), said)
         self.assertIn("Found: IBM Bob (its version is not known) and Python", said)
+        self.assertIn(". The board needs Bob 2.2 or later, and no file says which version this one is.", said)
+        shutil.rmtree(machine.project / ".claude")
+        self.assertIn("Go on there: write your first card. Bob answers on it, if it is new enough.", machine.run("--yes")[1])
 
     def test_claude_code_installs_its_own_plugin(self):
         machine = Machine(self, agents=())
@@ -742,6 +747,24 @@ class ScriptTest(unittest.TestCase):
         self.assertEqual({option for option in re.findall(r"^#   (--[a-z-]+)", SCRIPT.read_text(), re.M) if option not in shown}, set())
         self.assertIn(board_updates.INSTALL_LINE, SCRIPT.read_text())
         self.assertIn(board_updates.INSTALL_LINE, (PLUGIN / "README.md").read_text())
+
+    def test_on_windows_it_is_three_steps_everywhere(self):
+        """Download, look, run, as the README has them. The pipe is for the Mac and Linux, and for an invite, which can go to anybody."""
+        steps = re.search(r"```\n(curl [^`]* -o [^`]*)```", (PLUGIN / "README.md").read_text()).group(1).splitlines()
+        address = "https://github.com/roy651/river-board/blob/main/docs/reference.md#on-windows"
+        with mock.patch.object(board_updates.board_platform, "windows", return_value=True), mock.patch.dict(os.environ, {"HOME": "/home/avery"}):
+            self.assertEqual(board_updates.install_lines("--agent bob"), steps)
+            self.assertEqual(board_updates.update_lines(Path("/home/avery/.river-board/app"), "/work/my shop", "bob"), steps[:2] + ["cd '/work/my shop' && " + steps[2]])
+            self.assertIn("Install it again: in Git Bash, as " + address + " says.", board_launcher.script_text(PLUGIN))
+            compile(board_launcher.script_text(PLUGIN).split("\n", 1)[1], "river-board.cmd", "exec")
+            said = io.StringIO()
+            with mock.patch.dict(os.environ, {board_install.board_hooks.DRIVEN_VARIABLE: "/work"}), mock.patch.object(sys, "argv", ["install.sh", "--yes"]), mock.patch.object(sys, "stdout"), mock.patch.object(board_install.board_platform, "utf8_console"), \
+                    mock.patch.object(sys, "stderr", said):
+                self.assertEqual(board_install.main(), 1)
+            self.assertIn("in a terminal of their own: in Git Bash, as " + address + " says.", said.getvalue())
+        self.assertIn(address.split("/main/")[1], (PLUGIN / "INSTALL.md").read_text())
+        users = {path.name for path in (PLUGIN / "skills" / "board").glob("*.py") if re.search(r"\bINSTALL_LINE\b", path.read_text(encoding="utf-8"))}
+        self.assertEqual(users, {"board_updates.py", "board_join.py"})
 
     def test_not_as_the_system(self):
         with mock.patch.object(os, "geteuid", return_value=0), mock.patch.dict(os.environ, {"SUDO_USER": "dana"}), mock.patch.object(sys, "argv", ["install.sh", "--yes"]), \

@@ -44,6 +44,10 @@ CHANGELOG_MAX = 256 * 1024
 GIT_SECONDS = 5
 SOURCE = "https://github.com/roy651/river-board"
 INSTALL_LINE = "curl -fsSL " + RAW_HOST + "/roy651/river-board/main/install.sh | sh"
+# On Windows, in Git Bash, the person downloads the script, looks at it and runs it: three lines, one after the other.
+SCRIPT_KEPT = "~/river-board-install.sh"
+INSTALL_STEPS = ["curl -fsSL " + RAW_HOST + "/roy651/river-board/main/install.sh -o " + SCRIPT_KEPT, "less " + SCRIPT_KEPT, "sh " + SCRIPT_KEPT]
+ON_WINDOWS = "https://github.com/roy651/river-board/blob/main/docs/reference.md#on-windows"
 INSTALL_RECORD = ".river-board-install.json"   # in the folder install.sh keeps: its source, commit and files (board_install.py)
 VERSION = re.compile(r"\d+(\.\d+)*")
 
@@ -103,11 +107,23 @@ def install_record(plugin_root):
     return record if isinstance(record, dict) else {}
 
 
-def install_line(folder, project, agent_name):
-    """The line that updates the folder install.sh keeps, and moves this project's board to the new version. It names the
+def install_lines(options, before=""):
+    """What the person types to install or update with these options, `before` in front of what runs: one line, on Windows three."""
+    if board_platform.windows():
+        return [*INSTALL_STEPS[:2], before + INSTALL_STEPS[2] + " " + options]
+    return [before + INSTALL_LINE + " -s -- " + options]
+
+
+def how_to_install():
+    """The same in a sentence that has no room for three lines."""
+    return "in Git Bash, as " + ON_WINDOWS + " says." if board_platform.windows() else INSTALL_LINE
+
+
+def update_lines(folder, project, agent_name):
+    """What updates the folder install.sh keeps, and moves this project's board to the new version. It names the
     board's agent, so that an update connects no other one."""
     place = "" if folder == Path.home() / ".river-board" / "app" else " --app " + shlex.quote(str(folder))
-    return "cd " + shlex.quote(str(project)) + " && " + INSTALL_LINE + " -s -- --agent " + agent_name + place
+    return install_lines("--agent " + agent_name + place, "cd " + shlex.quote(str(project)) + " && ")
 
 
 @functools.lru_cache(maxsize=None)

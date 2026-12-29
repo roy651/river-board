@@ -7533,17 +7533,17 @@ function versionAbove(a, b) {
 // served by (reload the page), Claude Code installed a newer one than the server runs (reload the sessions), or the
 // marketplace publishes a newer one than is installed (update). `tip` shows on hover, `more` in What's new.
 // A board that runs from a git clone (Codex, IBM Bob) has no installed version: `clone` is {folder, version, commands}, and
-// the two commands update it, or the one line that installed it.
+// the two commands update it, or the one line that installed it. On Windows those are three lines, and `shell` says where they are typed.
 function cloneState(p) {
-  const clone = p.clone, commands = clone.commands, connect = commands[commands.length - 1];
+  const clone = p.clone, commands = clone.commands, connect = clone.shell ? commands : commands.slice(-1), three = "these three, one after the other, in " + clone.shell;
   if (versionAbove(p.published, clone.version)) {
-    const tip = "river-board " + p.published + " is published. To update, run in a terminal: " + commands.join(", then ");
-    return { kind: "published", version: p.published, tip, more: "river-board " + p.published + " is published, and this board runs " + p.version + ". To update, run " + (commands.length > 1 ? "these two" : "this line") + " in a terminal.", commands };
+    const tip = "river-board " + p.published + " is published. To update, run in " + (clone.shell || "a terminal") + ": " + commands.join(", then ");
+    return { kind: "published", version: p.published, tip, more: "river-board " + p.published + " is published, and this board runs " + p.version + ". To update, run " + (clone.shell ? three : (commands.length > 1 ? "these two" : "this line") + " in a terminal") + ".", commands };
   }
   if (versionAbove(clone.version, p.version)) {
-    const where = commands.length > 1 ? "in your clone" : "installed";
-    const tip = "river-board " + clone.version + " is " + where + ": run " + connect;
-    return { kind: "sessions", version: clone.version, tip, more: "river-board " + clone.version + " is " + where + " and this board's server runs " + p.version + ". Run this in a terminal. The server moves to the new version at the next board command.", commands: [connect] };
+    const where = commands.length > 1 && !clone.shell ? "in your clone" : "installed";
+    const tip = "river-board " + clone.version + " is " + where + ": run " + connect.join(", then ");
+    return { kind: "sessions", version: clone.version, tip, more: "river-board " + clone.version + " is " + where + " and this board's server runs " + p.version + ". Run " + (clone.shell ? three : "this in a terminal") + ". The server moves to the new version at the next board command.", commands: connect };
   }
   return null;
 }
@@ -7655,6 +7655,13 @@ window.fetch = (...call) => {
   return plainFetch(...call).finally(() => { callsOpen--; callEndedAt = Date.now(); });
 };
 // The box of a link that was just made. `copied` is noted for reloadWaitsFor, by the button or by hand.
+// Nobody knows here which machine the invited person has.
+function onWindowsHint() {
+  const hint = el("div", "hint", "On Windows they do it in three steps, and put --join and the link behind the last one: "), link = el("a", null, "On Windows");
+  link.href = "https://github.com/roy651/river-board/blob/main/docs/reference.md#on-windows"; link.target = "_blank"; link.rel = "noopener noreferrer";
+  hint.append(link, ".");
+  return hint;
+}
 function linkBox(made) {
   const box = codeBox({ t: "code", v: made.link }), copied = () => { (made.copiedFor || made).copied = true; };
   box.querySelector(".copy").addEventListener("click", copied); box.addEventListener("copy", copied);
@@ -11970,7 +11977,7 @@ function adminParts() {
   });
   const row = el("div", "row"); row.append(name, role, make); parts.push(row);
   if (teamForm.made) {
-    if (teamForm.made.line) parts.push(el("div", "hint", "For somebody without River Board: they run this line in their project's folder. It installs River Board and joins the team."), linkBox({ link: teamForm.made.line, copiedFor: teamForm.made }), el("div", "hint", "For somebody who has a board already, the link alone:"));
+    if (teamForm.made.line) parts.push(el("div", "hint", "For somebody without River Board: they run this line in their project's folder. It installs River Board and joins the team."), linkBox({ link: teamForm.made.line, copiedFor: teamForm.made }), onWindowsHint(), el("div", "hint", "For somebody who has a board already, the link alone:"));
     parts.push(linkBox(teamForm.made), el("div", "hint", "One use, for " + teamForm.made.invite.name + ", until " + showTime(teamForm.made.invite.expiresAt, "day") + ". They join with it on their board: +, Join a team. Or with board.py team join."));
   }
   return parts;

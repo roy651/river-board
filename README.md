@@ -40,7 +40,7 @@ less ~/river-board-install.sh
 sh ~/river-board-install.sh --agent bob
 ```
 
-The same three update River Board. On a company's machine, ask first whether you may install it. Bob updates itself when it
+The file starts with `#!/bin/sh`. When a web page stands in it, stop there. The same three update River Board, and `sh ~/river-board-install.sh --uninstall` takes it out. On a company's machine, ask first whether you may install it. Bob updates itself when it
 starts in a terminal, also when the board's Sign in opens it there. The installer does not start it. It was tried on Windows with a stand-in for Bob. See [On Windows](docs/reference.md#on-windows).
 
 **All your boards on one page**: type `river-board`, or open River Board's icon, which the installer offers to make. The page shows each

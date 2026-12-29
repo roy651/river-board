@@ -66,7 +66,7 @@ copy = {copy}
 if not os.path.isfile(copy + "/{skill}/board_start.py"):  # with Claude Code alone, River Board is where Claude Code keeps it
     copy = subprocess.run([sys.executable, "-I", "-c", {newest_copy}], capture_output=True, text=True).stdout.strip()
 if not os.path.isfile(copy + "/{skill}/board_start.py"):
-    sys.exit("River Board's files are not on this machine any more. Install it again, in Git Bash: {install}")
+    sys.exit("River Board's files are not on this machine any more. Install it again: {install}")
 script = copy + "/{skill}/" + ("board.py" if sys.argv[1:] else "board_start.py")
 sys.argv[0] = script
 sys.path.insert(0, os.path.dirname(script))
@@ -107,7 +107,7 @@ def windows_script(plugin):
     """cmd reads its line in the machine's old code page, so the home folder, whose name can have any letters, is not written out there."""
     import board_updates
     python = re.sub("^" + re.escape(str(Path.home())), lambda _: "%USERPROFILE%", sys.executable)
-    return WINDOWS_SCRIPT.format(python=python, copy=repr(str(plugin)), skill=SKILL, newest_copy=repr(agent.AGENTS["claude"].NEWEST_COPY), install=board_updates.INSTALL_LINE)
+    return WINDOWS_SCRIPT.format(python=python, copy=repr(str(plugin)), skill=SKILL, newest_copy=repr(agent.AGENTS["claude"].NEWEST_COPY), install=board_updates.how_to_install())
 
 
 def script_text(plugin):
@@ -123,7 +123,7 @@ def script_text(plugin):
     # An update from a board's page can have a shorter PATH than the install had, so what was found before stays while it is there.
     folders = os.pathsep.join(dict.fromkeys(str(folder) for folder in usual + found + [folder for folder in before if os.path.isdir(folder)]))
     return SCRIPT.format(copy=shlex.quote(str(plugin)), folders=shlex.quote(folders), from_icon=FROM_ICON, skill=SKILL, start=shlex.quote(START),
-                         newest_copy=shlex.quote(agent.AGENTS["claude"].NEWEST_COPY), install=board_updates.INSTALL_LINE)
+                         newest_copy=shlex.quote(agent.AGENTS["claude"].NEWEST_COPY), install=board_updates.how_to_install())
 
 
 def tilde(path):

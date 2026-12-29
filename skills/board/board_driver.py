@@ -637,7 +637,8 @@ class Session:
                 print("The board's turn of " + self.name + " failed: " + repr(error), file=sys.stderr, flush=True)
             self.disconnect()
             if turn is None:
-                self.hold(waiting, "failed", self.adapter.SHORT_NAME + " did not start: " + str(error) + ".")
+                doubt = self.adapter.version_doubt() if hasattr(self.adapter, "version_doubt") else ""
+                self.hold(waiting, "failed", (self.adapter.SHORT_NAME + " did not start: " + str(error) + ". " + doubt).rstrip())
             elif self.driver.cut_off(self, waiting) and not turn.started:
                 return 1
             elif turn.started:

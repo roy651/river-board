@@ -391,8 +391,8 @@ def version_of(text):
 
 PACKAGES = ("@ibm/bob", "bobshell")     # npm's name of Bob's shell, and the one it had until 2.0.6
 # In the small script a package manager writes for `bob`, on Windows always and with pnpm elsewhere too: the program it starts, from the
-# script's own folder or by its full path. Yarn's names a second such script.
-BEHIND = re.compile(r'"(?:(?:%~?dp0%?|\$basedir)(?P<beside>[^"]*)|(?P<full>/[^"]*|[A-Za-z]:[^"]*))"')
+# script's own folder or by its full path. Yarn's names a second such script. pnpm 11 and later say the full path in the last line.
+BEHIND = re.compile(r'"(?:(?:%~?dp0%?|\$basedir)(?P<beside>[^"]*)|(?P<full>/[^"]*|[A-Za-z]:[^"]*))"|^# cmd-shim-target=(?P<target>.+)$', re.MULTILINE)
 SCRIPT_MAX = 20000
 
 
@@ -419,10 +419,18 @@ def program_behind(script):
     except OSError:
         return None
     for named in BEHIND.finditer(text):
-        path = Path(named["full"] or str(script.parent) + "/" + named["beside"].replace("\\", "/").lstrip("/"))
-        if path.stem.lower() == "bob" and path.is_file():
+        path = Path(named["full"] or named["target"] or str(script.parent) + "/" + named["beside"].replace("\\", "/").lstrip("/"))
+        if path.stem.lower() == "bob" and os.path.isfile(path):   # Path.is_file raises for a folder one may not read, before Python 3.14
             return path
     return None
+
+
+def version_doubt():
+    """What the person has to know where no file tells the version, or "". The board finds out when it starts Bob, and a Bob 1 only ends then."""
+    executable = cli_executable()
+    if not executable or version_of(version_in_files(executable)):
+        return ""
+    return "The board needs Bob " + ".".join(map(str, DRIVE_MIN_VERSION)) + " or later, and no file says which version this one is."
 
 
 def version_line():

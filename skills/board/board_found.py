@@ -157,7 +157,7 @@ def find_place(entry, project):
 
 def install_line(folder, adapter):
     """The installer's line, in this folder."""
-    return board_updates.install_line(Path.home().joinpath(*APP), folder, adapter.NAME)
+    return board_updates.update_lines(Path.home().joinpath(*APP), folder, adapter.NAME)[0]   # never on Windows, where no programs are looked at
 
 
 def in_folder(copy, folder):

@@ -27,6 +27,22 @@ from test_discussions_link_0580 import press
 RELEASED = "65181e4"  # river-board 0.59.1, which knows no private board
 
 
+def on_disk(folder, word):
+    """Whether a file there holds the word. The server writes meanwhile: it puts a new file beside the old one and renames it. When one was gone,
+    its text can stand in a file that was read before, so all of them are read again."""
+    for _ in range(50):
+        gone = False
+        for path in folder.rglob("*"):
+            try:
+                if path.is_file() and word in path.read_text(encoding="utf-8", errors="replace"):
+                    return True
+            except FileNotFoundError:
+                gone = True
+        if not gone:
+            return False
+    raise AssertionError("the files in " + str(folder) + " did not come to rest")
+
+
 class Wire:
     """Hands every connection on to the team's server and keeps what was sent there. While `cut` is set there is no way through."""
 
@@ -136,7 +152,7 @@ class PrivateCase(BacklogCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def on_server(self, word):
-        return any(word in path.read_text(encoding="utf-8", errors="replace") for path in self.hub.data.rglob("*") if path.is_file())
+        return on_disk(self.hub.data, word)
 
     def held_by_server(self, card_id):
         return card_id in self.ledger() and bool(self.ledger()[card_id].get("hash"))
@@ -155,6 +171,24 @@ class PrivateCase(BacklogCase):
     def tick_of(self, card_id):
         card = self.alice.card(card_id)
         return card.get("private"), card.get("privateBy")
+
+
+class OnDiskTest(unittest.TestCase):
+    def test_a_file_that_goes_while_the_folder_is_read_hides_nothing(self):
+        folder = Path(tempfile.mkdtemp(prefix="board-ondisk-"))
+        self.addCleanup(shutil.rmtree, folder)
+        kept, beside = folder / "alice.json", folder / "alice.json.tmp"
+        kept.write_text("old")
+        beside.write_text("new")
+        read = Path.read_text
+
+        def renamed_meanwhile(path, *args, **more):
+            if path == beside:
+                beside.replace(kept)
+            return read(path, *args, **more)
+        with mock.patch.object(Path, "rglob", lambda *_: [path for path in (kept, beside) if path.exists()]), mock.patch.object(Path, "read_text", renamed_meanwhile):
+            self.assertTrue(on_disk(folder, "new"))
+        self.assertEqual((on_disk(folder, "new"), on_disk(folder, "old")), (True, False))
 
 
 class WaysTest(PrivateCase):

@@ -260,7 +260,7 @@ def agent_row(name):
     if not row["found"]:
         return row
     found = board_install.Found(name)
-    row.update(version=found.version, problem=found.update_words() if found.too_old else found.cannot_run, tooOld=found.too_old, signedIn=adapter.signed_in())
+    row.update(version=found.version, problem=found.update_words() if found.too_old else found.cannot_run or found.doubt, tooOld=found.too_old, signedIn=adapter.signed_in())
     if not row["perBoard"]:
         return dict(row, connected=connection(adapter))
     here = {board_id: project for board_id, project in listed().items() if presence(project) == "here"}
@@ -291,8 +291,9 @@ def connect_preview(name, board_id):
         text, ready = "River Board runs " + adapter.DISPLAY_NAME + "'s own command, which installs the plugin:\n" + adapter.INSTALL_COMMAND, True
     elif agent.AGENTS["claude"].keeps(PLUGIN):
         # The hooks would name this folder, which goes with Claude Code's next update.
-        line = board_updates.INSTALL_LINE + " -s -- --agent " + name + (" --folder " + shlex.quote(str(project)) if board_install.in_project(adapter) else "")
-        text, ready = "River Board's files are Claude Code's own here, and " + adapter.DISPLAY_NAME + " needs a copy that stays. This line in a terminal, in a project's folder, makes one and connects it:\n" + line, False
+        lines = board_updates.install_lines("--agent " + name + (" --folder " + shlex.quote(str(project)) if board_install.in_project(adapter) else ""))
+        these = "This line in a terminal, in a project's folder, makes" if len(lines) == 1 else "These lines in Git Bash, one after the other, in a project's folder, make"
+        text, ready = "River Board's files are Claude Code's own here, and " + adapter.DISPLAY_NAME + " needs a copy that stays. " + these + " one and connects it:\n" + "\n".join(lines), False
     else:
         text, ready = shown_by_init(board_install.run_board(PLUGIN, project, "init", "--agent", name))
     about = [words for words in (adapter.DRIVE_ABOUT, adapter.DRIVE_WARNING) if words] if adapter.DRIVE_COMMAND else []
@@ -417,8 +418,9 @@ def new_board(body):
     board_install.make_board(PLUGIN, place, title, adapter)
     url = open_board(place)
     drives = adapter.DRIVE_COMMAND and not adapter.drive_problem()
+    doubt = ", if it is new enough." if board_install.Found(adapter.NAME).doubt else "."
     return {"url": url, "title": title, "there": "", "connect": None if connection(adapter, place) else adapter.NAME,
-            "next": "Write your first card there. " + adapter.SHORT_NAME + " answers on it." if drives else "Next, " + adapter.FIRST_STEPS + "."}
+            "next": "Write your first card there. " + adapter.SHORT_NAME + " answers on it" + doubt if drives else "Next, " + adapter.FIRST_STEPS + "."}
 
 
 # The server.
