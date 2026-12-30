@@ -8931,11 +8931,26 @@ function areaTabAt(x, y) {
   const hit = document.elementFromPoint(x, y), tab = hit && hit.closest("#boardTabs .tab");
   return tab && tab.dataset.place ? tab : null;
 }
+// Follows a drag from the press `ev` on `element`: `moved` hears each move, `ended` once how it ended. Only "pointerup" means that the person let go there.
+// The window listens, since a browser inside another program can fail to give the pointer to the element and says nothing: the end was never heard then, and the drag went on with no
+// button down. So a move without the button ends it too, and so does the next press.
+const DRAG_EVENTS = ["pointermove", "pointerup", "pointercancel", "lostpointercapture", "pointerdown"];
+function followDrag(ev, element, moved, ended) {
+  try { element.setPointerCapture(ev.pointerId); } catch (e) {}
+  const hear = (e) => {
+    if (e.pointerId !== ev.pointerId && e.type !== "pointerdown") return;
+    const held = (e.buttons & 1) === 1;
+    if (e.type === "pointermove" && held) { moved(e); return; }
+    if (e.type === "lostpointercapture" && held) return;  // the window hears the rest
+    for (const name of DRAG_EVENTS) window.removeEventListener(name, hear, true);
+    ended(e);
+  };
+  for (const name of DRAG_EVENTS) window.addEventListener(name, hear, true);
+}
 function dragCard(ev, grip) {
-  if (ev.button !== 0) return;
+  if (ev.button !== 0 || !grip.isConnected) return;  // the end of an earlier drag can have drawn the cards anew at this very press
   ev.preventDefault();
   const card = grip.closest(".stream");
-  grip.setPointerCapture(ev.pointerId);
   dragging = true; card.classList.add("dragging");
   const middle = (c) => { const r = c.getBoundingClientRect(); return r.top + r.height / 2; };
   // With manual order the other cards of the group move around the dragged one, which stays in the page and keeps
@@ -8954,12 +8969,8 @@ function dragCard(ev, grip) {
     while ((other = card.nextElementSibling) && live.has(other.dataset.stream) && e.clientY > middle(other)) card.before(other);
   };
   // A drop on a tab moves the card to that area (see dropOnTab); elsewhere, with manual order, a drop saves
-  // the order. A cancel, or a capture lost without either (it also follows every drop), draws the page again.
-  let ended = false;
+  // the order. A drag that ends in another way draws the page again and moves nothing.
   const end = (e) => {
-    if (ended) return;
-    ended = true;
-    for (const [name, handler] of listeners) grip.removeEventListener(name, handler);
     if (target) target.classList.remove("droptarget");
     card.classList.remove("dragging"); dragging = false;
     const before = card.previousElementSibling, tab = e.type === "pointerup" ? areaTabAt(e.clientX, e.clientY) : null;
@@ -8967,8 +8978,7 @@ function dragCard(ev, grip) {
     else if (e.type === "pointerup" && manualOn) moveInGroup(card.dataset.stream, before && before.dataset.stream || "");
     else render();
   };
-  const listeners = [["pointermove", move], ["pointerup", end], ["pointercancel", end], ["lostpointercapture", end]];
-  for (const [name, handler] of listeners) grip.addEventListener(name, handler);
+  followDrag(ev, grip, move, end);
 }
 
 // Split view, a viewer's choice kept in this browser (board-view): the list of cards at the left and the chosen card,
@@ -9709,13 +9719,9 @@ let pressesDragged = [false, false];  // the last two presses: whether each was 
 splitHandle.addEventListener("pointerdown", (ev) => {
   if (ev.button !== 0) return;
   ev.preventDefault();
-  splitHandle.setPointerCapture(ev.pointerId);
   const startX = ev.clientX, startWidth = document.getElementById("splitList").getBoundingClientRect().width;
   pressesDragged = [pressesDragged[1], false];
-  const move = (e) => { if (Math.abs(e.clientX - startX) > DRAG_FROM) pressesDragged[1] = true; setListWidth((startWidth + e.clientX - startX) / pageZoom()); };
-  const end = () => { splitHandle.removeEventListener("pointermove", move); splitHandle.removeEventListener("lostpointercapture", end); };
-  splitHandle.addEventListener("pointermove", move);
-  splitHandle.addEventListener("lostpointercapture", end);
+  followDrag(ev, splitHandle, (e) => { if (Math.abs(e.clientX - startX) > DRAG_FROM) pressesDragged[1] = true; setListWidth((startWidth + e.clientX - startX) / pageZoom()); }, () => {});
 });
 splitHandle.addEventListener("dblclick", () => { if (!pressesDragged.includes(true)) setListWidth(null); });
 splitHandle.addEventListener("keydown", (ev) => {
