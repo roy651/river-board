@@ -4471,7 +4471,8 @@ function keptAnswers(s, f) {
   });
   if (read.length > KEPT_ANSWERS) {
     const all = el("button", "linkbtn", "All " + read.length + " are on the Chat tab");
-    all.addEventListener("click", () => document.getElementById("tab-talk-" + s.id).click());
+    // The tab gets the link's own detail: a .click() has 0, which the count of tabs reads as a key.
+    all.addEventListener("click", (ev) => document.getElementById("tab-talk-" + s.id).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: ev.detail })));
     box.append(all);
   }
   return box;
@@ -4976,7 +4977,7 @@ function actionsMenu(s, entries) {
   // An entry has an id, so that a render while the menu is open leaves the focus on it.
   for (const entry of entries) { entry.setAttribute("role", "menuitem"); entry.id = entry.id || "action-" + s.id + "-" + entry.textContent; list.append(entry); }
   // The menu closes before an entry's own handler runs, so a render it causes draws the menu closed.
-  list.addEventListener("click", (ev) => { const chosen = ev.target.closest("button"); if (chosen) { tally("rb.card.actions_menu", { entry: menuEntryKey(chosen.textContent) }); actionsOpen = ""; list.hidden = true; button.setAttribute("aria-expanded", "false"); } }, true);
+  list.addEventListener("click", (ev) => { const chosen = ev.target.closest("button"); if (chosen) { if (!chosen.disabled) tally("rb.card.actions_menu", { entry: menuEntryKey(chosen.textContent) }); actionsOpen = ""; list.hidden = true; button.setAttribute("aria-expanded", "false"); } }, true);
   // After the entry's handler the focus is in the form it opened, or goes back to the menu's button.
   list.addEventListener("click", (ev) => {
     const at = document.activeElement;
@@ -7569,7 +7570,7 @@ function noticeNew(name) {
   if (alerts.known) {
     const fresh = open.filter(i => !alerts.known.has(i.id));
     if (fresh.length && alerts.on && away) {
-      try { if (window.Notification && Notification.permission === "granted") new Notification(boardTitle() + " needs you", { body: fresh[0].title || "" }); tally("rb.ui.desktop_alerts_shown"); } catch (e) {}
+      try { if (window.Notification && Notification.permission === "granted") { new Notification(boardTitle() + " needs you", { body: fresh[0].title || "" }); tally("rb.ui.desktop_alerts_shown"); } } catch (e) {}
     }
   }
   if (name === "items") alerts.known = new Set(open.map(i => i.id));

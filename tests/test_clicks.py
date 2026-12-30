@@ -98,33 +98,55 @@ class CountRouteTest(Clicks):
         self.assertIn('fetch("/api/count"', self.board_page())
 
 
-# Appended to a copy of the page: once the card is drawn it clicks, throws once, and then says it is hidden, which sends the counts.
+# Appended to a copy of the page: once the card is drawn it runs a test's steps, and then says it is hidden, which sends the counts.
 PROBE = """
 <script>
-const probe = setInterval(() => {
+const probe = setInterval(async () => {
   if (!document.getElementById("head-w1")) return;
   clearInterval(probe);
   const press = (selector) => document.querySelector(selector).click();
-  press("#expandAll"); press("#collapseAll"); press("#head-w1");
-  setTimeout(() => {
-    press("#tab-talk-w1"); press("#cog"); press('[data-theme-choice="dark"]'); press("#logSum");
-    setTimeout(() => { throw new Error("probe"); }, 0);
-    setTimeout(() => {
-      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-      document.dispatchEvent(new Event("visibilitychange"));
-    }, 200);
-  }, 300);
+  const wait = (ms) => new Promise(done => setTimeout(done, ms));
+  const throwError = () => setTimeout(() => { throw new Error("probe"); }, 0);
+  __STEPS__
+  await wait(200);
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+  document.dispatchEvent(new Event("visibilitychange"));
 }, 100);
 </script>
+"""
+
+CLICKS = """
+  document.hasFocus = () => true;
+  press("#expandAll"); press("#collapseAll"); press("#head-w1");
+  await wait(1500);
+  press("#tab-talk-w1"); press("#cog"); press('[data-theme-choice="dark"]'); press("#logSum");
+"""
+
+# One ask arrives while the browser does not allow notifications, and a second one once it does: the second shows that the first one
+# reached the alert.
+ALERTS = """
+  let allowed = "denied";
+  window.Notification = function () {};
+  Object.defineProperty(window.Notification, "permission", { get: () => allowed });
+  document.hasFocus = () => false;
+  alerts.on = true;
+  const ask = async (id, n) => {
+    await state.db.doc("items/" + id).set({ stream: "w1", status: "open", title: "Which one?", kind: "question", n });
+    while (!(alerts.known && alerts.known.has(id))) await wait(50);
+  };
+  await ask("first", 1);
+  allowed = "granted";
+  await ask("second", 2);
 """
 
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
 class ClicksPageTest(Clicks):
-    def test_what_is_clicked_on_the_page_arrives_in_the_stats_file(self):
+    def run_page(self, steps, awaited):
+        """Opens the page with these steps in headless Chrome, and returns the counts once a count of `awaited` is in the file."""
         server = self.skill_copy(test_board.PLUGIN_VERSION)
         with open(server.with_name("board.html"), "a", encoding="utf-8") as page:
-            page.write(PROBE)
+            page.write(PROBE.replace("__STEPS__", steps))
         self.start_server(server=server)
         self.assertEqual(self.write({"op": "set", "collection": "streams", "doc_id": "w1", "data": {"no": 1, "title": "Release prep", "state": "idle", "order": 1}})[0], 200)
         profile = tempfile.mkdtemp(prefix="board-clicks-")
@@ -138,12 +160,29 @@ class ClicksPageTest(Clicks):
             chrome.wait()
             shutil.rmtree(Path(profile), ignore_errors=True)
         self.addCleanup(stop)
+        self.assertTrue(wait_until(lambda: any(key[0] == awaited for key in self.counted()), 30), self.counted())
+        return self.counted()
+
+    def test_what_is_clicked_on_the_page_arrives_in_the_stats_file(self):
+        counted = self.run_page(CLICKS, "rb.ui.expand_collapse_all")
         expected = {("rb.ui.expand_collapse_all", "expand"): 1, ("rb.ui.expand_collapse_all", "collapse"): 1, ("rb.card.expanded", "opened"): 1,
                     ("rb.card.tab_opened", "chat", "keys"): 1, ("rb.ui.settings_opened", "menu"): 1, ("rb.ui.look_settings", "theme", "dark"): 1,
-                    ("rb.card.drawers_opened", "log"): 1, ("rb.health.page_js_errors",): 1}
-        wait_until(lambda: set(expected) <= set(self.counted()), 30)
-        counted = self.counted()
+                    ("rb.card.drawers_opened", "log"): 1}
         self.assertEqual({key: counted.get(key) for key in expected}, expected)
+        self.assertGreaterEqual(counted.get(("rb.use.focus_exact",), 0), 1)
+
+    def test_at_most_twenty_script_errors_are_counted_in_a_minute(self):
+        counted = self.run_page("for (let i = 0; i < 25; i++) throwError();", "rb.health.page_js_errors")
+        self.assertEqual(counted.get(("rb.health.page_js_errors",)), 20)
+
+    def test_a_resize_observer_notice_is_no_script_error(self):
+        counted = self.run_page("""window.dispatchEvent(new ErrorEvent("error", { message: "ResizeObserver loop completed with undelivered notifications." }));
+  throwError();""", "rb.health.page_js_errors")
+        self.assertEqual(counted.get(("rb.health.page_js_errors",)), 1)
+
+    def test_a_desktop_alert_counts_only_when_one_shows(self):
+        counted = self.run_page(ALERTS, "rb.ui.desktop_alerts_shown")
+        self.assertEqual(counted.get(("rb.ui.desktop_alerts_shown",)), 1)
 
 
 if __name__ == "__main__":
