@@ -6,6 +6,10 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- **Usage counters**: the board counts how its features are used, per day, in `.claude/board/stats/`. Nothing is sent yet.
+
 ## 0.60.3 (2026-12-29)
 
 - **A card stands where its label says.** When your agent has read your answer and works on it, the card says "running" and now stands under Running too, with its colour and in the number of that group, in both views and on every board. When the agent closes your answer, the card goes back or to where the agent puts it. A card that asks you something else stays under Needs you. The digest, the phone page and what your team sees go by the same rule. In the split view the row moves at once, also that of the card you have open. In the stacked view an open card stays in its place while the agent works on your answer, until you go to another one.

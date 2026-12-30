@@ -89,6 +89,7 @@ import board_platform
 import board_share
 import board_links
 import board_shared
+import board_stats
 import board_waits
 import board_work
 from board_cards import Refused, label_of, last_sub_write, move_under_writes, next_number, next_sub, recurring, whole
@@ -1258,6 +1259,7 @@ class TeamLink:
         why = why_failed(error)
         try:
             self.late.keep(text, seq, why)
+            board_stats.count(self.board_dir, "rb.health.quarantine")
         except OSError as not_kept:
             print("A hub event could not be applied, nor kept: " + why, file=sys.stderr, flush=True)
             raise LocalFile(self.board_dir / QUARANTINE_FILE, not_kept) from not_kept
