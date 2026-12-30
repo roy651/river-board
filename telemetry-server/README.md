@@ -7,11 +7,13 @@ with other stacks on the same host.
 | Service | Image | Host port | Job |
 |---|---|---|---|
 | collector | otel/opentelemetry-collector-contrib 0.147.0 | 4340 (`RB_INGEST_PORT`) | OTLP/HTTP receiver; refuses a request without the bearer token (401) |
-| clickhouse | clickhouse-server 26.9.50.8 | none | raw rows in `riverboard.otel_metrics_sum`, kept 13 months; views on top |
+| clickhouse | clickhouse-server 26.9.50.8 | none | raw rows in `riverboard.otel_metrics_sum`, kept 13 months; views on top. At most 3 GB of memory; its own query log kept 7 days, its other log tables off (`clickhouse/config.d/riverboard.xml`) |
 | grafana | grafana 12.2.0 | 3340 (`RB_GRAFANA_PORT`) | dashboards; the ClickHouse datasource is provisioned |
-| backup | clickhouse-server 26.9.50.8 | none | writes yesterday's raw rows to `backup/<day>.jsonl.gz` once a day, keeps 30 days |
+| backup | clickhouse-server 26.9.50.8 | none | writes each day's raw rows to `backup/<day>.jsonl.gz`; once an hour it fills in any day of the last 7 that has no file; keeps 30 days |
 
 Data lives in the named volumes `clickhouse-data` and `grafana-data`, and the backups in `./backup`.
+
+The backups lie on the same disk as the data: they help after a mistake in the data, not after the loss of the disk. A copy off this host is not part of this folder.
 
 ## Start
 
@@ -29,6 +31,19 @@ After the first start the collector has created the raw table. Then apply the vi
 set -a; . ./.env; set +a
 docker compose exec -T clickhouse clickhouse-client --user riverboard --password "$RB_CLICKHOUSE_PASSWORD" \
     --multiquery < clickhouse/views.sql
+```
+
+A server that ran an earlier version of this folder needs its containers made again, so that ClickHouse reads its
+config file and the backup runs the new script. It still holds the log tables it no longer writes, and the query log
+it had before (ClickHouse kept it as `query_log_0` when the 7-day limit came in). Drop them once:
+
+```sh
+chmod a+rX clickhouse clickhouse/config.d clickhouse/config.d/riverboard.xml backup.sh
+docker compose up -d --force-recreate clickhouse backup
+docker compose exec -T clickhouse sh -c 'clickhouse-client --user riverboard --password "$CLICKHOUSE_PASSWORD" --query "SYSTEM FLUSH LOGS"'
+docker compose exec -T clickhouse sh -c 'for t in query_log_0 trace_log text_log metric_log asynchronous_metric_log processors_profile_log part_log \
+    query_thread_log query_views_log query_metric_log background_schedule_pool_log asynchronous_insert_log latency_log error_log session_log; do
+    clickhouse-client --user riverboard --password "$CLICKHOUSE_PASSWORD" --query "DROP TABLE IF EXISTS system.$t"; done'
 ```
 
 ## What a board sends
