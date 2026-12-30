@@ -174,6 +174,28 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
+BEGIN_AGAIN_SECONDS = float(os.environ.get("RIVER_BOARD_BEGIN_AGAIN_SECONDS", 5))
+SECOND_TRY = "RIVER_BOARD_SECOND_TRY"   # set for the second try of a waiter alone
+
+
+def begin_again(kind, error, trace):
+    """A waiter that starts in the middle of an update can find new files of the plugin beside old ones, so that they do not load together. It waits some
+    seconds and starts once more, in its own place: its session goes on waiting for the same command. The second time the error shows as it is."""
+    if "wait" not in sys.argv[1:] or os.environ.get(SECOND_TRY) or not issubclass(kind, (ImportError, AttributeError, NameError, SyntaxError)):
+        sys.__excepthook__(kind, error, trace)
+        return
+    time.sleep(BEGIN_AGAIN_SECONDS)
+    os.environ[SECOND_TRY] = "1"
+    command = [sys.executable, *sys.argv]
+    if os.name == "nt":   # an exec there ends this process at once, and the session would take the waiter for ended
+        import subprocess
+        os._exit(subprocess.run(command).returncode)
+    os.execv(sys.executable, command)
+
+
+if __name__ == "__main__":
+    sys.excepthook = begin_again   # until everything below is loaded
+
 import agent
 import board_areas
 import board_ask
@@ -207,6 +229,10 @@ try:
     from zoneinfo import ZoneInfo
 except ImportError:  # Python before 3.9
     ZoneInfo = None
+
+if __name__ == "__main__":
+    sys.excepthook = sys.__excepthook__
+    os.environ.pop(SECOND_TRY, None)   # not for what this one starts
 
 HERE = Path(__file__).resolve().parent
 STREAM_TIMEOUT = 30       # seconds without a line from the server, pings included, before the waiter reconnects
@@ -1098,13 +1124,14 @@ def wake_reasons(board, session, home, versions):
 def waiter_wake(board, session, home, versions, read=None, active=False, pushes=lambda: True):
     """What ends the waiter: wake_reasons with the new team notes, runs' results and asks of agents the board runs, the phone read, the overview request, whether the
     phone page is shared, the limits about to be used up and the lines of discussions that name the person added, (board, replies, due cards, compact request, mirror request, versions, notes, read, overview, shared, quota, named), else None. `read` is the
-    slot of a phone read due now, or None, and `active` whether the person is at the board's page, where they see such an ask. Only the waiter wakes for these: team notes and results for their phone push, phone
+    slot of a phone read due now, or None, and `active` whether the person is at the board's page, where they see such an ask and a team note: neither ends the
+    waiter then, and what is still open once they leave the page is pushed. Only the waiter wakes for these: team notes and results for their phone push, phone
     reads, and an overview, which the page asks for only while the home session's waiter is connected. The Codex hooks
     (board_hooks.py) use wake_reasons alone. `pushes` says whether a push can go out at all: without one, nothing that only wants to be
     pushed wakes."""
     if not all(collection in board for collection in ("meta", "streams", "items")):
         return None
-    woken, notes = wake_reasons(board, session, home, versions), new_team_notes(board, session, home) + new_results(board, session, home)
+    woken, notes = wake_reasons(board, session, home, versions), ([] if active else new_team_notes(board, session, home)) + new_results(board, session, home)
     quota = board_usage.to_tell(board["meta"]) if session == home and "reads" in board else []  # with the asks, which need the reads
     overview = board_overview.open_request(board["meta"], utc_now()) if session == home else None
     shared = shared_page(board, session, home)

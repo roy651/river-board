@@ -631,11 +631,11 @@ def helper_settings(hook_command):
             "hooks": {"PostToolUse": hook, "PostToolUseFailure": hook}}
 
 
-def run_helper_command(*arguments, cwd=None):
-    """Runs `claude` with these arguments. Returns (whether it worked, what it printed)."""
+def run_helper_command(*arguments, cwd=None, path=None):
+    """Runs `claude` with these arguments, `path` as its PATH. Returns (whether it worked, what it printed)."""
     try:
         done = subprocess.run([cli_executable(), *arguments], cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              text=True, timeout=HELPER_SECONDS, env=explain_environment(os.environ))
+                              text=True, timeout=HELPER_SECONDS, env=dict(explain_environment(os.environ), **({"PATH": path} if path else {})))
     except (OSError, subprocess.SubprocessError) as error:
         return False, str(error)
     return done.returncode == 0, done.stdout.strip()
@@ -739,6 +739,59 @@ def session_entry(entry):
     at = datetime.fromtimestamp(began / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if isinstance(began, (int, float)) else ""
     return {"sid": entry["sessionId"], "folder": hook_folder(entry["cwd"]), "name": str(entry.get("name") or ""), "at": at, "pid": entry.get("pid"),
             "doing": ("in the background, " if entry.get("kind") == "background" else "") + doing}
+
+
+# Restarting a background session, so that it runs on the Claude Code installed since (board_restart.py). Tried with 2.1.358, what
+# `claude respawn <id>` does: the conversation, its id and its settings stay. Commands in the background go on, helpers start again by themselves
+# with the command they ran cut off, planned wake-ups stay. What a Monitor watches ends, and a turn at work ends and is not taken up again.
+
+RESTART_VERSION = re.compile(r"\d+(?:\.\d+)+")
+WORK_KINDS = {"subagent": "helper", "shell": "command", "monitor": "watch"}
+WORK_MOST = 20
+WORK_WORDS_MAX = 80
+
+
+def installed_version():
+    """The version of the `claude` command that is installed now, or ""."""
+    worked, printed = run_helper_command("--version") if cli_executable() else (False, "")
+    found = RESTART_VERSION.match(printed) if worked else None
+    return found.group() if found else ""
+
+
+def session_now(sid):
+    """{id, background, status} of this conversation as Claude Code lists it now, {} when it does not run, or None when Claude Code does not
+    say. `id` is what `claude respawn` takes. `status`: "idle" when nothing at all runs in it, "waiting" when it asks the person
+    something, else "busy", also when only its waiter runs."""
+    worked, printed = run_helper_command("agents", "--json") if cli_executable() else (False, "")
+    try:
+        listed = json.loads(printed) if worked else None
+    except ValueError:
+        listed = None
+    if not isinstance(listed, list):
+        return None
+    entry = next((entry for entry in listed if isinstance(entry, dict) and entry.get("sessionId") == sid), None)
+    return {"id": str(entry.get("id") or ""), "background": entry.get("kind") == "background", "status": str(entry.get("status") or "")} if entry else {}
+
+
+def restart_session(background_id, path):
+    """Restarts this one background session. It takes its PATH from who restarts it, so `path` is the one it has. Returns "" when it worked, else why not."""
+    if not HELPER_ID.fullmatch(background_id):
+        return "Claude Code gave no id for it."
+    worked, printed = run_helper_command("respawn", background_id, path=path)
+    return "" if worked else (printed.splitlines()[-1] if printed else "claude printed nothing")[:HELPER_WHY_MAX]
+
+
+def work_at_stop(hook):
+    """What goes on in the session after its turn, from the Stop hook's input: {"tasks": [{kind, what}], "wakeups": how many}, without the board's
+    waiter. None when the input does not say. `what` is the session's own short description, never the command."""
+    import board_hooks
+    tasks = hook.get("background_tasks")
+    if not isinstance(tasks, list):
+        return None
+    running = [task for task in tasks if isinstance(task, dict) and task.get("status") in (None, "running") and not board_hooks.WAITER_COMMAND.search(str(task.get("command") or ""))]
+    crons = hook.get("session_crons")
+    return {"tasks": [{"kind": WORK_KINDS.get(task.get("type"), "task"), "what": " ".join(str(task.get("description") or "").split())[:WORK_WORDS_MAX]} for task in running[:WORK_MOST]],
+            "wakeups": len(crons) if isinstance(crons, list) else 0}
 
 
 def helper_answer(hook):
