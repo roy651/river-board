@@ -780,6 +780,18 @@ it would replace that ask. The phone page, the morning digest and the team's dec
 are numbered once, at the first start of 0.41.0, in the order they were made. `meta/itemNumbers` keeps the highest number of
 each card.
 
+## History of a card
+
+Under a card's Summary stands its History, folded: "History (4)". The Summary says how the card stands now, and your agent writes it anew each time. The History keeps what was decided and what was
+learned, one line each with its time, the newest on top. Your agent adds lines, and when you choose an option of a question, a line with the question's title and that option comes by itself. What you
+typed with it is not in it. Lines are only added: no agent changes or removes one. You can delete a line, with "Delete" and then "Delete this line".
+
+- **Your team sees the History as it sees the Summary**: in the card on the team's page, the newest lines up to 16 KB, and how many older ones are on your board only. On a private card nobody else sees it. A line that looks like it holds a secret keeps the card back,
+  as anything else on it does. A team server from before 0.61.0 gets the card without it.
+- A line has at most 400 characters, and an agent can write 300 lines on a card. On the disk they are the card's field `history`: `{at, text, item}`, with `item` on a line that came from an answer.
+- `board.py read <card>` prints a card for a session that takes it up, in at most 9,000 characters: how it stands, the Summary, the History, the open asks, the last ten chat lines and the files it names.
+- When an agent wrote the Summary anew and something left it, `board.py check` reminds it for a day to put what still matters into the History.
+
 ## Links between cards, and Back
 
 A name of a card or an ask in a text, such as W20.10 or W20.10-D23, is a link to it: in the chat, the summary, the asks and their answers, the log, the digest, discussions, knowledge
@@ -1890,7 +1902,7 @@ API: `ROUTES` in `river_hub.py` lists every address and who may use it. `POST /a
 does; the owner's own token makes a pass unnecessary. For the owner: `GET /api/teams`, `POST /api/passes` (`{link, expiresAt}`),
 `POST /api/teams/close {team, name}`. For an admin: `POST /api/team {name}`, and since 0.59.1 `POST /api/close {name}`, which closes the team of the token it came with and no other.
 Since 0.60.1 an admin has `POST /api/invites/remove {id}` and `/api/invites/renew {id}` (answered as `POST /api/invites`), and the owner `GET /api/passes`, `POST /api/passes/remove {id}` and `/renew {id}`.
-`GET /api/invites` says `canRemove: true` then. `GET /join/<link>` answers a link that was taken back in words, and any other with 404.
+`GET /api/invites` says `canRemove: true` then. `GET /join/<link>` answers in words: that a link was taken back (410), or what to do with it, and since 0.61.0 the same for each other link, whether it is good or not.
 `/api/members` carries `server: {owner, ownerHere}`: whether you own the server, and since 0.59.1 the id of the member of this team who does, or null.
 `GET /api/hello` no longer names the team. On your board's server: `POST /api/team/open {link, team, name}`, `/rename {name}`, `/pass`,
 `/close {team, name}`, `GET /api/team/server` and `GET /api/team/passes`. `POST /api/team/remove {member}`, `/closeown {name}`, `/close`, and what makes, gives, renews or removes a link (`/invite`, `/pass`, `/copylink {id}`,
@@ -2202,7 +2214,7 @@ a card of yours comes with the next change of that.
 What teammates see of a card: its label, title, state, summary, news, next, running and blocked lines, its blocks (a
 note block, a draft of a message, shows as "(a draft message, kept on the owner's board)"), a parked card's due time
 and what it waits on, how many asks are open ("2 asks wait on Avery"), the decisions taken (title, chosen option,
-time, the last 20), and its deadline, area and the teammate's card it is blocked by. Never its items, replies, files,
+time, the last 20), its [History](#history-of-a-card), and its deadline, area and the teammate's card it is blocked by. Never its items, replies, files,
 chat, pins or reads. Never shared: archived cards and cards in your own backlog (archiving removes a card from the hub), team note cards (also once
 taken), the morning digest card and its results, and every card under a private card, a team note card or the digest
 card. A digest result stays home even when it is moved out of the digest card. Done cards are shared until archived.
@@ -2236,14 +2248,14 @@ card. A digest result stays home even when it is moved out of the digest card. D
   does not catch a bare key with no known shape, such as an IBM Cloud key pasted alone.
 - A card over 64 KB is not shared ("too large"); a member shares at most 2,000 cards (the oldest done ones are left
   out first).
-- The shared form has four optional keys after its 19 required ones, present only when set, so a card without them
+- The shared form has five optional keys after its 19 required ones, present only when set, so a card without them
   keeps its hash: `deadline` ("YYYY-MM-DD", a real date), `area` (text, at most 40 characters) and `blockedBy`
   (`{member, card}`, only while the card is blocked by a teammate's card, since a Blocked by one of your own cards is
-  not shared) and `work` (counts only, see "Work on a card"). A value the hub would refuse is left out of the form, so the card is still shared. The hub refuses a
+  not shared), `work` (counts only, see "Work on a card") and `history` (`{lines: [{at, text}], earlier}`). A value the hub would refuse is left out of the form, so the card is still shared. The hub refuses a
   bad one as "wrong type or length: <name>".
-- `GET /api/hello` lists the keys: `"fields": ["deadline", "area", "blockedBy", "work", "decisionIds"]` (a 0.36.0 hub has none; `decisionIds` says that a
+- `GET /api/hello` lists the keys: `"fields": ["deadline", "area", "blockedBy", "work", "history", "decisionIds"]` (a 0.36.0 hub has none; `decisionIds` says that a
   decision may carry `id`, its readable id, which a hub of 0.40.0 or older refuses). At every
-  (re)connect the board's server reads it, and every put leaves out the keys `fields` does not list (a hub before 0.37.0 lists none, one before 0.40.0 lacks `work`). After the hub is updated, the next reconnect puts those cards again.
+  (re)connect the board's server reads it, and every put leaves out the keys `fields` does not list (a hub before 0.37.0 lists none, one before 0.40.0 lacks `work`, one before 0.61.0 `history`). After the hub is updated, the next reconnect puts those cards again.
 - Every batch of a full upload (reconnect, join, sharing turned on) carries `"seed": true`, and drops of archived
   cards are listed again in `"archived"` (not a list of ids gives 400). A 0.36.0 hub ignores both. The hub also takes
   a put as a seed when its body has `reconciled: true`, or when the member has not reconciled since the hub started.
@@ -2421,7 +2433,7 @@ there, and its owner keeps the summary. It needs a team server of 0.55.0 or newe
 - **Its chat** stands folded under the text, and no agent sees it: "From the team backlog: 3 lines of its chat". The newest 64 KB have room, and the line says how many older ones had none. A line that somebody writes on the backlog card later comes to your card too, as unread.
 - **Two at once**: the first has it, and the other reads "Avery has moved it to their board" and keeps their words. One press makes one card. When the server said yes and your card was not made, or no answer came, the card is in the team backlog again by itself.
 - **Move to the team backlog...**, in the Actions menu of a card of your own, idle, parked or in your backlog, is the way back, and the way for any card that somebody else should do. The form shows the title and the text that go out, from the card's summary, for you to change. Everybody on the team sees them, also when the card was private, which the form says at its top. A text that looks like it
-  holds a secret is held, and it has at most 61,440 characters. The card goes to your archive with all the rest, which nobody else sees: chat, files, decisions, deadline and notes. A line in it says where it went. One card makes one there, also from two windows or after an answer that was lost. The entry is off, with the reason, on a card that runs, is blocked, has an open question, waits for a colleague,
+  holds a secret is held, and it has at most 61,440 characters. The card goes to your archive with all the rest, which nobody else sees: chat, files, decisions, deadline and notes. A line in it says where it went. One card makes one there, also from two windows or after an answer that was lost. An open question of your agent closes with it: the form says so ("This closes W12-A3") above the button. The entry is off, with the reason, on a card that runs, is blocked, waits for a colleague or for your Read,
   is recurring, has cards under it or belongs to a discussion.
 - **Leaving the team** makes the cards you moved to your board ready in the team backlog again, but for those that are done: your board tells the server once that such a card is done. They stay on your board too.
 - Moving needs the server at once. Without it nothing is moved, and your words stay in the form.

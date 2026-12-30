@@ -1648,7 +1648,7 @@ class TeamLink:
         card, items, work = view["cards"][card_id], view["items"].get(card_id, []), view["work"].get(card_id)
         form = board_share.shared_form(card_id, card, items, view["visibility"], work=work)
         form = board_share.for_hub(form, self.hub_fields)
-        whole_form = board_share.shared_form(card_id, card, items, view["visibility"], whole=True, work=work)
+        whole_form = board_share.for_hub(board_share.shared_form(card_id, card, items, view["visibility"], whole=True, work=work), self.hub_fields)
         status, reason, found = board_share.verdict(view["docs"][card_id], form, view["tokens"], whole_form)
         self.findings[card_id] = found
         return status, reason, form
@@ -3846,8 +3846,8 @@ def local_midnight():
 
 
 def list_entry(entry):
-    """A cached card in the hub's list form: every field but blocks and decisions, with effectiveAt and hash."""
-    card = {key: value for key, value in entry["card"].items() if key not in ("blocks", "decisions")}
+    """A cached card in the hub's list form: every field but blocks, decisions and the History, with effectiveAt and hash."""
+    card = {key: value for key, value in entry["card"].items() if key not in ("blocks", "decisions", "history")}
     return dict(card, effectiveAt=entry.get("effectiveAt"), hash=entry.get("hash"), **({"reconciled": entry["reconciled"]} if "reconciled" in entry else {}))
 
 

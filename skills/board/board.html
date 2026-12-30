@@ -797,6 +797,11 @@ details.fold > .stack { margin-top: 10px; }
 .keptone[open] .keptq { font-weight: 600; }
 .keptone .said { border-left: 0; padding: 8px 0 4px 18px; }
 .kept > .linkbtn { margin-top: 8px; }
+/* The History under the Summary: a line each, with its time (see historyPart). */
+.history { margin: 0; padding: 0; list-style: none; max-width: 84ch; }
+.history li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; border-bottom: 1px solid var(--line); padding: 6px 0; }
+.history time { font-family: var(--mono); font-size: 12px; color: var(--muted); flex: none; }
+.history .histtext { flex: 1 1 20ch; min-width: 0; overflow-wrap: anywhere; }
 .lead { padding: 0 16px 12px; display: flex; flex-direction: column; gap: 4px; }
 .stream-head.gutter + .lead { padding-left: 40px; }
 .talk { display: flex; flex-direction: column; gap: 10px; }
@@ -4424,6 +4429,34 @@ function keptAnswers(s, f) {
   }
   return box;
 }
+// The History of a card (board_history.py), folded under the Summary: what was decided and learned, the newest first. Lines come from the agent, and by themselves from
+// the options the person chose. The person deletes a line, after a second press, and nobody changes one.
+let historyAsk = null;  // {card, at, text} of the line that asks whether to delete it
+function historyLines(s) { return (Array.isArray(s.history) ? s.history : []).filter(line => line && typeof line.at === "string" && typeof line.text === "string"); }
+function historyRow(line, more = []) {
+  const li = el("li"), text = el("span", "histtext"); text.append(inlineText(line.text));
+  li.append(el("time", null, showTime(line.at, "stamp")), text, ...more);
+  return li;
+}
+function historyPart(s) {
+  const lines = historyLines(s); if (!lines.length) return [];
+  const list = wordsOf(el("ul", "history"), whoseCard(s)), parts = [list];
+  list.append(...lines.map((line, n) => historyRow(line, [...askChip(line.item ? state.items.find(i => i.id === line.item) : null), ...(state.canWrite ? historyButtons(s, line, n) : [])])).reverse());
+  if (sharingShown() && !s.archived && !neverShared(s)) parts.unshift(el("div", "hint", sharedBlock(s) ? "Only you see these lines while this card is private." : "Your team sees these lines, as it sees the Summary."));
+  return [fold("history-" + s.id, "History (" + lines.length + ")", parts)];
+}
+function historyButtons(s, line, n) {
+  const asks = historyAsk && historyAsk.card === s.id && historyAsk.at === line.at && historyAsk.text === line.text, id = "histdelete-" + s.id + "-" + n;
+  const first = el("button", "small", asks ? "Delete this line" : "Delete"); first.id = id;
+  if (!asks) { first.setAttribute("aria-label", "Delete this line of the History"); first.addEventListener("click", () => { historyAsk = { card: s.id, at: line.at, text: line.text }; render(); focusFirst(id); }); return [first]; }
+  const cancel = el("button", "small", "Cancel"); cancel.id = "histcancel-" + s.id;
+  cancel.addEventListener("click", () => { historyAsk = null; render(); focusFirst(id); });
+  first.addEventListener("click", async () => {
+    first.disabled = cancel.disabled = true;
+    try { await state.db.doc("streams/" + s.id).update({ history: { remove: { at: line.at, text: line.text } } }); historyAsk = null; clearSendFailure(); render(); } catch (e) { first.disabled = cancel.disabled = false; fail(e); }
+  });
+  return [first, cancel];
+}
 function updatesFace(s, f) {
   const face = el("div", "face");
   if (f.unread) {
@@ -4446,6 +4479,7 @@ function updatesFace(s, f) {
   if (kv.children.length || blocks) face.append(el("div", "sub", "Where it stands"));
   if (kv.children.length) face.append(kv);
   if (blocks) face.append(blocks);
+  face.append(...historyPart(s));
   if (s.fromTeam) face.append(...fromTeamParts(s, !!blocks));
   const kept = keptAnswers(s, f);
   if (kept) face.append(kept);
@@ -11392,7 +11426,7 @@ function sharedState(s) { const place = ownPlace(s); return s.state !== "done" &
 function ownForm(s) {
   return { id: s.id, label: hasNumber(s) ? cardLabel(s) : "", title: s.title || s.id, state: sharedState(s), updatedAt: s.updatedAt, asks: facts(s).open.length,
     summary: s.summary, news: s.news, next: s.next, blocked: s.blocked, waitingOn: s.waitingOn, due: s.due, running: s.running, deadline: s.deadline, area: s.area,
-    blocks: s.blocks, decisions: s.decisions };
+    blocks: s.blocks, decisions: s.decisions, history: { lines: historyLines(s), earlier: 0 } };
 }
 function cardRows() {
   const me = myId(), rows = [];
@@ -11558,6 +11592,10 @@ function teamCardView(member, name) {
   if (work) box.append(el("div", "wait", "Work: " + workText(work)));
   if (c.asks) box.append(el("div", "wait", c.asks + " ask" + (c.asks > 1 ? "s wait" : " waits") + " on " + (mine ? "you" : name)));
   if (c.blocks && c.blocks.length) box.append(renderBlocks(c.blocks, null));
+  if (c.history && c.history.lines.length) {
+    const list = wordsOf(el("ul", "history"), "theirs"); list.append(...c.history.lines.map(line => historyRow(line)).reverse());
+    box.append(fold("teamhistory-" + member + "-" + c.id, "History (" + c.history.lines.length + ")", [list, ...(c.history.earlier ? [el("div", "hint", plural(c.history.earlier, "older line") + (c.history.earlier === 1 ? " is" : " are") + " on the owner's board only.")] : [])]));
+  }
   if (c.decisions && c.decisions.length) {
     box.append(el("div", "sub", "Decisions taken"));
     for (const d of c.decisions) box.append(el("div", "wait", (d.id ? d.id + " " : "") + d.title + ": " + d.choice + (d.at ? " (" + showTime(d.at, "stamp") + ")" : "")));
@@ -13279,11 +13317,13 @@ function fromTeamLine(line) { return wordsOf(said(line.by + " · " + showTime(li
 
 // "Move to the team backlog": a card of the person's own becomes a card of the team, and goes to their archive. Why it cannot, or "" (board_backlog.why_not is the same rule, and decides).
 function whyNotToTeam(s) {
-  const f = facts(s), waiting = state.streams.find(c => !c.archived && c.blockedBy && c.blockedBy.card === s.id && !c.blockedBy.member);
+  const f = facts(s), closes = asksThatClose(s), waiting = state.streams.find(c => !c.archived && c.blockedBy && c.blockedBy.card === s.id && !c.blockedBy.member);
   return isRecurring(s) ? "It runs on a schedule" : s.teamCard ? "It belongs to a discussion. Take it off there first" : state.streams.some(c => c.parent === s.id && (!c.archived || onIce(c))) ? "It has cards under it"
-    : f.open.length || stateKey(s) === "you" ? "It has an open question" : !["idle", "parked"].includes(stateKey(s)) ? "It is " + stateKey(s) : waitsOf(s).length ? "It waits for a colleague's answer"
+    : f.open.length > closes.length || stateKey(s) === "you" && !closes.length ? "It has an open question" : !["idle", "parked", "you"].includes(stateKey(s)) ? "It is " + stateKey(s) : waitsOf(s).length ? "It waits for a colleague's answer"
     : f.sent.length ? cardAgent(s.id) + " is still at your last note" : waiting ? (hasNumber(waiting) ? cardLabel(waiting) : waiting.title) + " waits for it" : "";
 }
+// The open asks of the person's agent, which close when the card goes to the team backlog. The form names them (board_backlog.asks_that_close is the same rule, and decides).
+function asksThatClose(s) { return facts(s).open.filter(i => i.status === "open" && i.askedBy !== "team" && !i.drive && !isReadAsk(i)).sort((a, b) => (a.n || 0) - (b.n || 0)); }
 function toTeamAction(s) {
   if (!teamJoined() || !discs.can || !state.canWrite || !worksOn(s) || s.run || s.state === "done" || s.archived && !onIce(s)) return [];
   const why = whyNotToTeam(s); if (why) return [offAction("Move to the team backlog...", why)];
@@ -13291,7 +13331,7 @@ function toTeamAction(s) {
 }
 function toTeamForm(s) {
   const key = "toteam:" + s.id, agent = cardAgent(s.id), first = [discText(s.fromTeam && s.fromTeam.text || []), /^(Opened by you|Moved from the team backlog)\./.test(s.summary || "") ? "" : s.summary, discText(s.blocks || [])].filter(Boolean).join("\n\n");
-  const d = drafts[key] || (drafts[key] = { reply: first, was: first, title: s.title || "", wasTitle: s.title || "", files: [], open: true }), form = el("div", "teamform foragent"), title = el("input", "line"), text = el("textarea"), row = el("div", "row"), yes = el("button", "primary", "Move to the team backlog"), no = el("button", null, "Cancel"), secret = privateBy(s), why = whyNotToTeam(s);
+  const d = drafts[key] || (drafts[key] = { reply: first, was: first, title: s.title || "", wasTitle: s.title || "", files: [], open: true }), form = el("div", "teamform foragent"), title = el("input", "line"), text = el("textarea"), row = el("div", "row"), yes = el("button", "primary", "Move to the team backlog"), no = el("button", null, "Cancel"), secret = privateBy(s), why = whyNotToTeam(s), closes = asksThatClose(s);
   form.setAttribute("role", "group"); form.setAttribute("aria-label", "Move to the team backlog");
   title.id = "toteamtitle-" + s.id; title.type = "text"; title.maxLength = 200; title.value = d.title; title.setAttribute("aria-label", "Title"); title.addEventListener("input", () => { d.title = title.value; ready(); });
   text.id = "toteamtext-" + s.id; text.rows = 5; text.value = d.reply; text.placeholder = "What it is about, for whoever does it"; text.setAttribute("aria-label", text.placeholder); text.addEventListener("input", () => { d.reply = text.value; }); noFilesHere(text);
@@ -13302,7 +13342,7 @@ function toTeamForm(s) {
     if (!discs.hubOk) { d.wrong = "The team's server does not answer. Your text is kept."; return; }
     const name = d.title.trim(), st = d.choiceOfState || "idea";
     try {
-      const made = await window.board.shared("toteam", Object.assign({ work: s.id, press: pressId(d, "toteam"), title: name, text: d.reply.trim(), state: st, private: !!secret }, anyway ? { sendAnyway: anyway } : {}));  // one id for the form, also when its words changed after an answer that was lost
+      const made = await window.board.shared("toteam", Object.assign({ work: s.id, press: pressId(d, "toteam"), title: name, text: d.reply.trim(), state: st, private: !!secret, closes: closes.map(i => i.id) }, anyway ? { sendAnyway: anyway } : {}));  // one id for the form, also when its words changed after an answer that was lost
       delete drafts[key]; clearSendFailure(); closePanel(false); await readDiscs();
       if (made.again) sayBelow("The card is in the team backlog already, with the words of the press before.");
       else sayBelow("“" + name + "” is in the team backlog" + (st === "ready" ? ", ready." : ", as a draft.") + (made.stays ? " The card stays on your board: " + made.stays + "." : " The card is in your archive."));
@@ -13311,6 +13351,12 @@ function toTeamForm(s) {
   yes.id = "toteamgo-" + s.id; yes.addEventListener("click", () => go()); no.addEventListener("click", () => { delete drafts[key]; closePanel(true); }); ready(); row.append(yes, no);
   form.append(el("div", "sub", "Move to the team backlog"));
   if (secret) { const line = el("div", "notechanged", "This card is " + secret + ". The title and the text below are not private any more once you move it."); line.id = "toteamprivate-" + s.id; form.append(line); }
+  if (closes.length && !why) {
+    const line = el("div", "notechanged"), one = (i) => [askId(i), "“" + cutAtWord(i.title || "", KEPT_TITLE) + "”"].filter(Boolean).join(" "); line.id = "toteamcloses-" + s.id;
+    line.append("This closes " + (closes.length === 1 ? one(closes[0]) + ", which " + agent + " asks you." : "what " + agent + " asks you:"));
+    if (closes.length > 1) { const list = el("ul"); list.append(...closes.map(i => el("li", null, one(i)))); line.append(list); }
+    form.append(line);
+  }
   form.append(title, text, readyPick(s, d), el("div", "hint", "Everybody on the team sees this title and this text. The card goes to your archive with all the rest, which nobody else sees: chat, files, decisions, deadline and notes."));
   if (why) form.append(el("div", "notechanged", why + "."));
   form.append(...heldLine(d, go, "Post anyway"), ...wrongLine(d), row);

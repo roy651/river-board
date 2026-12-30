@@ -50,6 +50,7 @@ import board_driver
 import board_explain
 import board_files
 import board_git
+import board_history
 import board_hooks
 import board_ice
 import board_items
@@ -773,7 +774,7 @@ class Store:
                 raise Refused(400, "a batch may name a document only once (ids that differ only in case count as one)")
             if not restore:
                 planned = self.with_numbers(self.with_areas(board_agent_asks.with_push(self, board_waits.carried_on(self, self.with_read_digests(board_results.with_push(self, planned, now_iso()))), now_iso()), by_session))
-                planned = self.with_private_kept(planned)
+                planned = self.with_private_kept(board_history.with_decisions(self, planned, board_waits.now_text()))
             held = {doc_id: doc["data"] for doc_id, doc in self.docs["streams"].items()} if any(doc is None for _, _, doc in planned) else {}
             gone = {doc_id: {"private": True, **{field: held[doc_id][field] for field in ("privateBy",) if field in held[doc_id]}} for collection, doc_id, doc in planned
                     if collection == "streams" and doc is None and doc_id in held and (held[doc_id].get("private") is True or board_share.private_above(doc_id, held, "public")[1])}
@@ -1149,6 +1150,12 @@ class Store:
         # tell a card whose blocks fell behind its transcript. A restore keeps the snapshot's stamp.
         if collection == "streams" and not restore and "blocks" in write["data"]:
             data = dict(data, blocksAt=datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"))
+            # And when the write before had something that this one has not, so `check` can remind of the History.
+            if current and board_history.has_left(current["data"].get("blocks"), data.get("blocks")):
+                data["blocksLeftAt"] = data["blocksAt"]
+        # The History of a card only grows, whatever a write says of it (board_history.py).
+        if collection == "streams" and not restore:
+            data = board_history.kept(current["data"] if current else {}, data, write["data"], board_waits.now_text(), by_page)
         # A write that takes a card out of parking stamps when, so `board.py check` can tell a card that left parking
         # without a `resume` transcript line. A restore keeps the snapshot's stamp.
         if collection == "streams" and not restore and current and current["data"].get("state") == "parked" and data.get("state") != "parked":

@@ -8,6 +8,8 @@ Usage: python3 board.py [--project <folder>] <command> ...
                                 two minutes; --new-key ends the keys of all browsers that open this board
   get <collection> <id>         one document as {"id", "data", "version"}. This and every other command shows a teammate's words only
                                 once the person passed them on (board_passed.py)
+  read <card>                   a card as one text of at most 9,000 characters, for a session that takes it up: how it stands, its Summary, its
+                                History, the open asks with their ids, the last ten chat lines and the files it names. <card> is its id or its label
   list <collection>             every document of a collection, one per line
   query <collection> [field=value ...]
                                 the documents whose fields equal the values (a value is read as JSON when it can be)
@@ -178,6 +180,7 @@ import agent
 import board_areas
 import board_ask
 import board_doctor
+import board_history
 import board_hooks
 import board_items
 import board_keep
@@ -1635,6 +1638,8 @@ def check(board, session, home, on_team=False):
         if owns(card, session, home):
             findings += card_findings(card, board, now)
             findings += long_block_findings(card, board) + note_findings(card, board, on_team)
+            reminder = "" if is_recurring(card) else board_history.reminder(card, now)  # each run writes the Summary of a recurring card anew
+            findings += [card_name(card) + ": " + reminder] if reminder else []
         entry = board_areas.out_of_step(card, board_entries(board), home)
         if entry and session in (entry["session"], card.get("owner") or home):
             findings.append(card_name(card) + " is on the board " + entry["name"] + ", which " + entry["session"] + " runs, but belongs to "
@@ -2101,6 +2106,19 @@ def agent_names(server):
         record = answer["records"].get(sid) or {}
         return record.get("shortName") or names.get(card.get("owner") or home) or agent.current().SHORT_NAME
     return name_of
+
+
+def card_read(server, project, name):
+    """A card for a session that takes it up (board_history.card_text)."""
+    board = board_ask.without(read_board(server))
+    try:
+        card_id = board_waits.card_named({card["id"]: {"id": card["id"], "data": card} for card in board["streams"]}, name)["id"]
+    except Refused as error:
+        sys.exit(str(error) + " on this board.")
+    card, name_of = next(card for card in board["streams"] if card["id"] == card_id), agent_names(server)
+    said = sorted((doc for name in ("talk", "items") for doc in board[name] if doc.get("stream") == card_id), key=lambda doc: str(doc.get("at") or doc.get("repliedAt") or ""), reverse=True)
+    sent = [file["path"] for doc in said for file in reply_files(doc, board_dir(project) / "attachments")]
+    return board_history.card_text(board, card, lambda line: name_of(card, line.get("sid")), list(dict.fromkeys(sent)))
 
 
 def write_snapshot(server, project):
@@ -2929,6 +2947,7 @@ def parse_arguments():
     get = commands.add_parser("get")
     get.add_argument("collection")
     get.add_argument("doc_id")
+    commands.add_parser("read").add_argument("card")
     commands.add_parser("list").add_argument("collection")
     query = commands.add_parser("query")
     query.add_argument("collection")
@@ -3405,6 +3424,8 @@ def main():
         if doc is None:
             sys.exit("No document " + args.collection + "/" + args.doc_id + ".")
         print(json.dumps(doc, ensure_ascii=False))
+    elif args.command == "read":
+        print(card_read(server, project, args.card))
     elif args.command in ("list", "query"):
         conditions = [c.split("=", 1) for c in getattr(args, "conditions", [])]
         if any(len(c) != 2 for c in conditions):
