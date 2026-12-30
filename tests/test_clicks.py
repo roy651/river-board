@@ -168,6 +168,9 @@ class ClicksPageTest(Clicks):
         expected = {("rb.ui.expand_collapse_all", "expand"): 1, ("rb.ui.expand_collapse_all", "collapse"): 1, ("rb.card.expanded", "opened"): 1,
                     ("rb.card.tab_opened", "chat", "keys"): 1, ("rb.ui.settings_opened", "menu"): 1, ("rb.ui.look_settings", "theme", "dark"): 1,
                     ("rb.card.drawers_opened", "log"): 1}
+        # The page sends its counts in one post, but the server writes them a line at a time: wait for the last of them.
+        wait_until(lambda: all(key in self.counted() for key in [*expected, ("rb.use.focus_exact",)]), 30)
+        counted = self.counted()
         self.assertEqual({key: counted.get(key) for key in expected}, expected)
         self.assertGreaterEqual(counted.get(("rb.use.focus_exact",), 0), 1)
 
