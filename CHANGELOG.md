@@ -6,6 +6,13 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- **Close a colleague's note without a reply.** A note that waits for your answer has "Mark as done (without reply)" beside "Make it a card". The note leaves your inbox, no words go out, and your colleague waits no more: their card says "Blake marked it as done, without a reply". With several receivers it ends your part only.
+- **"Reply to" on a note.** The button in the box, and the text field, say "Reply to" with the name while your words go to the one who wrote. For anybody else, and for your agent, the button says "Send to" as before.
+- **The line of a wait tells a reply from a "done" without one.** Before, somebody who had marked the note as done counted as one who replied.
+- **Fixed: "Write again" always asked for an answer.** While nobody had answered your note, a further word went out as one that waits, and the page did not say so. Now "I wait for an answer" and "Just so you know (FYI)" stand above the box there too. With the second, your card stops waiting for them.
+
 ## 0.60.3 (2026-12-29)
 
 - **A card stands where its label says.** When your agent has read your answer and works on it, the card says "running" and now stands under Running too, with its colour and in the number of that group, in both views and on every board. When the agent closes your answer, the card goes back or to where the agent puts it. A card that asks you something else stays under Needs you. The digest, the phone page and what your team sees go by the same rule. In the split view the row moves at once, also that of the card you have open. In the stacked view an open card stays in its place while the agent works on your answer, until you go to another one.

@@ -3562,7 +3562,7 @@ class TeamLink:
         elif board_notes.goes_on(note):
             item = board_notes.waiting_item(wait["data"]["stream"], dict(note, quiet=None), note["sentAt"])
         else:
-            item = self.boards_ask(wait, note, member["name"] + (" left the team" if kind == "left" else " is done") + ", without an answer")
+            item = self.boards_ask(wait, note, member["name"] + (" left the team, without an answer" if kind == "left" else " marked it as done" + ("" if entry["answered"] else ", without a reply")))
         self.store.write([{"op": "set", "collection": "items", "doc_id": wait["id"], "data": item}, line])
         return True
 

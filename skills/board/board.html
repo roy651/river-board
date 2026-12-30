@@ -3930,13 +3930,13 @@ function andWords(names) { return names.length > 1 ? names.slice(0, -1).join(", 
 function waitOver(note, e) { const expects = e.expects || note.expects; return !!(e.done || e.left || expects === "nothing" || (e.answered && expects !== "done")); }
 const WAIT_NAMES_MAX = 4;  // of more people the line says how many replied
 function waitWords(note) {
-  const people = (note.to || []).map(m => Object.assign({ name: m.name }, (note.status || {})[m.id])), replied = people.filter(p => p.answered || p.done);
+  const people = (note.to || []).map(m => Object.assign({ name: m.name }, (note.status || {})[m.id])), replied = people.filter(p => p.answered), closed = people.filter(p => p.done && !p.answered);
   const works = (p) => { const at = logTime(p.takenAt); return "works on it" + (isFinite(at) ? " since " + showTime(at, showTime(at, "day") === showTime(Date.now(), "day") ? "time" : "stamp") : ""); };
-  const one = (p) => p.left ? "left the team" : p.answered ? "answered, not done yet" : p.taken ? works(p) : "";
+  const one = (p) => p.left ? "left the team" : p.done && !p.answered ? "marked it as done without a reply" : p.answered ? "answered, not done yet" : p.taken ? works(p) : "";
   const on = "Waits on " + (!people.length ? "the team" : people.length > WAIT_NAMES_MAX ? people.length + " people" : andWords(people.map(p => p.name))) + ": ";
   if (note.onItsWay) return on + "on its way, the team's server has not taken it yet";
   if (people.length < 2) return on + (people.length && one(people[0]) || (people.length ? "no answer yet" : "no replies so far"));
-  if (people.length > WAIT_NAMES_MAX) return on + (replied.length ? replied.length + " of " + people.length + " replied" : "no replies so far");
+  if (people.length > WAIT_NAMES_MAX) return on + [replied.length ? replied.length + " of " + people.length + " replied" : "no replies so far", ...(closed.length ? [closed.length + " marked it as done without a reply"] : [])].join(", ");
   const others = people.filter(p => !replied.includes(p)), said = others.filter(one).map(p => p.name + " " + one(p));
   if (!replied.length) return on + ["no replies so far", ...said].join(", ");
   return others.length ? [andWords(replied.map(p => p.name)) + " replied", ...others.map(p => p.name + " " + (one(p) || "not yet"))].join(", ") : "All replied";
@@ -4497,6 +4497,8 @@ function freshPeople(to) {
   const name = to === "all" ? "everyone" : namesFor(people);
   return { key: "new:" + (to === "all" ? "all" : to.slice().sort().join(",")), people, name, fresh: true, to, asks: "Your note to " + name };
 }
+// The words of the box while it goes to the one who wrote the note, or the answer to one of the person's. To anybody else the button says "Send to".
+function replyWords(name) { return { says: "Reply to", asks: "Reply to " + name + "..." }; }
 function boxPeople(s, d) {
   if (!teamJoined() || team.link.state === "removed from the team" || !state.canWrite || !(window.board.team && window.board.team.reply) || (s.team && s.team.teamLeft)) return [];
   const found = [], near = [], t = s.team || {};
@@ -4506,12 +4508,12 @@ function boxPeople(s, d) {
   const together = [];
   if (inInbox(s)) {
     near.push(t.from);
-    add("sender", [t.from], "", (name) => ({ reply: true, asks: "Your answer to " + name }));
+    add("sender", [t.from], "", (name) => Object.assign({ reply: true }, replyWords(name)));
   } else if (inInbox(s, "answers")) near.push(...exchangePeople(state.items.find(i => i.id === s.id) || {}).first);
   else if (takenNote(s)) {
     const sender = t.from || { id: "", name: "the sender" }, others = (t.to || []).filter(m => m.id !== myId() && m.id !== sender.id);
     near.push(sender, ...(t.fyi ? [] : others));
-    add("sender", [sender], "", (name) => ({ reply: true, asks: "Your answer to " + name }));
+    add("sender", [sender], "", (name) => Object.assign({ reply: true }, replyWords(name)));
     if (others.length && !t.fyi) together.push(() => add("all", [sender].concat(others), "", () => ({ reply: true, all: true })));
   }
   for (const item of exchangesOf(s)) {
@@ -4522,8 +4524,8 @@ function boxPeople(s, d) {
     for (const one of all) put([one]);
     together.push(() => { if (all.length > 1) put(all); if (begun.length) put(begun); });
   }
-  const mayStart = !s.archived && !!window.board.team.send, ids = [...new Set(near.map(m => m.id))], reached = (id) => found.some(p => p.people.length === 1 && p.people[0].id === id);
-  if (mayStart) for (const id of ids) if (!reached(id)) offer(freshPeople([id]));
+  const answers = inInbox(s, "answers"), mayStart = !s.archived && !!window.board.team.send, ids = [...new Set(near.map(m => m.id))], reached = (id) => found.some(p => p.people.length === 1 && p.people[0].id === id);
+  if (mayStart) for (const id of ids) if (!reached(id)) { const one = freshPeople([id]); offer(one && answers ? Object.assign(one, replyWords(one.name)) : one); }
   for (const put of together) put();
   if (mayStart) {
     if (ids.length > 1 && !(takenNote(s) && t.fyi) && !found.some(p => p.people.length === ids.length && p.people.every(m => ids.includes(m.id)))) offer(freshPeople(ids));
@@ -4555,7 +4557,7 @@ function rosterUnread() { return teamJoined() && !(team.members || []).length; }
 function heldPerson(d) {
   const name = d.toName || "them", answers = d.whom === "sender", fresh = d.whom.startsWith("new:");
   const why = !fresh ? "This exchange is over." : d.whom === "new:" ? "Nobody is chosen yet." : d.inTeam !== teamKey ? "These words were for " + name + " in another team." : "Not on the team any more: " + andWords(goneOf(d) || [name]) + ".";
-  return { key: d.whom, name, held: true, over: knowsPeople() && !(fresh && rosterUnread()), why, asks: (answers ? "Your answer to " : "Your note to ") + name };
+  return { key: d.whom, name, held: true, over: knowsPeople() && !(fresh && rosterUnread()), why, asks: "Your note to " + name, ...(answers ? replyWords(name) : {}) };
 }
 function goneOf(d) { const gone = (d.toPeople || []).filter(m => !(team.members || []).some(other => other.id === m.id)).map(m => m.name); return gone.length ? gone : null; }
 // The people chosen, when they can still be written to. The ids of another team are other people's in this one.
@@ -4651,13 +4653,13 @@ function writeTo(s, item) {
 // The button that sends, with who gets the words in a smaller button inside it: "Send to [Claude]". A press on the outer part sends, a press on
 // the inner one opens the list of those who can get them, and neither does what the other does. For the keyboard and a screen reader they are two
 // buttons beside each other. Used wherever the page sends to a choice of people. `key` names it, and `how` is {id: that of the outer button,
-// name: who is chosen now, "" for nobody yet, label: what a screen reader reads for the outer one, off: it cannot be pressed, primary, press,
+// name: who is chosen now, "" for nobody yet, says: what the outer one says in place of "Send to", label: what a screen reader reads for it, off: it cannot be pressed, primary, press,
 // choices: [{key, name, far: those after the line, pick}], chosen: the key of the choice that stands, several: {ids: who is ticked, pick(ids)},
 // for a list in which several can be ticked}.
 const pickers = {};   // key -> `how` of the last drawing
 let picking = null;   // the list that is open: {key, ticks: the ids ticked, while several are being chosen}
 function sendButton(key, how) {
-  const box = el("span", "sendinto" + (how.primary ? " primary" : "")), send = el("button", "sendpart", "Send to"), who = el("button", "tobtn"), name = how.name || "Choose who";
+  const box = el("span", "sendinto" + (how.primary ? " primary" : "")), send = el("button", "sendpart", how.says || "Send to"), who = el("button", "tobtn"), name = how.name || "Choose who";
   pickers[key] = how;
   send.type = who.type = "button"; send.id = how.id; send.setAttribute("aria-label", how.label); send.disabled = !!how.off; send.addEventListener("click", () => how.press());
   who.id = "to-" + key; who.append(el("span", "toname", name)); who.title = how.name || ""; who.setAttribute("aria-label", "Who gets it: " + (how.name || "nobody yet")); who.disabled = !!how.fixed;
@@ -4774,7 +4776,7 @@ function boxLines(s, d, person, unseen) {
     label.append(tick, el("span", null, u.words), el("span", "wait", agent + " does not see it otherwise.")); lines.push(label);
   }
   if (person && person.reply && repliedLine(s)) lines.push(repliedLine(s));
-  if (person && (person.fresh || person.item && person.item.by)) lines.push(waitChoice("box-" + s.id, { waits: expects(d, person), changed: (on) => { d.expect = on; }, card: takesAnswers(s) }));
+  if (person && (person.fresh || person.item)) lines.push(waitChoice("box-" + s.id, { waits: expects(d, person), changed: (on) => { d.expect = on; }, card: takesAnswers(s) }));
   if (d.empty) lines.push(el("div", "wait", person && person.reply ? "Write the answer first" : "Write the note first"));
   return lines;
 }
@@ -4787,7 +4789,7 @@ function targetOf(person, d) {
   if (person.reply) return Object.assign({ reply: true, name: person.name }, person.all ? { all: true } : {});
   if (person.fresh) return { fresh: true, to: person.to, waits: expects(d, person), name: person.name, ...(team.link.key ? { inTeam: team.link.key } : {}) };
   const item = person.item;
-  return { write: item.id, to: person.people.map(m => m.id), waits: !item.by || expects(d, person), seen: repliesOf(person).filter(key => !d.shown || d.shown.includes(key)), name: person.name };
+  return { write: item.id, to: person.people.map(m => m.id), waits: expects(d, person), seen: repliesOf(person).filter(key => !d.shown || d.shown.includes(key)), name: person.name };
 }
 function sendFromBox(s, one, anyway) {
   if (one.shown.target.pass && inInbox(s)) return takeAndSend(s, one);
@@ -4870,7 +4872,7 @@ function noteBox(s, inTop) {
       return target ? sendFromBox(s, one, anyway) : sendNote(s, one);
     };
     let b, button;
-    if (choice) ({ send: b, box: button } = sendButton(s.id, { id: "send-" + s.id, name: person ? boxName(person) : agent, label: "Send to " + (person ? person.name : agent), off, press: () => press(), ...boxChoices(s, draft, people) }));
+    if (choice) ({ send: b, box: button } = sendButton(s.id, { id: "send-" + s.id, name: person ? boxName(person) : agent, says: person && person.says, label: (person && person.says || "Send to") + " " + (person ? person.name : agent), off, press: () => press(), ...boxChoices(s, draft, people) }));
     else { b = button = el("button", null, "Send to " + agent); b.id = "send-" + s.id; b.disabled = off; b.addEventListener("click", () => press()); }
     enterSends(ask, () => b.click(), () => !!withNote);
     row.append(ask);
@@ -5226,7 +5228,7 @@ function teamControls(s, item) {
   return box;
 }
 // The buttons of a colleague's note in the inbox. The answer goes out from the card's box (noteBox), which ends the wait of the one who asked.
-// Read, on a note for information, tells its sender nothing.
+// Read, on a note for information, tells its sender nothing. On one that waits, the wait of the sender ends and no words go out.
 function inboxBusy(s) { return sendingNow.has("inbox:" + s.id) || !!onTheWay["ask:" + s.id]; }
 function inboxControls(s, item) {
   const d = boxOf(s), { to } = inboxPlace(s, d), box = el("div", "teamform"), row = el("div", "row actions");
@@ -5235,10 +5237,11 @@ function inboxControls(s, item) {
     render();
     try { const answer = await window.board.team[action](Object.assign({ card: s.id }, body)); clearSendFailure(); if (then) then(answer); } catch (e) { fail(e); }
   });
-  if (item.fyi) button("inboxread", "Read", "primary", () => {
+  const close = () => {
     if (boxHolds(d) || (d.notSent || []).length) { sayBriefly("Your words in the box are not sent yet. Send them, or clear the box first."); return; }
     call("done", {});
-  });
+  };
+  if (item.fyi) button("inboxread", "Read", "primary", close); else button("inboxdone", "Mark as done (without reply)", null, close);
   button("inboxtake", "Make it a card", null, () => call("take", to, (answer) => showTaken(s, answer)));
   row.append(underSelect(s, d.under, (v) => { d.under = v; render(); }));
   if (!d.under && !(s.team.about && s.team.about.mine) && boardTabs().length > 1) row.append(takeArea(s, d));
