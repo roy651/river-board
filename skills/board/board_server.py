@@ -279,7 +279,7 @@ STAND_IN = """
     // sessions: [{name, home, latest, sid, agent, agentName, folder, since, heard, start, stop, prompt, listening,
     // resume}]}, one per session name and conversation, the home session first.
     doctor: () => call("GET", "/api/doctor"),
-    statistics: { info: () => call("GET", "/api/statistics"), change: (body) => call("POST", "/api/statistics", body) },
+    statistics: { info: () => call("GET", "/api/statistics"), change: (body) => call("POST", "/api/statistics", Object.assign({ page: true }, body)) },
     // The answer to an ask of an agent the board runs, {item, choice, reply} -> {passedOn}, with its line in the chat.
     answer: (body) => call("POST", "/api/answer", body),
     // Opens a terminal window that signs the person in to an agent, {agent, again} -> {state} (see board_login.py).
@@ -2062,7 +2062,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(400, "session must be a string")
             self.send_json(200, {"ended": self.server.store.end_waiter(body["session"])})
         elif url.path == "/api/statistics":
-            self.send_json(200, board_send.change(self.server.store.data_dir.parent, body))
+            board_dir = self.server.store.data_dir.parent
+            if "choice" in body or "line" in body:  # the yes and where the counts go: by a press on the page alone
+                self.send_json(200, self.person_says(body, board_send.change, board_dir, body))
+            else:
+                self.send_json(200, board_send.change(board_dir, body))
         elif url.path == "/api/key":
             # `board.py start` and the start page: a key that opens the board in a browser, once. {file: whether to write the file that leads there}.
             way = self.server.door.new_key(self.given_token(), body.get("file") is True)

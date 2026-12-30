@@ -11,11 +11,11 @@ is tried at the same times, and the page says why. With RIVER_BOARD_TELEMETRY=of
 is asked. A redirect is not followed: it would take the token elsewhere, and the 200 of a sign-in page would count as stored.
 """
 
+import contextlib
 import http.client
 import json
 import secrets
 import sys
-import threading
 import time
 import urllib.error
 import urllib.request
@@ -24,6 +24,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import agent_claude
+import board_platform
 import board_stats
 from board_cards import Refused
 from board_team import private_write, read_file
@@ -37,8 +38,7 @@ RETRY_HOURS = (1, 2, 4, 8, 24)  # after the first failure in a row, the second, 
 ASK_AGAIN = timedelta(days=7)
 ASK_AGAIN_AFTER_NO = timedelta(days=30)
 SENT_KEPT_DAYS = 31
-
-CHOICES_LOCK = threading.Lock()
+LOCK_SECONDS = 5  # how long a change waits for the one of another board
 
 
 def utc_now():
@@ -82,16 +82,28 @@ def choices_path():
 
 
 def read_choices():
-    choices = {"choice": None, "line": "", "lineAt": None, "askedAt": None, "answeredAt": None, "dismissedAt": None}
+    choices = {"choice": None, "line": "", "lineAt": None, "answeredAt": None, "dismissedAt": None}
     stored = read_file(choices_path(), {})
     if isinstance(stored, dict):
         choices.update(stored)
     return choices
 
 
-def write_choices(choices):
+@contextlib.contextmanager
+def choices_locked():
+    """The one lock of stats.json for all board servers of the machine, to be held from the read to the write: they would else
+    undo each other's changes, and share the temporary file."""
     choices_path().parent.mkdir(parents=True, exist_ok=True)
-    private_write(choices_path(), choices)
+    with open(choices_path().with_name(CHOICES_FILE + ".lock"), "ab") as lock:
+        deadline = time.monotonic() + LOCK_SECONDS
+        while not board_platform.lock_exclusive(lock):
+            if time.monotonic() >= deadline:
+                raise Refused(503, "another board is writing the choice: try again")
+            time.sleep(0.01)
+        try:
+            yield
+        finally:
+            board_platform.unlock(lock)
 
 
 def last_answer(choices):
@@ -114,12 +126,8 @@ def status(board_dir, now=None):
     """What GET /api/statistics answers. The token is not in it."""
     now = now or utc_now()
     switched_off = board_stats.switched_off()
-    with CHOICES_LOCK:
-        choices = read_choices()
-        ask = not switched_off and ask_now(choices, now)
-        asked, last = moment(choices["askedAt"]), last_answer(choices)
-        if ask and (asked is None or last and asked < last):  # once for each round of the question
-            write_choices(dict(choices, askedAt=now.isoformat()))
+    choices = read_choices()
+    ask = not switched_off and ask_now(choices, now)
     server = server_of(choices)
     refused = None
     if not switched_off and choices["choice"] == "yes" and server:
@@ -145,7 +153,7 @@ def change(board_dir, body, now=None):
                 parse_line(line)
             except ValueError as error:
                 raise Refused(400, str(error))
-    with CHOICES_LOCK:
+    with choices_locked():
         choices = read_choices()
         if choice:
             choices.update(choice=choice, answeredAt=now.isoformat())
@@ -153,7 +161,7 @@ def change(board_dir, body, now=None):
             choices.update(line=line, lineAt=now.isoformat())
         if dismiss:
             choices["dismissedAt"] = now.isoformat()
-        write_choices(choices)
+        private_write(choices_path(), choices)
     return status(board_dir, now)
 
 

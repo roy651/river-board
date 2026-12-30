@@ -23,6 +23,7 @@ from test_board import CHROME, wait_until
 from test_layout_0380 import card, probe_in_frame
 
 sys.path.insert(0, str(test_board.SKILL))
+import board_platform  # noqa: E402
 import board_send  # noqa: E402
 import board_stats  # noqa: E402
 from board_cards import Refused  # noqa: E402
@@ -295,6 +296,33 @@ class SendTest(Machine):
         self.assertEqual([path.name for path in self.board_dir.rglob("*") if path.is_file() and TOKEN in path.read_text(encoding="utf-8")], [])
         self.assertIn(TOKEN, (self.home / ".claude" / "river-board" / "stats.json").read_text(encoding="utf-8"))
 
+    def test_two_boards_keep_what_the_other_wrote(self):
+        other = self.home / "other"
+        board_send.change(self.board_dir, {"choice": "yes"}, NOW)
+        board_send.change(other, {"line": "http://stats.example#" + TOKEN}, NOW)
+        choices = board_send.read_choices()
+        self.assertEqual((choices["choice"], choices["line"]), ("yes", "http://stats.example#" + TOKEN))
+
+    def test_a_change_waits_for_the_one_of_another_board(self):
+        board_send.change(self.board_dir, {"choice": "no"}, NOW)
+        with open(board_send.choices_path().with_name("stats.json.lock"), "ab") as lock:
+            self.assertTrue(board_platform.lock_exclusive(lock))  # as another board holds it
+            writer = threading.Thread(target=board_send.change, args=(self.board_dir, {"choice": "yes"}, NOW))
+            writer.start()
+            writer.join(0.5)
+            self.assertEqual((writer.is_alive(), board_send.read_choices()["choice"]), (True, "no"))
+            board_platform.unlock(lock)
+        writer.join(10)
+        self.assertEqual((writer.is_alive(), board_send.read_choices()["choice"]), (False, "yes"))
+
+    def test_asking_writes_nothing(self):
+        self.assertTrue(board_send.status(self.board_dir, NOW)["askNow"])
+        self.assertFalse(board_send.choices_path().parent.exists())
+        board_send.change(self.board_dir, {"dismiss": True}, NOW)
+        before = board_send.choices_path().read_bytes()
+        self.assertTrue(board_send.status(self.board_dir, NOW + timedelta(days=8))["askNow"])
+        self.assertEqual(board_send.choices_path().read_bytes(), before)
+
     def test_what_change_takes(self):
         for body in ({}, {"choice": "maybe"}, {"line": 5}, {"dismiss": False}, {"dismiss": 1}, {"choice": "yes", "line": "nonsense"}):
             with self.subTest(body=body):
@@ -311,22 +339,44 @@ class OnABoardServerTest(test_board.BoardTest):
         environment.start()
         self.addCleanup(environment.stop)
 
+    def own_origin(self):
+        return {"Origin": "http://127.0.0.1:" + str(self.info["port"])}
+
+    def press(self, body):
+        """A POST as the page sends it."""
+        return self.call("POST", "/api/statistics", dict(body, page=True), headers=self.own_origin())
+
+    def test_only_a_press_on_the_page_says_yes_or_gives_the_line(self):
+        self.start_server()
+        self.assertEqual(self.press({"choice": "no"})[0], 200)
+        before = board_send.choices_path().read_bytes()
+        line = "http://stats.example:4340#" + TOKEN
+        for body in ({"choice": "yes"}, {"line": line}, {"line": ""}, {"choice": "yes", "line": line}, {"dismiss": True, "choice": "yes"}):
+            with self.subTest(body=body):
+                self.assertEqual(self.call("POST", "/api/statistics", body)[0], 403)  # as a script with the token sends it
+                self.assertEqual(self.call("POST", "/api/statistics", body, headers=self.own_origin())[0], 403)
+                self.assertEqual(self.call("POST", "/api/statistics", dict(body, page=True))[0], 403)
+                self.assertEqual(board_send.choices_path().read_bytes(), before)
+        self.assertEqual(self.call("POST", "/api/statistics", {"dismiss": True})[0], 200)  # closing the question is open
+        status, answer = self.press({"choice": "yes", "line": line})
+        self.assertEqual((status, answer["choice"], answer["host"]), (200, "yes", "stats.example:4340"))
+
     def test_the_routes(self):
         self.start_server()
         status, answer = self.call("GET", "/api/statistics")
         self.assertEqual((status, answer), (200, {"choice": None, "lineSet": False, "host": "", "switchedOff": False, "askNow": True, "refused": None}))
         self.assertEqual(self.call("GET", "/api/statistics", token="wrong")[0], 403)
         self.assertEqual(self.call("POST", "/api/statistics", {"choice": "yes"}, token="")[0], 403)
-        status, answer = self.call("POST", "/api/statistics", {"line": "nonsense#" + TOKEN})
+        status, answer = self.press({"line": "nonsense#" + TOKEN})
         self.assertEqual(status, 400)
         self.assertNotIn(TOKEN, answer["error"])
         status, answer = self.call("POST", "/api/statistics", {"dismiss": True})
         self.assertEqual((status, answer["askNow"], answer["choice"]), (200, False, None))
-        status, answer = self.call("POST", "/api/statistics", {"choice": "yes", "line": "http://stats.example:4340#" + TOKEN})
+        status, answer = self.press({"choice": "yes", "line": "http://stats.example:4340#" + TOKEN})
         self.assertEqual((status, answer["choice"], answer["lineSet"], answer["host"], answer["askNow"]), (200, "yes", True, "stats.example:4340", False))
         self.assertNotIn(TOKEN, json.dumps([answer, self.call("GET", "/api/statistics")[1]]))
         page = self.board_page()
-        self.assertIn('statistics: { info: () => call("GET", "/api/statistics")', page)
+        self.assertIn('change: (body) => call("POST", "/api/statistics", Object.assign({ page: true }, body))', page)
         self.assertNotIn(TOKEN, page)
 
     def test_switched_off_by_the_environment(self):
