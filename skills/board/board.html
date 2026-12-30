@@ -1407,6 +1407,47 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
 <script>
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
 const COLLECTIONS = ["streams", "items", "log", "talk", "reads", "meta", "pins"];
+// Usage counts of the clicks that send nothing else (board_stats.py has the stats and their values). Equal counts add up in memory and go
+// to the board's server once a minute and when the page is hidden. A failed post drops them. Nothing here may raise into the page.
+const TALLIES_EVERY_MS = 60000, PAGE_ERRORS_MOST = 20;
+const tallied = new Map();
+let pageErrors = 0;  // in this minute
+function tally(stat, attrs = {}) {
+  try {
+    const key = JSON.stringify([stat, attrs]), entry = tallied.get(key) || { stat, attrs, n: 0 };
+    entry.n += 1; tallied.set(key, entry);
+  } catch (e) {}
+}
+function sendTallies() {
+  try {
+    if (!tallied.size || !(window.board && window.board.count)) return;
+    const counts = [...tallied.values()]; tallied.clear();
+    window.board.count(counts).catch(() => {});
+  } catch (e) {}
+}
+setInterval(() => { pageErrors = 0; sendTallies(); }, TALLIES_EVERY_MS);
+// The seconds the page was visible and had the focus.
+setInterval(() => { if (document.visibilityState === "visible" && document.hasFocus()) tally("rb.use.focus_exact"); }, 1000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") sendTallies(); });
+// A "ResizeObserver loop" event is the browser putting a redraw off to the next frame, not a fault of a script.
+for (const name of ["error", "unhandledrejection"]) window.addEventListener(name, (ev) => {
+  if (!String(ev.message).startsWith("ResizeObserver loop") && pageErrors++ < PAGE_ERRORS_MOST) tally("rb.health.page_js_errors");
+});
+// The drawers of the board, by the id of their <details>. The split view's archive has no id: it says so in data-drawer.
+const DRAWER_FOLDS = { archiveFold: "archive", iceFold: "ice", logFold: "log" };
+document.addEventListener("click", (ev) => {
+  const sum = ev.target.closest && ev.target.closest("summary"), fold = sum && sum.parentNode;
+  const drawer = fold && (fold.dataset.drawer || DRAWER_FOLDS[fold.id]);
+  if (drawer && !fold.open) tally("rb.card.drawers_opened", { drawer });
+}, true);
+// A card's Actions menu, by the words of its entry. "Done, tell <name>..." has a name, so it is matched by its start.
+const MENU_ENTRY_KEYS = { "Remind me": "remind", "Pause": "pause", "Resume": "pause", "Run now": "run_now", "Edit schedule": "schedule", "Got it": "got_it", "Move under...": "move_under",
+  "Move to board...": "move_board", "Unblock": "unblock", "Stop tracking": "untrack", "Stop waiting": "stop_waiting", "Blocked by...": "blocked_by", "Mark this card done": "done",
+  "Move to my backlog": "backlog", "Move to the team backlog...": "team_backlog", "Deadline...": "deadline", "Take it out of the backlog": "off_backlog", "Move to archive": "archive",
+  "Bring back to the board": "bring_back", "Open again...": "reopen", "Open again": "reopen", "Follow": "follow", "Mute": "follow", "Unmute": "follow", "Close...": "close_discussion",
+  "Make a work card...": "work_card", "Link a card of mine...": "link_card", "Delete...": "delete", "Move to my board...": "to_board", "Back to draft": "ready", "Mark as ready": "ready",
+  "It is old": "old", "Take it into use again": "old", "Offer it again, with a new yes": "old" };
+function menuEntryKey(words) { return words.startsWith("Done, tell ") ? "done_tell" : Object.prototype.hasOwnProperty.call(MENU_ENTRY_KEYS, words) ? MENU_ENTRY_KEYS[words] : "other"; }
 // query, withArchived and hits are the board's search (see searchCards): the text in the box, trimmed, "" while off;
 // whether archived cards are searched too; and the matches of the last drawing, per card id.
 const state = { db: null, canWrite: true, pinsRefused: false, viewerId: null, streams: [], items: [], log: [], talk: [], reads: [], meta: [], pins: [], loaded: 0, error: "",
@@ -2006,7 +2047,7 @@ function compactButton(ctx) {
   const box = el("span", "compact");
   const b = el("button", view.cls, view.label + " ▾"); b.type = "button"; b.id = "compactOpen"; b.title = view.title;
   b.setAttribute("aria-haspopup", "true"); b.setAttribute("aria-expanded", String(compactOpen));
-  b.addEventListener("click", () => { compactOpen = !compactOpen; drawUsagePanel(true); });
+  b.addEventListener("click", () => { compactOpen = !compactOpen; if (compactOpen) tally("rb.card.usage_panel", { what: "compact" }); drawUsagePanel(true); });
   box.append(b);
   if (!compactOpen) return box;
   const menu = el("span", "popmenu up"), ask = el("button", null, view.popup ? "Get ready again" : "Get ready to compact"); ask.type = "button"; ask.id = "compactAsk";
@@ -2074,7 +2115,7 @@ function drawMeters() {
   let strip = document.getElementById("usageOpen");
   if (!strip) {  // one button for good, so that it keeps the focus through each drawing
     strip = el("button", "usagestrip"); strip.type = "button"; strip.id = "usageOpen"; strip.setAttribute("aria-haspopup", "dialog"); strip.setAttribute("aria-controls", "usagePanel");
-    strip.addEventListener("click", () => showUsage(!usageOpen));
+    strip.addEventListener("click", () => { if (!usageOpen) tally("rb.card.usage_panel", { what: "strip" }); showUsage(!usageOpen); });
     box.append(strip);
   }
   strip.replaceChildren(...parts.map(p => p.node));
@@ -2237,6 +2278,7 @@ tick(); loadMeters(); checkInstalled(); setInterval(() => { tick(); loadMeters()
 function copyButton(text, words = "Copy") {
   const b = el("button", "small copy", words);
   b.addEventListener("click", async () => {
+    tally("rb.ui.copy_pressed", { what: "text" });
     try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; }
     catch (e) { const pre = b.parentElement.querySelector("pre"); const r = document.createRange(); r.selectNodeContents(pre); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = "Selected"; }
     setTimeout(() => { b.textContent = words; }, 1500);
@@ -2283,6 +2325,7 @@ function webLink(text, shown) {
 function pathChip(path) {
   const chip = el("span", "pathchip"); const code = el("code", null, path); const b = el("button", null, "Copy path");
   b.addEventListener("click", async () => {
+    tally("rb.ui.copy_pressed", { what: "path" });
     try { await navigator.clipboard.writeText(path); b.textContent = "Copied"; }
     catch (e) { const r = document.createRange(); r.selectNodeContents(code); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = "Selected"; }
     setTimeout(() => { b.textContent = "Copy path"; }, 1500);
@@ -3227,6 +3270,7 @@ function askChip(item) {
   const chip = el("button", "askid", id); chip.type = "button"; chip.title = "Copy " + id; chip.setAttribute("aria-label", "Copy the id " + id);
   chip.addEventListener("click", async (ev) => {
     ev.stopPropagation();
+    tally("rb.ui.copy_pressed", { what: "ask_id" });
     try { await navigator.clipboard.writeText(id); chip.textContent = "Copied"; setTimeout(() => { chip.textContent = id; }, 1500); }
     catch (e) { const r = document.createRange(); r.selectNodeContents(chip); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
   });
@@ -3374,6 +3418,7 @@ function noteForm(item, note) {
   // On the card of a colleague's note, a draft for that colleague alone is the answer to the note, unless the person says that it is a new one.
   const sender = senderToAnswer(state.streams.find(s => s.id === item.stream)), forSender = !!sender && to().length === 1 && to()[0] === sender.id, answers = forSender && !d.asNew;
   const copied = async (words) => {
+    tally("rb.ui.copy_pressed", { what: "note" });
     try { await navigator.clipboard.writeText(words); return true; }
     catch (e) { text.focus(); text.select(); return false; }
   };
@@ -4035,7 +4080,7 @@ function workLine(s) {
   if (!text) return null;
   const line = el("button", "stream-line workline", text); line.id = "work-" + s.id;
   line.title = "The commits, reviews and test runs of this card"; line.setAttribute("aria-expanded", String(!!workOpen[s.id]));
-  line.addEventListener("click", () => { workOpen[s.id] = !workOpen[s.id]; if (workOpen[s.id]) expanded[s.id] = true; render(); });
+  line.addEventListener("click", () => { workOpen[s.id] = !workOpen[s.id]; if (workOpen[s.id]) tally("rb.card.work_list_opened"); if (workOpen[s.id]) expanded[s.id] = true; render(); });
   return line;
 }
 // An entry whose commit counts on another one: the card that has it.
@@ -4931,7 +4976,7 @@ function actionsMenu(s, entries) {
   // An entry has an id, so that a render while the menu is open leaves the focus on it.
   for (const entry of entries) { entry.setAttribute("role", "menuitem"); entry.id = entry.id || "action-" + s.id + "-" + entry.textContent; list.append(entry); }
   // The menu closes before an entry's own handler runs, so a render it causes draws the menu closed.
-  list.addEventListener("click", (ev) => { if (ev.target.closest("button")) { actionsOpen = ""; list.hidden = true; button.setAttribute("aria-expanded", "false"); } }, true);
+  list.addEventListener("click", (ev) => { const chosen = ev.target.closest("button"); if (chosen) { tally("rb.card.actions_menu", { entry: menuEntryKey(chosen.textContent) }); actionsOpen = ""; list.hidden = true; button.setAttribute("aria-expanded", "false"); } }, true);
   // After the entry's handler the focus is in the form it opened, or goes back to the menu's button.
   list.addEventListener("click", (ev) => {
     const at = document.activeElement;
@@ -4941,6 +4986,7 @@ function actionsMenu(s, entries) {
   const enter = () => { const first = document.querySelector("#" + CSS.escape("actionsmenu-" + s.id) + " > button:enabled"); if (first) first.focus(); };
   button.addEventListener("click", (ev) => {
     actionsOpen = open ? "" : s.id; panel = null; render();
+    if (actionsOpen) tally("rb.card.actions_menu", { entry: "open" });
     if (actionsOpen && ev.detail === 0) enter();
   });
   button.addEventListener("keydown", (ev) => { if (ev.key === "ArrowDown" && open) { ev.preventDefault(); enter(); } });
@@ -5981,7 +6027,7 @@ function chooseView(s, key) {
   const held = sessionOf(s.id);
   if (viewOf(s.id) === key && chatView === key) return;
   chatGoal = { card: s.id, place: chatGoal && chatGoal.card === s.id && Math.abs(scrolledTo() - chatGoal.left) < 2 ? chatGoal.place : chatPlace(s.id), at: Date.now() };
-  chatView = key; keepChoice("board-chat-view", key); held.aside = false; held.following = !chatGoal.place; held.stoodAt = 0;
+  chatView = key; tally("rb.ui.view_settings", { setting: "chat", value: key }); keepChoice("board-chat-view", key); held.aside = false; held.following = !chatGoal.place; held.stoodAt = 0;
   if (key === "full") for (const id of Object.keys(turnsOf)) turnsOf[id].key = null;
   render(); keepCardInView(s.id); reachGoal();
   if (chatGoal) chatGoal.left = scrolledTo();  // a card that got shorter than the window stands a little lower
@@ -6682,6 +6728,7 @@ function numberChip(s) {
   const label = cardLabel(s);
   const chip = el("span", "wno", label); chip.title = "Copy " + label;
   chip.addEventListener("click", async () => {
+    tally("rb.ui.copy_pressed", { what: "card_label" });
     try { await navigator.clipboard.writeText(label); chip.textContent = "Copied"; setTimeout(() => { chip.textContent = label; }, 1500); }
     catch (e) { const r = document.createRange(); r.selectNodeContents(chip); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
   });
@@ -7013,6 +7060,7 @@ function renderStream(s, inPane) {
 }
 // A press on a card's head in the stacked view. Opening goes somewhere, closing does not.
 function pressHead(s, isOpen) {
+  tally("rb.card.expanded", { state: isOpen ? "closed" : "opened" });
   if (isOpen) { expanded[s.id] = false; render(); return; }
   goAsStep(() => openAtUnsent(s.id, () => { expanded[s.id] = true; render(); if (tabs[s.id] === "talk") showNewest(s.id); }));
 }
@@ -7022,7 +7070,7 @@ function cardTabBar(s, shownTabs, tab) {
   const mk = (key, label, n, hot) => {
     const t = el("button", "tab" + (hot ? " hot" : ""), label); t.id = "tab-" + key + "-" + s.id; t.setAttribute("role", "tab"); t.setAttribute("aria-selected", String(tab === key));
     if (n) t.append(el("span", "n", n));
-    t.addEventListener("click", () => { if (tab !== key) { tabs[s.id] = key; flipId = s.id; render(); keepCardInView(s.id); if (key === "talk") showNewest(s.id); } });
+    t.addEventListener("click", (ev) => { if (tab !== key) { tally("rb.card.tab_opened", { tab: key === "talk" ? "chat" : key, via: ev.detail === 0 ? "keys" : "mouse" }); tabs[s.id] = key; flipId = s.id; render(); keepCardInView(s.id); if (key === "talk") showNewest(s.id); } });
     return t;
   };
   bar.append(...shownTabs.map(t => mk(...t)));
@@ -7333,6 +7381,7 @@ searchBox.addEventListener("compositionend", searchChanged);
 function openSearchedAsk() {
   const ask = askNamed(searchBox.value);
   if (!ask) return false;
+  tally("rb.ui.search_used", { action: "ask_opened" });
   goAsStep(() => { searchBox.value = ""; searchChanged(); searchBox.blur(); jumpToAsk(ask); }, "ask " + ask.id);
   return true;
 }
@@ -7346,17 +7395,19 @@ searchBox.addEventListener("keydown", (ev) => {
 // The box is wide while it has the focus, and its placeholder then has room for the whole hint.
 searchBox.addEventListener("focus", () => { searchBox.placeholder = "Search the board (press / to jump here)"; });
 searchBox.addEventListener("blur", () => { searchBox.placeholder = "Search (press /)"; });
-searchArchivedBox.addEventListener("change", () => { state.withArchived = searchArchivedBox.checked; render(); });
+searchArchivedBox.addEventListener("change", () => { tally("rb.ui.search_used", { action: "archived" }); state.withArchived = searchArchivedBox.checked; render(); });
 // The magnifier, shown in the box's place in a short row, opens the box over the row until the focus leaves it.
 const headSearch = document.getElementById("headSearch");
 function openSearch() { const row = toolsRow(); if (row.classList.contains("nosearch")) row.classList.add("searching"); searchBox.focus(); }
-document.getElementById("searchOpen").addEventListener("click", openSearch);
+document.getElementById("searchOpen").addEventListener("click", () => { tally("rb.ui.search_used", { action: "opened" }); openSearch(); });
+// A press into the box itself, which a wide row shows without the magnifier.
+searchBox.addEventListener("pointerdown", () => { if (document.activeElement !== searchBox) tally("rb.ui.search_used", { action: "opened" }); });
 headSearch.addEventListener("focusout", (ev) => { if (!headSearch.contains(ev.relatedTarget)) toolsRow().classList.remove("searching"); });
 // "/" puts the focus in the box, on the Board view, unless the person is typing somewhere.
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "/" || ev.metaKey || ev.ctrlKey || ev.altKey || teamOn) return;
   if (ev.target && ev.target.closest && ev.target.closest("input, textarea, select, [contenteditable]")) return;
-  ev.preventDefault(); openSearch();
+  ev.preventDefault(); tally("rb.ui.search_used", { action: "shortcut" }); openSearch();
 });
 
 // One write of the board comes as an event for each collection it touched, one right after the other. They are drawn together: with
@@ -7518,7 +7569,7 @@ function noticeNew(name) {
   if (alerts.known) {
     const fresh = open.filter(i => !alerts.known.has(i.id));
     if (fresh.length && alerts.on && away) {
-      try { if (window.Notification && Notification.permission === "granted") new Notification(boardTitle() + " needs you", { body: fresh[0].title || "" }); } catch (e) {}
+      try { if (window.Notification && Notification.permission === "granted") new Notification(boardTitle() + " needs you", { body: fresh[0].title || "" }); tally("rb.ui.desktop_alerts_shown"); } catch (e) {}
     }
   }
   if (name === "items") alerts.known = new Set(open.map(i => i.id));
@@ -7534,7 +7585,7 @@ function setAlerts(on) {
 }
 const alertsShow = document.getElementById("alertsShow");
 alertsShow.checked = alerts.on;
-alertsShow.addEventListener("change", () => setAlerts(alertsShow.checked));
+alertsShow.addEventListener("change", () => { tally("rb.ui.view_settings", { setting: "alerts", value: alertsShow.checked ? "on" : "off" }); setAlerts(alertsShow.checked); });
 document.addEventListener("click", () => { if (alerts.on) armSound(); });
 
 // Settings menu. "Change title" and "Countdowns" write meta/board from the page, each with a log line, and "Echo my
@@ -7555,7 +7606,7 @@ function fitMenu() {
 window.addEventListener("resize", () => { if (!menu.hidden) fitMenu(); });
 // The one tip that a click on its i opened, or none.
 function showMenuTip(button) { for (const b of menu.querySelectorAll(".infobtn")) b.setAttribute("aria-expanded", String(b === button)); }
-menu.addEventListener("click", (ev) => { const b = ev.target.closest(".infobtn"); showMenuTip(b && b.getAttribute("aria-expanded") !== "true" ? b : null); });
+menu.addEventListener("click", (ev) => { const b = ev.target.closest(".infobtn"), tip = b && b.getAttribute("aria-expanded") !== "true" ? b : null; if (tip) tally("rb.ui.settings_opened", { what: "tip" }); showMenuTip(tip); });
 function showMenu(open) {
   menu.hidden = !open; cog.setAttribute("aria-expanded", String(open));
   if (open) { fitMenu(); showVersion(); showBobAlone(); showAntigravityAlone(); showCodexAlone(); loadOpenFolders(); }
@@ -7868,6 +7919,7 @@ function stepsShown() {
   return Object.keys(sent.agents).filter(name => sent.agents[name] && wanted(name)).sort((a, b) => (b === sent.home) - (a === sent.home));
 }
 async function closeSteps() {
+  tally("rb.ui.first_steps_opened", { action: "closed" });
   const names = stepsShown(), ref = state.db.doc("meta/steps"), closed = Object.fromEntries(names.map(name => [name, new Date().toISOString()]));
   stepsAsked = false; render();
   if (!state.canWrite || !stepsShown().length) return;
@@ -7908,6 +7960,7 @@ function drawFirstSteps() {
 }
 document.getElementById("stepsOpen").addEventListener("click", () => {
   showMenu(false);
+  tally("rb.ui.first_steps_opened", { action: "reopened" });
   if (teamOn) showTeamPage(false);
   stepsAsked = true; render();
   const panel = document.querySelector("#firstSteps .firststeps");
@@ -8126,7 +8179,7 @@ function drawDoctor(report) {
 document.getElementById("doctorOpen").hidden = !(window.board && window.board.doctor);
 document.getElementById("doctorOpen").addEventListener("click", () => { showMenu(false); openDoctor(); });
 document.getElementById("doctorClose").addEventListener("click", () => doctorDialog.close());
-cog.addEventListener("click", () => showMenu(menu.hidden));
+cog.addEventListener("click", () => { if (menu.hidden) tally("rb.ui.settings_opened", { what: "menu" }); showMenu(menu.hidden); });
 document.addEventListener("click", (ev) => { if (!menu.hidden && !ev.target.closest(".menuwrap")) showMenu(false); });
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !menu.hidden) { showMenu(false); cog.focus(); } });
 
@@ -8498,7 +8551,7 @@ try { themeChoice = localStorage.getItem("board-theme") || "system"; } catch (e)
 applyTheme(themeChoice);
 document.getElementById("themeOpts").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-theme-choice]"); if (!b) return;
-  themeChoice = b.dataset.themeChoice; applyTheme(themeChoice);
+  themeChoice = b.dataset.themeChoice; tally("rb.ui.look_settings", { setting: "theme", value: themeChoice }); applyTheme(themeChoice);
   try { localStorage.setItem("board-theme", themeChoice); } catch (e) {}
 });
 
@@ -8516,7 +8569,7 @@ try { paletteChoice = localStorage.getItem("board-palette") || "slate"; } catch 
 applyPalette(paletteChoice);
 document.getElementById("paletteOpts").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-palette-choice]"); if (!b) return;
-  paletteChoice = b.dataset.paletteChoice; applyPalette(paletteChoice);
+  paletteChoice = b.dataset.paletteChoice; tally("rb.ui.look_settings", { setting: "palette", value: PALETTES.includes(paletteChoice) ? paletteChoice : "other" }); applyPalette(paletteChoice);
   try { localStorage.setItem("board-palette", paletteChoice); } catch (e) {}
 });
 
@@ -8531,12 +8584,12 @@ markChoice("width", storedChoice("board-width", WIDTHS, "wide"));
 document.getElementById("sizeOpts").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-size-choice]"); if (!b) return;
   const size = b.dataset.sizeChoice;
-  applySize(size); keepChoice("board-size", size); markChoice("size", size); fitHeader(); followSplitFit(); showMenu(true);
+  tally("rb.ui.look_settings", { setting: "size", value: size }); applySize(size); keepChoice("board-size", size); markChoice("size", size); fitHeader(); followSplitFit(); showMenu(true);
 });
 document.getElementById("widthOpts").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-width-choice]"); if (!b) return;
   const width = b.dataset.widthChoice;
-  applyWidth(width); keepChoice("board-width", width); markChoice("width", width); fitHeader(); showMenu(true);
+  tally("rb.ui.look_settings", { setting: "width", value: width }); applyWidth(width); keepChoice("board-width", width); markChoice("width", width); fitHeader(); showMenu(true);
 });
 
 // Time zone: UTC, this device's zone, or any IANA name typed under Other. A choice applies at once and is kept per
@@ -8552,6 +8605,7 @@ function showTzChoice() {
 }
 function chooseZone(choice) {
   applyZone(choice);
+  tally("rb.ui.view_settings", { setting: "zone", value: tzChoice === "UTC" ? "utc" : tzChoice === "device" ? "device" : "other" });
   try { localStorage.setItem("board-tz", tzChoice); } catch (e) {}
   showTzChoice(); tick(); render(); loadMeters();
 }
@@ -8677,7 +8731,7 @@ function renderLog() {
   if (!entries.length) box.append(el("div", "empty", "Nothing yet. The cards' chats show here, newest first."));
   if (entries.length > logLimit) {
     const more = el("button", "linkbtn", "Show older lines (" + (entries.length - logLimit) + " more)");
-    more.addEventListener("click", () => { logLimit += LOG_STEP; renderLog(); });
+    more.addEventListener("click", () => { tally("rb.card.drawers_opened", { drawer: "log_older" }); logLimit += LOG_STEP; renderLog(); });
     box.append(more);
   }
 }
@@ -8688,7 +8742,7 @@ try { logOn = localStorage.getItem("board-log") !== "off"; } catch (e) {}
 const logShow = document.getElementById("logShow"), logFold = document.getElementById("logFold");
 logShow.checked = logOn;
 logShow.addEventListener("change", () => {
-  logOn = logShow.checked; try { localStorage.setItem("board-log", logOn ? "on" : "off"); } catch (e) {}
+  logOn = logShow.checked; tally("rb.ui.view_settings", { setting: "log", value: logOn ? "on" : "off" }); try { localStorage.setItem("board-log", logOn ? "on" : "off"); } catch (e) {}
   renderLog();
 });
 try { logFold.open = localStorage.getItem("board-log-open") === "1"; } catch (e) {}
@@ -8705,7 +8759,7 @@ let pinsOn = storedOn("board-pins");
 const pinsShow = document.getElementById("pinsShow");
 pinsShow.checked = pinsOn;
 pinsShow.addEventListener("change", () => {
-  pinsOn = pinsShow.checked; saveOn("board-pins", pinsOn);
+  pinsOn = pinsShow.checked; tally("rb.ui.view_settings", { setting: "pins", value: pinsOn ? "on" : "off" }); saveOn("board-pins", pinsOn);
   pendingSel = selectionPin(); pinSel.hidden = !pendingSel;
   render();
 });
@@ -8717,7 +8771,7 @@ const stickyShow = document.getElementById("stickyShow");
 stickyShow.checked = storedSticky();
 document.getElementById("pageHead").classList.toggle("sticky", stickyShow.checked);
 stickyShow.addEventListener("change", () => {
-  saveSticky(stickyShow.checked);
+  tally("rb.ui.view_settings", { setting: "sticky", value: stickyShow.checked ? "on" : "off" }); saveSticky(stickyShow.checked);
   document.getElementById("pageHead").classList.toggle("sticky", stickyShow.checked);
   followHeader();
 });
@@ -9001,7 +9055,7 @@ function drawView() {
   if (!split && logSec.previousElementSibling !== archiveSec) { archiveSec.after(logSec); archiveSec.before(document.getElementById("knowSec"), document.getElementById("iceSec")); document.getElementById("splitList").replaceChildren(); }
 }
 function setView(view) { viewChoice = view; keepChoice("board-view", view); render(); }
-document.getElementById("viewToggle").addEventListener("click", () => setView(viewChoice === "split" ? "stacked" : "split"));
+document.getElementById("viewToggle").addEventListener("click", () => { const view = viewChoice === "split" ? "stacked" : "split"; tally("rb.ui.view_split", { view }); setView(view); });
 // A resize or a Size choice that crosses 720 page pixels draws the page again.
 let splitFitted = splitFits();
 function followSplitFit() { if (splitFits() !== splitFitted) { splitFitted = !splitFitted; render(); } }
@@ -9076,7 +9130,7 @@ function drawSplit(live, old, iced = []) {
   drawIce(iced, listRow);
   rows.push(document.getElementById("knowSec"), document.getElementById("iceSec"));
   if (old.length) {
-    const fold = el("details", "fold"); fold.open = archiveFold.open;
+    const fold = el("details", "fold"); fold.open = archiveFold.open; fold.dataset.drawer = "archive";
     const stack = el("div", "stack"); stack.append(...old.map(listRow));
     fold.append(el("summary", null, "Archive (" + old.length + ")"), stack);
     fold.addEventListener("toggle", () => { if (fold.open !== archiveFold.open) { archiveFold.open = fold.open; render(); } });
@@ -10599,8 +10653,8 @@ newForm.addEventListener("submit", (ev) => {
   }).then(drawNewStreamFiles);
 });
 
-document.getElementById("collapseAll").addEventListener("click", () => { for (const s of state.streams.concat(discCards())) expanded[s.id] = false; render(); });
-document.getElementById("expandAll").addEventListener("click", () => { for (const s of state.streams.concat(discCards())) if (!s.archived) expanded[s.id] = true; render(); });
+document.getElementById("collapseAll").addEventListener("click", () => { tally("rb.ui.expand_collapse_all", { action: "collapse" }); for (const s of state.streams.concat(discCards())) expanded[s.id] = false; render(); });
+document.getElementById("expandAll").addEventListener("click", () => { tally("rb.ui.expand_collapse_all", { action: "expand" }); for (const s of state.streams.concat(discCards())) if (!s.archived) expanded[s.id] = true; render(); });
 
 // A card held in place after "Mark read", or by holdPlaces, takes its place in the order once the operator clicks outside it,
 // which includes opening another card. In split view the card's own row in the list counts as the card.
@@ -10972,7 +11026,7 @@ function teamTabs() {
   const bar = el("div", "teamtabs"); bar.setAttribute("role", "tablist"); bar.setAttribute("aria-label", "Team");
   for (const [key, label] of TEAM_TABS) {
     const b = el("button", null, label); b.id = "teamTab-" + key; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(teamView.tab === key));
-    b.addEventListener("click", () => chooseTeamTab(key));
+    b.addEventListener("click", () => { tally("rb.team.view_tabs", { tab: key }); chooseTeamTab(key); });
     bar.append(b);
   }
   return bar;
@@ -11467,7 +11521,7 @@ function cardsParts() {
     const on = teamView.sort.key === key;
     th.setAttribute("aria-sort", on ? (teamView.sort.down ? "descending" : "ascending") : "none");
     if (on) b.append(teamView.sort.down ? " ↓" : " ↑");
-    b.addEventListener("click", () => { teamView.sort = { key, down: on ? !teamView.sort.down : key === "updated" }; render(); });
+    b.addEventListener("click", () => { tally("rb.team.table_use", { what: "sort" }); teamView.sort = { key, down: on ? !teamView.sort.down : key === "updated" }; render(); });
     th.append(b); head.append(th);
   }
   table.append(head);
@@ -11491,7 +11545,7 @@ function cardTableRow(r) {
   const area = el("td"); if (c.area) area.append(el("span", "areatag", c.area));
   tr.append(person, el("td", "wno2", c.label || ""), el("td", "ttl", c.title || c.id), stateCell, area, deadline, el("td", "wno2", c.updatedAt ? showTime(c.updatedAt, "stamp") : ""),
     el("td", null, c.asks ? String(c.asks) : ""), el("td", "nextcell", nextOrWaiting(c)), el("td", null, r.tracked ? "tracking" : ""));
-  tr.addEventListener("click", () => openTeamCard(r.member, c.id));
+  tr.addEventListener("click", () => { tally("rb.team.table_use", { what: "panel" }); openTeamCard(r.member, c.id); });
   return tr;
 }
 // Today, Stalled and Decisions from the overview: each sets the table to the cards it lists, and a second click clears
@@ -11501,7 +11555,7 @@ function countParts() {
   if (!o) return row;
   for (const [key, label, list, more] of [["today", "Today", o.moved, o.movedMore], ["stalled", "Stalled", o.stalled, o.stalledMore], ["decisions", "Decisions", o.decisions, o.decisionsMore]]) {
     const b = el("button", "opt", label + " " + list.length); b.id = "teamCount-" + key; b.setAttribute("aria-pressed", String(teamView.filter.count === key));
-    b.addEventListener("click", () => { teamView.filter.count = teamView.filter.count === key ? "" : key; render(); });
+    b.addEventListener("click", () => { tally("rb.team.table_use", { what: "filter" }); teamView.filter.count = teamView.filter.count === key ? "" : key; render(); });
     row.append(b);
     if (more) row.append(el("span", "hint", "+" + more + " not listed"));
   }
@@ -11513,7 +11567,7 @@ function filterParts(rows) {
     const group = el("div", "opts"); group.append(el("span", "sub", label));
     for (const [value, text] of values) {
       const b = el("button", "opt small", text); b.id = idPrefix + value; b.setAttribute("aria-pressed", String(chosen.includes(value)));
-      b.addEventListener("click", () => { const at = chosen.indexOf(value); if (at >= 0) chosen.splice(at, 1); else chosen.push(value); render(); });
+      b.addEventListener("click", () => { tally("rb.team.table_use", { what: "filter" }); const at = chosen.indexOf(value); if (at >= 0) chosen.splice(at, 1); else chosen.push(value); render(); });
       group.append(b);
     }
     return group;
@@ -11523,15 +11577,15 @@ function filterParts(rows) {
   const area = el("select", "line teamunder"); area.id = "cardsArea"; area.setAttribute("aria-label", "Board");
   const areas = [...new Set(teamAreas().concat(rows.map(r => r.card.area).filter(Boolean)))].sort();
   for (const [value, text] of [["", "Any board"], ["-", "No board"]].concat(areas.map(a => [a, a]))) { const o = el("option", null, text); o.value = value; o.selected = f.area === value; area.append(o); }
-  area.addEventListener("change", () => { f.area = area.value; render(); });
+  area.addEventListener("change", () => { tally("rb.team.table_use", { what: "filter" }); f.area = area.value; render(); });
   const text = el("input", "line cardsearch"); text.id = "cardsText"; text.type = "search"; text.placeholder = "Find in the cards"; text.value = f.text; text.setAttribute("aria-label", "Find in the cards");
-  text.addEventListener("input", () => { f.text = text.value; render(); });
+  text.addEventListener("input", () => { if (!f.text && text.value) tally("rb.team.table_use", { what: "search" }); f.text = text.value; render(); });
   const tracked = el("label", "check"), tick = el("input"); tick.type = "checkbox"; tick.id = "cardsTracked"; tick.checked = f.tracked;
-  tick.addEventListener("change", () => { f.tracked = tick.checked; render(); });
+  tick.addEventListener("change", () => { tally("rb.team.table_use", { what: "filter" }); f.tracked = tick.checked; render(); });
   tracked.append(tick, document.createTextNode(" Tracked by me"));
   const group = el("select", "line teamunder"); group.id = "cardsGroup"; group.setAttribute("aria-label", "Group by");
   for (const [value, label] of [["none", "No grouping"], ["person", "Group by person"], ["state", "Group by state"], ["area", "Group by board"]]) { const o = el("option", null, label); o.value = value; o.selected = teamView.group === value; group.append(o); }
-  group.addEventListener("change", () => { teamView.group = group.value; render(); });
+  group.addEventListener("change", () => { tally("rb.team.table_use", { what: "filter" }); teamView.group = group.value; render(); });
   const line = el("div", "row"); line.append(text, area, group, tracked);
   box.append(line);
   return box;
@@ -12042,6 +12096,7 @@ function linkRows(kind) { return (kind === "invites" ? teamForm.invites : server
 function linkForm(kind) { return kind === "invites" ? teamForm : serverForm; }
 function loadLinks(kind) { return kind === "invites" ? loadInvites() : loadPasses(); }
 async function copyKeptLink(kind, i, button) {
+  tally("rb.ui.copy_pressed", { what: "link" });
   Object.assign(teamForm, NOTHING_ENDS, { linkAsk: { act: "copy", kind, id: i.id } });
   await endCall("copyLink", { id: i.id }, button, async (answer) => {
     Object.assign(teamForm, NOTHING_ENDS);
@@ -13757,7 +13812,9 @@ window.addEventListener("appinstalled", () => { installOffer = null; installApp.
 installApp.addEventListener("click", async () => {
   if (!installOffer) return;
   const offer = installOffer; installOffer = null; installApp.hidden = true;
-  offer.prompt(); await offer.userChoice.catch(() => {});
+  tally("rb.ui.app_installed", { step: "pressed" });
+  offer.prompt(); const choice = await offer.userChoice.catch(() => {});
+  if (choice && choice.outcome === "accepted") tally("rb.ui.app_installed", { step: "accepted" });
 });
 // The usage statistics (board_send.py): two rows in the settings menu, the chip in the header for a server that refuses them,
 // and the question whether to send them, asked only when the page is opened. The token goes to the server and never comes back.
