@@ -179,8 +179,8 @@ class ApartTest(ServerTest):
 
     def answer(self, method, path, body, token):
         """(status, all the text of the answer); of a stream, what comes in the first moments."""
-        if path == "/events":
-            connection = self.hub_raw("GET /events HTTP/1.1\r\nHost: x\r\nX-River-Token: " + token + "\r\nX-River-Features: cards\r\n\r\n")
+        if path == "/events" or method == "GET" and path.startswith("/join/"):  # neither is JSON
+            connection = self.hub_raw("GET " + path + " HTTP/1.1\r\nHost: x\r\nX-River-Token: " + token + "\r\nX-River-Features: cards\r\n\r\n")
             return int(connection.split(b" ", 2)[1]), connection.decode()
         status, answer = self.call(method, path, body, token)
         return status, json.dumps(answer)
