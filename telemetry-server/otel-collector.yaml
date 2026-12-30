@@ -1,0 +1,43 @@
+# Receives the boards' daily OTLP/HTTP JSON metrics and writes them to ClickHouse.
+# Metrics only; a request without the bearer token is refused with 401.
+
+extensions:
+  bearertokenauth:
+    scheme: Bearer
+    token: ${env:RB_INGEST_TOKEN}
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+        auth:
+          authenticator: bearertokenauth
+
+exporters:
+  clickhouse:
+    endpoint: tcp://clickhouse:9000
+    database: riverboard
+    username: riverboard
+    password: ${env:RB_CLICKHOUSE_PASSWORD}
+    create_schema: true
+    # Raw rows are kept 13 months (397 days). The views read these rows, so nothing older stays.
+    ttl: 9528h
+    timeout: 10s
+    # No queue: a board gets 200 only once its rows are in ClickHouse, and retries any other answer itself.
+    sending_queue:
+      enabled: false
+    retry_on_failure:
+      enabled: true
+      max_interval: 5s
+      max_elapsed_time: 20s
+
+service:
+  extensions: [bearertokenauth]
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      exporters: [clickhouse]
+  telemetry:
+    logs:
+      level: info

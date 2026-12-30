@@ -1,0 +1,42 @@
+-- Views over the collector's raw table riverboard.otel_metrics_sum.
+-- Apply after the collector has started once (it creates the raw table):
+--   docker compose exec -T clickhouse clickhouse-client --user riverboard --password "$RB_CLICKHOUSE_PASSWORD" --multiquery < clickhouse/views.sql
+-- Safe to apply again: every statement replaces its view.
+--
+-- A board sends each day's running totals, one data point per stat, with the attribute `day`.
+-- It may send the same day more than once (a retry, a later send the same day). The raw table keeps
+-- every send; rb_usage keeps the newest value per install, day, stat and attributes, so a resend
+-- replaces a count and never adds to it, also after a change of team. A row whose `day` is no date is left out.
+
+CREATE OR REPLACE VIEW riverboard.rb_usage AS
+SELECT
+    ResourceAttributes['rb.install']                              AS install,
+    toDateOrNull(Attributes['day'])                               AS day,
+    MetricName                                                    AS stat,
+    mapSort(mapFilter((key, value) -> key != 'day', Attributes))  AS attributes,
+    argMax(ResourceAttributes['rb.team'], TimeUnix)               AS team,
+    argMax(ResourceAttributes['rb.version'], TimeUnix)            AS version,
+    argMax(Value, TimeUnix)                                       AS value,
+    max(TimeUnix)                                                 AS sent_at
+FROM riverboard.otel_metrics_sum
+WHERE ServiceName = 'river-board' AND toDateOrNull(Attributes['day']) IS NOT NULL
+GROUP BY install, day, stat, attributes;
+
+-- Installs that sent anything on a day, with the team and version of their newest send that day.
+CREATE OR REPLACE VIEW riverboard.rb_install_day AS
+SELECT day, install, argMax(team, sent_at) AS team, argMax(version, sent_at) AS version
+FROM riverboard.rb_usage
+GROUP BY day, install;
+
+-- Active installs per team per day.
+CREATE OR REPLACE VIEW riverboard.rb_team_day AS
+SELECT day, team, uniqExact(install) AS installs
+FROM riverboard.rb_install_day
+GROUP BY day, team;
+
+-- Use of each feature per day: total count and how many installs used it.
+CREATE OR REPLACE VIEW riverboard.rb_feature AS
+SELECT day, attributes['feature'] AS feature, sum(value) AS uses, uniqExact(install) AS installs
+FROM riverboard.rb_usage
+WHERE stat = 'rb.feature.used'
+GROUP BY day, feature;
