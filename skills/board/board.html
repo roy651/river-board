@@ -1736,6 +1736,11 @@ function restartDot(name) {
   const dot = el("span", "restartdot"); dot.title = restartTip(name); dot.setAttribute("role", "img"); dot.setAttribute("aria-label", dot.title);
   return [dot];
 }
+// The home session's dot, by the header's session chip.
+function drawHomeRestart() {
+  const dot = document.getElementById("homeRestart"), old = isOldVersion(listening.home);
+  dot.hidden = !old; dot.title = old ? restartTip(listening.home) : ""; dot.setAttribute("aria-label", dot.title);
+}
 // What the server found at work in the session of the open panel, asked again while the panel stays open: { name, at, found, error }.
 const RESTART_LOOK_MS = 20000;
 let restartLook = null;
@@ -7145,8 +7150,7 @@ function renderBar() {
   const dot = el("span", "statedot"); dot.title = [session.text, sessionChip.title].filter(Boolean).join(". ");
   sessionChip.replaceChildren(dot, el("span", "chipwords", session.text));
   document.getElementById("homeMarks").replaceChildren(...markSpans(listening.home, session.text));
-  const restart = document.getElementById("homeRestart"), old = isOldVersion(listening.home);
-  restart.hidden = !old; restart.title = old ? restartTip(listening.home) : ""; restart.setAttribute("aria-label", restart.title);
+  drawHomeRestart();
   // With tabs its i is on its own tab.
   document.getElementById("homeInfo").hidden = boardTabs().length > 0 || (!sessionRecord(listening.home) && !driveAbout(listening.home).length);
   drawSessionLines();

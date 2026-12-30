@@ -87,6 +87,8 @@ for (const [name, plain] of Object.entries({ explainCosts: () => "", drawExplain
 Object.assign(globalThis, { discCard: () => undefined, discCards: () => [], shownDiscs: () => [], withDiscs: (live) => live, discsDrawn() {}, showNewDisc() {}, drawAt() {}, unpostedWords: () => "", usedLines: () => [], discs: { can: false, refused: [], left: [] } });
 // Nor of links between cards, steps back and text not sent, which test_navigation_0600.py shows.
 Object.assign(globalThis, { findNames() {}, linkNames() {}, linkPlace: () => null, focusedPlace: "", namesSoon() {}, wordsOf: (node) => node, whoseCard: () => "own", whoseItem: () => "own", whoseLine: () => "own", drawStepBack() {}, goAsStep: (go) => go(), goWithoutStep: (go) => go(), openAtUnsent: (id, draw) => draw(), unsentPen: () => [], unsentTexts: () => new Map(), unsentOn: new Map(), isOtherStep: false });
+// Nor of the restart of a session, which test_restart_0610.py shows.
+Object.assign(globalThis, { restartOf: () => null, isOldVersion: () => false, restartTip: () => "", restartDot: () => [], drawHomeRestart() {}, restartPart: () => [] });
 // Nor of the files a card names, which test_open_file_0590.py shows.
 Object.assign(globalThis, { offerFiles: () => [], askForFiles() {}, forgetAsked() {}, loadOpenFolders() {} });
 // Nor of a team, whose tab test_team_tab_0560.py shows, nor of finished and waiting cards, notes to teammates, and where the person was (test_page_0430.py shows them).
@@ -3188,8 +3190,9 @@ console.log(JSON.stringify({
         # A card stored with the home session's name is a home card.
         self.assertEqual(result["homeNamedReply"], running)
         page = PAGE.read_text()
-        # The chip sits after the need-you chip, with the home session's record marks and its i after it, then the phone page's.
+        # The chip sits after the need-you chip, with the home session's record marks, its restart's dot and its i after it, then the phone page's.
         self.assertIn('<span class="needchip" id="needChip" hidden></span>\n    <span class="sessionchip" id="listening"></span>\n    <span class="sessionmarks" id="homeMarks"></span>\n'
+                      '    <button type="button" class="restartdot" id="homeRestart" aria-haspopup="dialog" hidden></button>\n'
                       '    <button type="button" class="infobtn" id="homeInfo" hidden aria-label="The home session\'s conversation" title="The home session\'s conversation">i</button>\n    <a class="mirrorchip" id="mirrorChip" hidden><svg ', page)
         self.assertIn(".sessionchip.running { background: var(--accent-soft); color: var(--accent); }", page)
         self.assertIn(".pill.running { background: var(--accent-soft); color: var(--accent); }", page)
