@@ -89,7 +89,7 @@ def count(board_dir, stat, n=1, **attrs):
         path = day_file(board_dir, today())
         path.parent.mkdir(exist_ok=True)
         append(path, line)
-    except OSError:
+    except Exception:  # not only OSError: a lock helper that cannot load on this system must not break a board action either
         pass
 
 

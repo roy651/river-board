@@ -99,6 +99,14 @@ class FileTest(Folder):
             board_platform.unlock(lock)
         self.assertEqual(self.totals("rb.use.minutes"), {})
 
+    def test_a_lock_helper_that_cannot_load_does_not_raise(self):
+        # As on CI, where a test pretends to be Windows and the lock helper then asks for msvcrt.
+        def no_lock(lock):
+            raise ModuleNotFoundError("No module named 'msvcrt'")
+        with mock.patch.object(board_platform, "lock_exclusive", no_lock):
+            board_stats.count(self.board_dir, "rb.use.minutes")
+        self.assertEqual(self.totals("rb.use.minutes"), {})
+
     def test_a_bad_line_is_skipped(self):
         board_stats.count(self.board_dir, "rb.use.minutes")
         with open(board_stats.day_file(self.board_dir, board_stats.today()), "ab") as file:
