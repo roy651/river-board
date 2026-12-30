@@ -107,6 +107,9 @@ class Restarts:
                 self.wishes.pop(name, None)
                 wish = {}
             old = is_above(self.installed, runs) and self.is_open(name, sid)
+            if old and wish.get("state") == "done":   # it came back on the old one: the person can try again
+                self.wishes.pop(name, None)
+                wish = {}
             if old or wish:
                 sessions[name] = {"runs": runs, "old": old, "state": wish.get("state", ""), "why": wish.get("why", ""), "at": wish.get("at", "")}
         return {"installed": self.installed, "sessions": sessions}
@@ -145,7 +148,7 @@ class Restarts:
         self.tell()
         for name, wish in list(self.wishes.items()):
             if wish["state"] == "waits" and self.is_quiet(name, wish["sid"]) and self.wishes.get(name) is wish and self.claims(name, wish["sid"]):
-                self.restart(name, wish["sid"])
+                self.restart(name, wish["sid"], when_quiet=True)
 
     def ask_version(self):
         """Asks for the installed version, when the program's file changed or the last question is long ago."""
@@ -223,17 +226,17 @@ class Restarts:
             self.wish(name, sid, "restarting")
             return True
 
-    def restart(self, name, sid):
+    def restart(self, name, sid, when_quiet=False):
         self.tell()
         try:
-            why = self.try_restart(sid)
+            why = self.try_restart(sid, when_quiet)
         except Exception as error:
             why = repr(error)
-        self.wish(name, sid, "failed" if why else "done", why)
+        self.wish(name, sid, "waits" if why is None else "failed" if why else "done", why or "")
         self.tell()
 
-    def try_restart(self, sid):
-        """"" when the session was restarted, else why not. Claude Code is asked again first: the session may have gone to a terminal, or ended."""
+    def try_restart(self, sid, when_quiet):
+        """"" when the session was restarted, else why not. None when it is to wait on. Claude Code is asked again first: the session may have gone to a terminal, or ended."""
         adapter = self.adapter_of(sid)
         now = adapter.session_now(sid)
         if now is None:
@@ -242,6 +245,8 @@ class Restarts:
             return "The session does not run any more."
         if not now["background"]:
             return "The session runs in a terminal window. Restart it there."
+        if when_quiet and self.work(sid)["turn"] and now["status"] != "idle":
+            return None   # a turn began while Claude Code was asked
         with self.store.lock:
             path = (self.store.records.get(sid) or {}).get("path")
         why = adapter.restart_session(now["id"], path)

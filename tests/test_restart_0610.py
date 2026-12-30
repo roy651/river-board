@@ -208,7 +208,8 @@ class PressTest(RestartCase):
         self.assertEqual((self.is_old("docs"), self.session("docs")["state"]), (True, ""))
         time.sleep(1.1)   # the meters have whole seconds
         self.runs_on(OLD)
-        self.assertTrue(wait_until(self.is_old, 10))   # it came back on the old one all the same
+        self.assertTrue(wait_until(self.is_old, 10))   # it came back on the old one all the same, and the person can try again
+        self.assertEqual(self.session()["state"], "")
 
     def test_when_it_is_quiet_waits_for_what_would_end_and_not_for_the_rest(self):
         self.hook("prompt", prompt="Go on")
@@ -236,6 +237,26 @@ class PressTest(RestartCase):
         self.stays(lambda: not self.restarts())
         self.agents(home={"status": "idle"}, docs={})
         self.assertTrue(wait_until(self.restarts, 10))
+
+    def test_a_turn_that_begins_at_the_last_moment_is_waited_for(self):
+        record = lambda: json.loads((self.project / ".claude" / "board" / "sessions.json").read_text())[HOME]
+        self.ends_turn()
+        self.agents(home={"status": "waiting"}, docs={})
+        self.press("quiet")
+        self.assertTrue(wait_until(lambda: self.session().get("state") == "waits", 5))
+        # The answers to the last two questions take a while, and the prompt comes meanwhile.
+        script = self.claude / "claude.py"
+        script.write_text(script.read_text().replace("elif given ==", "elif given == ['agents', '--json'] and not __import__('time').sleep(5) and False:\n    pass\nelif given ==", 1))
+        self.agents(home={}, docs={})
+        asked = lambda: (self.claude / "given").read_text().count('"agents"')
+        before = asked()
+        self.assertTrue(wait_until(lambda: asked() >= before + 2, 30))
+        self.hook("prompt", prompt="Go on")
+        self.assertTrue(record()["turn"])
+        self.stays(lambda: not self.restarts(), 7)
+        self.assertIn(self.session()["state"], ("waits", "restarting"))
+        self.ends_turn()
+        self.assertTrue(wait_until(self.restarts, 30))
 
     def test_cancel_takes_the_wish_back(self):
         self.hook("prompt", prompt="Go on")
@@ -389,12 +410,15 @@ class PageTest(RestartCase):
         page.until("document.querySelectorAll('#boardTabs .restartdot').length === 1")
 
     def test_a_quiet_session_has_one_button_and_the_i_says_it_too(self):
-        self.ends_turn(sid=DOCS)
+        self.ends_turn(COMMAND, sid=DOCS, crons=[{"id": "e1"}])
         self.assertIn("Claude Code 2.1.358 is installed, and this session runs on 2.1.99. Press to restart it.", self.page.run("return document.getElementById('info-' + ownKey('docs')).getAttribute('aria-label');"))
         self.page.run("openSessionInfo('docs');")
         self.page.until("document.getElementById('restart-now')")
-        self.assertEqual(self.part()[1:], ["Nothing is at work in it.", "Restart now"])
+        self.assertEqual(self.part()[1:], ["At work in it now:", "1 command in the background (Run the shop's tests): it goes on.", "1 planned wake-up: it stays.", "Restart now"])
         self.assertTrue(self.page.run("return document.getElementById('restart-now').matches('.primary');"))
+        self.agents(home={}, docs={"status": "idle"})
+        self.page.run("restartLook = null; drawPlacePanel();")
+        self.page.until(self.PART + ".textContent.includes('Nothing is at work in it.')")
 
     def test_a_session_in_a_terminal_gets_the_line_to_type(self):
         self.agents(home={"kind": "interactive", "id": None})
