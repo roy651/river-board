@@ -100,6 +100,22 @@ class NoteDoneTest(NotesCase):
         self.team(cara, "done", card="note-" + note, text="It works.")
         self.assertEqual(self.answered(note)["title"], "Cara answered")
 
+    def test_closing_the_first_of_two_notes_leaves_the_wait_for_the_second(self):
+        blake = self.joined("Blake")
+        first = self.ask("blake")
+        again = lambda text: self.team(self.alice, "writeback", card="w12", item="reply-" + first, text=text, waits=True, seen=[], to=["blake"])["note"]
+        for turn in (1, 2):
+            with self.subTest(turn=turn):
+                older, newer = first if turn == 1 else newer, again("And on the phone?")
+                self.arrived(blake, older), self.arrived(blake, newer)
+                self.until(lambda: not self.wait(first)["note"].get("onItsWay"))
+                self.team(blake, "done", card="note-" + older)
+                self.until(lambda: self.lines().count("Done") == turn)
+                self.assertEqual((self.wait(first)["status"], self.wait(first)["note"]["status"]["blake"]["done"], self.shown()), ("waiting", False, "parked"))
+        self.team(blake, "done", card="note-" + newer)
+        self.until(lambda: self.wait(first)["status"] == "open")
+        self.assertEqual(self.wait(first)["title"], CLOSED)
+
     def test_a_further_word_just_so_you_know_asks_for_no_answer(self):
         blake = self.joined("Blake")
         note = self.ask("blake")

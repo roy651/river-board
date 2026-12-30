@@ -12,6 +12,7 @@ plugin.json has no heading here.
 - **"Reply to" on a note.** The button in the box, and the text field, say "Reply to" with the name while your words go to the one who wrote. For anybody else, and for your agent, the button says "Send to" as before.
 - **The line of a wait tells a reply from a "done" without one.** Before, somebody who had marked the note as done counted as one who replied.
 - **Fixed: "Write again" always asked for an answer.** While nobody had answered your note, a further word went out as one that waits, and the page did not say so. Now "I wait for an answer" and "Just so you know (FYI)" stand above the box there too. With the second, your card stops waiting for them.
+- **Fixed: a "done" for your first note ended the wait for your second.** When you had written again and your colleague closes the first note without a reply, your card goes on waiting for the answer to the second. The chat says that the first is done.
 - **Fixed: the divider of the split view jumped after a quick second drag.** Press it, let go, and drag it within half a second: the list went back to a third of the page. Now only a double-click without a drag does that.
 - **Fixed: the divider followed the mouse with no button pressed.** In the browser inside VS Code the page did not hear that you let go, so each pass over the divider moved it. A move without a button ends the drag now. The same holds for a card you drag by its grip: a drag whose end was not heard moves nothing.
 
