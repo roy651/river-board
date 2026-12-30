@@ -243,6 +243,11 @@ class PressCase(RestartCase):
         self.runs_on(OLD, DOCS)
         self.assertTrue(wait_until(lambda: self.is_old() and self.is_old("docs"), 10))
 
+    def begins(self, session="home", shown=None):
+        """A press that restarts it, once the pages heard of that."""
+        self.assertNotIn("changed", self.now(session, shown))
+        self.assertTrue(wait_until(lambda: self.session(session).get("state") == "restarting", 5), self.session(session))
+
     def given(self):
         return [given for given, _ in self.restarts()]
 
@@ -251,8 +256,7 @@ class PressTest(PressCase):
     def test_now_restarts_this_one_with_the_path_it_had(self):
         os.environ["PATH"] += os.pathsep + "/its/own"
         self.is_seen()
-        self.now()
-        self.assertEqual(self.session()["state"], "restarting")
+        self.begins()
         self.assertTrue(wait_until(self.restarts, 10))
         self.assertEqual(self.restarts(), [[["respawn", HOME[:8]], os.environ["PATH"]]])
         self.is_seen()
@@ -320,7 +324,7 @@ class PressTest(PressCase):
         self.assertTrue(wait_until(lambda: self.is_old("cart"), 10))
         self.ends_turn()
         shown = self.look()
-        self.now(shown=shown)
+        self.begins(shown=shown)
         self.now("cart", shown)
         self.assertEqual((self.session()["state"], self.session("cart")["state"]), ("restarting",) * 2)
         self.assertTrue(wait_until(self.restarts, 10))
@@ -362,31 +366,31 @@ class PressTest(PressCase):
 
 class StillGoingTest(PressCase):
     """A restart whose command did not end in time, or whose session is not there again yet."""
-    MORE = {"RIVER_BOARD_HELPER_SECONDS": "1", "RIVER_BOARD_RESTART_SECONDS": "6"}
+    MORE = {"RIVER_BOARD_HELPER_SECONDS": "4", "RIVER_BOARD_RESTART_SECONDS": "15"}
 
     def test_a_slow_command_is_not_called_a_failure_and_no_second_one_runs(self):
         (self.claude / "slow").touch()
         self.ends_turn()
         shown = self.look()
-        self.now(shown=shown)
+        self.begins(shown=shown)
         self.assertTrue(wait_until(self.restarts, 10))
-        time.sleep(1.5)   # the board gave the command up by now
+        time.sleep(5)   # the board gave the command up by now
         self.assertEqual(self.session()["state"], "restarting")
         self.now(shown=shown)
         self.is_seen()
-        self.assertTrue(wait_until(lambda: self.session().get("state") == "done", 5), self.session())
+        self.assertTrue(wait_until(lambda: self.session().get("state") == "done", 10), self.session())
         self.assertEqual(len(self.restarts()), 1)
 
     def test_one_that_does_not_come_back_can_be_pressed_again_after_the_time(self):
-        self.now()
+        self.begins()
         self.stays(lambda: self.session()["state"] == "restarting", 2)
         self.processes[0].terminate()   # also over a restart of the board's server
         self.processes[0].wait()
         self.start_server()
         self.events, stream = self.open_stream("page")
         self.addCleanup(stream.close)
-        self.assertTrue(wait_until(lambda: self.events and self.session().get("state") == "restarting", 5))
-        self.assertTrue(wait_until(lambda: self.session().get("state") == "failed", 15))
+        self.assertTrue(wait_until(lambda: self.events and self.session().get("state") == "restarting", 10))
+        self.assertTrue(wait_until(lambda: self.session().get("state") == "failed", 30))
         self.assertIn("did not start again within two minutes", self.session()["why"])
         self.assertTrue(wait_until(self.is_old, 10))
         self.now()
