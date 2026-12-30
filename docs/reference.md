@@ -360,7 +360,8 @@ and the reset time are kept. Codex and IBM Bob have no such event. A session tha
 
 **Restart a session on the Claude Code installed since.** Claude Code updates itself, and a session that runs goes on with the version it began with.
 A dot on its tab, and by the header's session chip for the home session, says so: "Claude Code 2.1.360 is installed, and this session runs on 2.1.358." Press the dot, or the i. The panel
-says what is at work in the session and what becomes of it, and offers **Restart now** and, when something would stop, **When it is quiet**. The board restarts that one session, by your press alone.
+says what is at work in the session and what becomes of it, and offers **Restart now**. The board restarts that one session, by your press alone, and only while it is as the panel showed it: at the
+press it looks anew, and when a turn began, a helper started or the name went to another conversation, it restarts nothing and says "Something has changed, look again."
 What a restart does, tried with Claude Code 2.1.358 (`claude respawn`):
 
 | In the session | At a restart |
@@ -373,8 +374,10 @@ What a restart does, tried with Claude Code 2.1.358 (`claude respawn`):
 | A turn at work, or a question to you in its window | ends, and the session may not go on with it by itself |
 | Its waiter | ends, and the session starts it again within some seconds |
 
-"When it is quiet" waits until the turn has ended and no helper and no watch runs. Cancel takes it back, and so does a restart of the board's server. The list comes from the session's hooks:
-it is what went on at the end of its last turn, so what a turn at work has started since is not in it. A session in a terminal window cannot be restarted from outside: the panel has the line to
+After the press the panel says "Restarting..." until the session has started again, at most two minutes, and no second restart runs meanwhile. The list comes from the session's hooks:
+it is what went on at the end of its last turn, so what a turn at work has started since is not in it. There is no restart that waits until the session is quiet: Claude Code calls a session busy as long
+as the board's waiter runs in it, so nothing says for sure that a turn is over. A session that ran when River Board was updated to 0.61.0 has no button until its next start, since the board
+did not see it start and knows neither its PATH nor all its turns: the panel has the line to type. A session in a terminal window cannot be restarted from outside: the panel has the line to
 type after /exit, which ends its helpers and its commands in the background. The dot needs the session meters (the status line says the version), so there is none on Windows or with the meters off, nor for
 a session whose folder has no board of its own.
 

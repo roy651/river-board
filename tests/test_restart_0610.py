@@ -1,5 +1,5 @@
 """Tests of the restart of a session on the Claude Code installed since (0.61.0, board_restart.py): which session gets the dot, what the page says
-is at work in it, that a restart hits that one session alone, and that "When it is quiet" waits. A stand-in for `claude` is first on the PATH, and the plugin's own
+is at work in it, and that a press restarts that one session alone, once, and only while it is as the page showed it. A stand-in for `claude` is first on the PATH, and the plugin's own
 hooks tell the board what a session does. Also the waiter that starts in the middle of an update.
 
 Run from the plugin folder:
@@ -15,14 +15,16 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from disc_people import Person
 from test_board import CHROME, CLI, SKILL, BoardTest, stand_in, status_line_json, wait_until
+import board_hooks
 import board_meters
 import board_restart
 
 HOOKS = SKILL / "board_hooks.py"
-HOME, DOCS = "aaaaaaaa-0000-4000-8000-000000000001", "bbbbbbbb-0000-4000-8000-000000000002"
+HOME, DOCS, OTHER = "aaaaaaaa-0000-4000-8000-000000000001", "bbbbbbbb-0000-4000-8000-000000000002", "cccccccc-0000-4000-8000-000000000003"
 OLD, NEW = "2.1.99", "2.1.358"   # as text the old one is above
 HELPER = {"id": "a1", "type": "subagent", "status": "running", "description": "Check the forms"}
 COMMAND = {"id": "b1", "type": "shell", "status": "running", "description": "Run the shop's tests", "command": "make tests TOKEN=abc"}
@@ -43,19 +45,23 @@ elif given == ["agents", "--json"]:
 elif given[0] == "respawn":
     if (here / "refuses").exists():
         sys.exit("Session is busy elsewhere")
+    if (here / "slow").exists():
+        import time
+        time.sleep(20)
     print("restarted " + given[1])
 """
 
 
 class RestartCase(BoardTest):
+    MORE = {}   # of the server's environment
+
     def setUp(self):
         super().setUp()
         self.claude = Path(tempfile.mkdtemp(prefix="board-claude-"))
         self.addCleanup(shutil.rmtree, self.claude, ignore_errors=True)
         (self.claude / "claude.py").write_text(CLAUDE % str(self.claude))
         stand_in(self.claude / "claude", self.claude / "claude.py")
-        os.environ.update(PATH=str(self.claude) + os.pathsep + os.environ["PATH"], RIVER_BOARD_RESTART_LOOK_SECONDS="0.1", RIVER_BOARD_RESTART_QUIET_SECONDS="0.2",
-                          RIVER_BOARD_RESTART_ASK_SECONDS="0.1", RIVER_BOARD_AGENT="claude")   # BoardTest puts the environment back
+        os.environ.update(PATH=str(self.claude) + os.pathsep + os.environ["PATH"], RIVER_BOARD_RESTART_LOOK_SECONDS="0.1", RIVER_BOARD_AGENT="claude", **self.MORE)   # BoardTest puts the environment back
         (self.claude / "version").write_text(NEW)
         self.agents(home={}, docs={})
         self.start_server()
@@ -100,6 +106,16 @@ class RestartCase(BoardTest):
 
     def is_old(self, name="home"):
         return self.session(name).get("old") is True
+
+    def is_seen(self, sid=HOME):
+        """Its start reaches the board, as at every start of a session with these hooks."""
+        self.hook("start", sid, source="resume")
+
+    def now(self, session="home", shown=None):
+        """Restart now, on a panel that shows this look, or a fresh one."""
+        status, found = self.press("now", session, mark=(shown or self.look(session))["mark"])
+        self.assertEqual(status, 200, found)
+        return found
 
     def press(self, act, session="home", headers=None, **body):
         origin = {"Origin": "http://127.0.0.1:" + str(self.info["port"])}
@@ -158,19 +174,19 @@ class DotTest(RestartCase):
 
 class WorkTest(RestartCase):
     def test_what_is_at_work_comes_from_the_hooks(self):
-        self.assertEqual({key: self.look()[key] for key in ("known", "turn", "tasks", "wakeups", "place")}, {"known": False, "turn": False, "tasks": [], "wakeups": 0, "place": "background"})
+        self.assertEqual({key: self.look()[key] for key in ("known", "turn", "tasks", "wakeups", "place")}, {"known": False, "turn": "", "tasks": [], "wakeups": 0, "place": "background"})
         self.hook("prompt", prompt="Look at the cart")
         self.assertTrue(self.look()["turn"])
         self.ends_turn(HELPER, COMMAND, WATCH, {"type": "new kind", "description": "x" * 200}, dict(HELPER, status="completed"), crons=[{"id": "e1"}])
         found = self.look()
-        self.assertEqual((found["known"], found["turn"], found["wakeups"]), (True, False, 1))
+        self.assertEqual((found["known"], found["turn"], found["wakeups"]), (True, "", 1))
         self.assertEqual(found["tasks"], [{"kind": "helper", "what": "Check the forms"}, {"kind": "command", "what": "Run the shop's tests"}, {"kind": "watch", "what": "Errors in the log"}, {"kind": "task", "what": "x" * 80}])
         self.hook("prompt", prompt="<task-notification>\n<task-id>d1</task-id>")   # its waiter woke it
         self.assertTrue(self.look()["turn"])
         self.hook("start", source="compact")   # in the middle of the turn
-        self.assertEqual((self.look()["turn"], len(self.look()["tasks"])), (True, 4))
+        self.assertEqual((bool(self.look()["turn"]), len(self.look()["tasks"]), self.look()["seen"]), (True, 4, False))
         self.hook("start", source="resume")
-        self.assertEqual((self.look()["turn"], self.look()["known"], self.look()["tasks"]), (False, False, []))
+        self.assertEqual((self.look()["turn"], self.look()["known"], self.look()["tasks"], self.look()["seen"]), ("", False, [], True))
 
     def test_a_turn_that_our_own_hook_keeps_going_still_runs(self):
         transcript = self.project / "talk.jsonl"
@@ -183,6 +199,33 @@ class WorkTest(RestartCase):
         self.assertIn("is not running", said)   # it is told to start its waiter, and goes on with that
         self.assertTrue(self.look()["turn"])
 
+    def test_the_turn_after_one_that_failed_is_named(self):
+        """A waiter or a helper woke the session: no prompt of the person and no waiter took the mark of the stop away yet."""
+        self.hook("prompt", prompt="Go on")
+        self.hook("failed", error="rate_limit")
+        stopped = lambda: self.call("GET", "/api/sessions")[1]["records"][HOME].get("stopped")
+        self.assertTrue(wait_until(stopped, 15))
+        self.assertEqual(self.look()["turn"], "")
+        self.hook("prompt", prompt="<task-notification>\n<task-id>b1</task-id>")
+        self.assertTrue(self.look()["turn"])
+        self.assertIsNone(stopped())
+
+    def test_after_an_esc_claude_code_says_idle_and_that_counts(self):
+        self.ends_turn(HELPER, crons=[{"id": "e1"}])
+        self.hook("prompt", prompt="Go on")
+        self.agents(home={"status": "idle"}, docs={})
+        self.assertTrue(self.look()["turn"])   # it began a moment ago
+        self.assertTrue(wait_until(lambda: not self.look()["turn"], 15, 0.5))
+        self.assertEqual((self.look()["tasks"], self.look()["wakeups"], self.look()["known"]), ([], 1, True))
+
+    def test_a_second_board_hears_that_the_turn_goes_on(self):
+        """The board of the session's folder says that the waiter is gone. A board elsewhere on which the conversation listened too gets that turn as well."""
+        sent = []
+        with mock.patch.multiple(board_hooks, stop=lambda hook: "go on", sight_recorded_boards=lambda event, hook: sent.append(event), offer_session=lambda *_: None, works_again=lambda _: None,
+                                 server_of=lambda hook: (None, HOME, None, None, None, None)):
+            board_hooks.run("stop", {}, [""])
+        self.assertEqual(sent, ["stop", "turn"])
+
     def test_the_record_for_the_page_has_neither_the_work_nor_the_path(self):
         self.hook("start", source="startup")
         self.ends_turn(HELPER)
@@ -191,19 +234,29 @@ class WorkTest(RestartCase):
         self.assertEqual(set(self.call("GET", "/api/sessions")[1]["records"][HOME]) & {"path", "work", "turn"}, set())
 
 
-class PressTest(RestartCase):
+class PressCase(RestartCase):
     def setUp(self):
         super().setUp()
+        self.is_seen()
+        self.is_seen(DOCS)
         self.runs_on(OLD)
         self.runs_on(OLD, DOCS)
         self.assertTrue(wait_until(lambda: self.is_old() and self.is_old("docs"), 10))
 
+    def given(self):
+        return [given for given, _ in self.restarts()]
+
+
+class PressTest(PressCase):
     def test_now_restarts_this_one_with_the_path_it_had(self):
         os.environ["PATH"] += os.pathsep + "/its/own"
-        self.hook("start", source="startup")
-        self.assertEqual(self.press("now"), (200, {}))
-        self.assertTrue(wait_until(lambda: self.session().get("state") == "done", 10), self.session())
+        self.is_seen()
+        self.now()
+        self.assertEqual(self.session()["state"], "restarting")
+        self.assertTrue(wait_until(self.restarts, 10))
         self.assertEqual(self.restarts(), [[["respawn", HOME[:8]], os.environ["PATH"]]])
+        self.is_seen()
+        self.assertTrue(wait_until(lambda: self.session().get("state") == "done", 10), self.session())
         self.assertFalse(self.is_old())   # what its status line said before counts no more
         self.assertEqual((self.is_old("docs"), self.session("docs")["state"]), (True, ""))
         time.sleep(1.1)   # the meters have whole seconds
@@ -211,88 +264,133 @@ class PressTest(RestartCase):
         self.assertTrue(wait_until(self.is_old, 10))   # it came back on the old one all the same, and the person can try again
         self.assertEqual(self.session()["state"], "")
 
-    def test_when_it_is_quiet_waits_for_what_would_end_and_not_for_the_rest(self):
-        self.hook("prompt", prompt="Go on")
-        self.press("quiet")
-        self.stays(lambda: self.session().get("state") == "waits" and not self.restarts())
-        for task in (HELPER, WATCH):
-            self.ends_turn(task)
-            self.stays(lambda: not self.restarts())
-        self.ends_turn(COMMAND, crons=[{"id": "e1"}])
-        self.assertTrue(wait_until(self.restarts, 10))
-        self.assertEqual([given for given, _ in self.restarts()], [["respawn", HOME[:8]]])
-
-    def test_it_waits_a_moment_after_the_end_of_a_turn_and_while_it_asks_something(self):
-        self.agents(home={"status": "waiting"}, docs={})
+    def test_what_changed_since_the_page_showed_it_restarts_nothing(self):
         self.ends_turn()
-        self.press("quiet")
+        for change in (lambda: self.hook("prompt", prompt="Go on"), lambda: self.ends_turn(HELPER), lambda: self.ends_turn(HELPER, WATCH), lambda: self.agents(home={"status": "waiting"}, docs={}),
+                       lambda: self.agents(home={"kind": "interactive"}, docs={})):
+            shown = self.look()
+            change()
+            found = self.now(shown=shown)
+            self.assertEqual(found["changed"], "Something has changed, look again.")
+            self.assertEqual({key: found[key] for key in found if key != "changed"}, self.look())   # the new state, to press on
+        self.assertEqual((self.press("now")[1]["changed"], self.press("now", mark="")[1]["changed"]), ("Something has changed, look again.",) * 2)
+        self.assertEqual((self.restarts(), self.session()["state"]), ([], ""))
+
+    def test_a_name_that_went_to_another_conversation_restarts_neither(self):
+        self.ends_turn()
+        shown = self.look()
+        self.processes[1].kill()
+        self.assertTrue(wait_until(lambda: "home" not in self.call("GET", "/api/ping")[1]["sessions"], 15))
+        self.listen("home", OTHER)
+        self.is_seen(OTHER)
+        self.ends_turn(sid=OTHER)
+        self.runs_on(OLD, OTHER)
+        (self.claude / "agents").write_text((self.claude / "agents").read_text().replace(HOME, OTHER).replace(HOME[:8], OTHER[:8]))
+        self.assertIn("changed", self.now(shown=shown))
         self.stays(lambda: not self.restarts())
-        self.assertTrue(self.look()["waiting"])
-        self.agents(home={}, docs={})
+
+    def test_one_that_is_up_to_date_by_now_is_not_restarted(self):
+        shown = self.look()
+        time.sleep(1.1)
+        self.runs_on(NEW)   # the person restarted it by hand
+        self.assertIn("changed", self.now(shown=shown))
+        self.stays(lambda: not self.restarts())
+
+    def test_one_whose_start_no_hook_saw_is_not_restarted(self):
+        """It ran when the plugin was updated: there is no PATH to hand back, and turns that its waiter began are not known."""
+        path = self.project / ".claude" / "board" / "sessions.json"
+        self.processes[0].terminate()
+        self.processes[0].wait()
+        records = json.loads(path.read_text())
+        del records[HOME]["path"]
+        path.write_text(json.dumps(records))
+        self.start_server()
+        self.assertTrue(wait_until(lambda: "home" in self.call("GET", "/api/ping")[1]["sessions"], 15))
+        self.hook("prompt", prompt="Go on")
+        self.ends_turn()
+        self.assertFalse(self.look()["seen"])
+        self.assertTrue(wait_until(lambda: self.press("now", mark=self.look()["mark"])[0] == 409, 10))   # once the server knows the versions
+        self.is_seen()
+        self.assertTrue(self.look()["seen"])
+        self.assertNotIn("changed", self.now())
         self.assertTrue(wait_until(self.restarts, 10))
 
-    def test_a_turn_whose_end_no_hook_told_ends_the_wait_once_claude_code_says_idle(self):
-        self.hook("prompt", prompt="Go on")
-        self.press("quiet")
-        self.stays(lambda: not self.restarts())
-        self.agents(home={"status": "idle"}, docs={})
+    def test_one_conversation_under_two_names_is_restarted_once(self):
+        self.listen("cart", HOME)
+        self.assertTrue(wait_until(lambda: self.is_old("cart"), 10))
+        self.ends_turn()
+        shown = self.look()
+        self.now(shown=shown)
+        self.now("cart", shown)
+        self.assertEqual((self.session()["state"], self.session("cart")["state"]), ("restarting",) * 2)
         self.assertTrue(wait_until(self.restarts, 10))
-
-    def test_a_turn_that_begins_at_the_last_moment_is_waited_for(self):
-        record = lambda: json.loads((self.project / ".claude" / "board" / "sessions.json").read_text())[HOME]
-        self.ends_turn()
-        self.agents(home={"status": "waiting"}, docs={})
-        self.press("quiet")
-        self.assertTrue(wait_until(lambda: self.session().get("state") == "waits", 5))
-        # The answers to the last two questions take a while, and the prompt comes meanwhile.
-        script = self.claude / "claude.py"
-        script.write_text(script.read_text().replace("elif given ==", "elif given == ['agents', '--json'] and not __import__('time').sleep(5) and False:\n    pass\nelif given ==", 1))
-        self.agents(home={}, docs={})
-        asked = lambda: (self.claude / "given").read_text().count('"agents"')
-        before = asked()
-        self.assertTrue(wait_until(lambda: asked() >= before + 2, 30))
-        self.hook("prompt", prompt="Go on")
-        self.assertTrue(record()["turn"])
-        self.stays(lambda: not self.restarts(), 7)
-        self.assertIn(self.session()["state"], ("waits", "restarting"))
-        self.ends_turn()
-        self.assertTrue(wait_until(self.restarts, 30))
-
-    def test_cancel_takes_the_wish_back(self):
-        self.hook("prompt", prompt="Go on")
-        self.press("quiet")
-        self.assertTrue(wait_until(lambda: self.session()["state"] == "waits", 5))
-        self.press("cancel")
-        self.ends_turn()
-        self.stays(lambda: not self.restarts())
-        self.assertEqual((self.session()["state"], self.is_old()), ("", True))
+        self.is_seen()
+        self.assertTrue(wait_until(lambda: self.session("cart").get("state") == "done", 10))
+        self.assertIn("changed", self.now("cart", self.look("cart")))   # a window that is behind
+        self.stays(lambda: len(self.restarts()) == 1)
 
     def test_one_that_cannot_be_restarted_says_why(self):
-        for agents, why in (({"home": {"kind": "interactive"}}, "The session runs in a terminal window. Restart it there."), ({"home": None}, "The session does not run any more."),
-                            ({"home": {"id": "--all"}}, "Claude Code gave no id for it."), ({"home": {"id": None}}, "Claude Code gave no id for it.")):
+        for agents in ({"home": {"kind": "interactive"}}, {"home": None}):
             self.agents(**agents)
-            self.press("now")
-            self.assertTrue(wait_until(lambda: self.session().get("why") == why, 10), (why, self.session()))
+            self.assertEqual(self.press("now", mark=self.look()["mark"])[0], 409)
+        for unclear in ("--all", None):
+            self.agents(home={"id": unclear})
+            self.now()
+            self.assertTrue(wait_until(lambda: self.session().get("why") == "Claude Code gave no id for it.", 10), self.session())
         self.assertEqual(self.restarts(), [])
         self.agents(home={})
         (self.claude / "refuses").touch()
-        self.press("now")
+        self.now()
         self.assertTrue(wait_until(lambda: self.session().get("why") == "Session is busy elsewhere", 10), self.session())
-        self.assertTrue(self.is_old())
+        self.assertEqual((self.session()["state"], self.is_old()), ("failed", True))   # a clear no: the person can press again
         (self.claude / "silent").touch()
-        self.press("now")
-        self.assertTrue(wait_until(lambda: self.session().get("why") == "Claude Code did not answer.", 10), self.session())
+        self.assertEqual((self.look()["place"], self.press("now", mark=self.look()["mark"])[0]), ("", 409))
 
     def test_only_the_page_may_press_and_it_names_a_session_of_the_board(self):
+        mark = self.look()["mark"]
         for headers, more in (({}, {}), (None, {"page": False}), ({"Origin": "http://127.0.0.1:1"}, {}), ({}, {"phone": True})):
-            for act in ("look", "now", "quiet", "cancel"):
-                self.assertEqual(self.press(act, headers=headers, **more)[0], 403)
+            for act in ("look", "now"):
+                self.assertEqual(self.press(act, headers=headers, mark=mark, **more)[0], 403)
         for name in ("--all", HOME, HOME[:8], "", None, ["home"]):
-            self.assertEqual(self.press("now", name)[0], 404, name)
-        self.assertEqual(self.press("all")[0], 400)
-        self.press("now", id="--all", sid=DOCS)   # what else it says is not looked at
+            self.assertEqual(self.press("now", name, mark=mark)[0], 404, name)
+        for act in ("all", "quiet", "cancel", None):
+            self.assertEqual(self.press(act, mark=mark)[0], 400)
+        self.press("now", id="--all", sid=DOCS, mark=mark)   # what else it says is not looked at
         self.assertTrue(wait_until(self.restarts, 10))
-        self.assertEqual([given for given, _ in self.restarts()], [["respawn", HOME[:8]]])
+        self.assertEqual(self.given(), [["respawn", HOME[:8]]])
+
+
+class StillGoingTest(PressCase):
+    """A restart whose command did not end in time, or whose session is not there again yet."""
+    MORE = {"RIVER_BOARD_HELPER_SECONDS": "1", "RIVER_BOARD_RESTART_SECONDS": "6"}
+
+    def test_a_slow_command_is_not_called_a_failure_and_no_second_one_runs(self):
+        (self.claude / "slow").touch()
+        self.ends_turn()
+        shown = self.look()
+        self.now(shown=shown)
+        self.assertTrue(wait_until(self.restarts, 10))
+        time.sleep(1.5)   # the board gave the command up by now
+        self.assertEqual(self.session()["state"], "restarting")
+        self.now(shown=shown)
+        self.is_seen()
+        self.assertTrue(wait_until(lambda: self.session().get("state") == "done", 5), self.session())
+        self.assertEqual(len(self.restarts()), 1)
+
+    def test_one_that_does_not_come_back_can_be_pressed_again_after_the_time(self):
+        self.now()
+        self.stays(lambda: self.session()["state"] == "restarting", 2)
+        self.processes[0].terminate()   # also over a restart of the board's server
+        self.processes[0].wait()
+        self.start_server()
+        self.events, stream = self.open_stream("page")
+        self.addCleanup(stream.close)
+        self.assertTrue(wait_until(lambda: self.events and self.session().get("state") == "restarting", 5))
+        self.assertTrue(wait_until(lambda: self.session().get("state") == "failed", 15))
+        self.assertIn("did not start again within two minutes", self.session()["why"])
+        self.assertTrue(wait_until(self.is_old, 10))
+        self.now()
+        self.assertTrue(wait_until(lambda: len(self.restarts()) == 2, 10))
 
 
 class MiddleOfAnUpdateTest(BoardTest):
@@ -364,13 +462,11 @@ class PageOf(Person):
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
 @unittest.skipIf(os.name == "nt", "the browser is driven over a pipe")
-class PageTest(RestartCase):
+class PageTest(PressCase):
     PART = "document.querySelector('.restartpart')"
 
     def setUp(self):
         super().setUp()
-        self.runs_on(OLD)
-        self.runs_on(OLD, DOCS)
         self.page = PageOf(self, self, "the person")
         self.page.until("document.querySelectorAll('#boardTabs .restartdot').length === 2")
 
@@ -386,39 +482,44 @@ class PageTest(RestartCase):
         self.ends_turn(HELPER, COMMAND, WATCH, crons=[{"id": "e1"}, {"id": "e2"}])
         chosen = page.run("return chosenTab();")
         page.click("#boardTabs .restartdot")
-        page.until(self.PART + ".querySelector('#restart-quiet')")
+        page.until(self.PART + ".querySelector('#restart-now')")
         self.assertEqual(page.run("return [chosenTab(), document.getElementById('sessionTitle').textContent];"), [chosen, "home"])
         self.assertEqual(self.part(), [
             "This session runs on Claude Code 2.1.99, and 2.1.358 is installed. A restart brings it to the new one and keeps the conversation.", "At work in it now:",
             "1 helper (Check the forms): it starts again by itself, but a command it runs now is cut off.", "1 watch (Errors in the log): it ends. The session has to start it again.",
-            "1 command in the background (Run the shop's tests): it goes on.", "2 planned wake-ups: they stay.", "Restart now", "When it is quiet"])
+            "1 command in the background (Run the shop's tests): it goes on.", "2 planned wake-ups: they stay.", "Restart now"])
         self.picture("restart_1280.png")
         for width, dark, name in ((900, False, "restart_900.png"), (400, False, "restart_400.png"), (1280, True, "restart_dark.png")):
             page.size(width, 800)
             page.dark(dark)
             self.assertTrue(page.run("const r = sessionDialog.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && sessionDialog.scrollWidth <= sessionDialog.clientWidth;"), name)
             self.picture(name)
-        page.press("When it is quiet")
-        page.until("document.getElementById('restart-cancel')")
-        self.assertIn("It restarts when it is quiet: once it has nothing at work that would stop.", self.part())
-        page.press("Cancel")
-        page.until("document.getElementById('restart-quiet')")
+        page.run("restartLook.at = Date.now() + 60000;")   # it does not look by itself just now
+        self.hook("prompt", prompt="Go on")
+        page.press("Restart now")   # the panel does not know of the turn yet
+        page.until(self.PART + ".querySelector('.err')")
+        self.assertEqual(self.part()[1], "Something has changed, look again.")
+        self.assertIn("It is working on something now. That stops, and it may not go on with it by itself. What it started since is not in this list.", self.part())
+        self.assertEqual(self.restarts(), [])
         page.press("Restart now")
+        page.until("document.getElementById('restart-now').textContent === 'Restarting...' && document.getElementById('restart-now').disabled")
+        self.assertTrue(wait_until(self.restarts, 10))
+        self.is_seen()
         page.until(self.PART + ".textContent.startsWith('Restarted at')")
-        self.assertEqual([given for given, _ in self.restarts()], [["respawn", HOME[:8]]])
+        self.assertEqual(self.given(), [["respawn", HOME[:8]]])
         page.key("Escape")
         page.until("document.querySelectorAll('#boardTabs .restartdot').length === 1")
 
     def test_a_quiet_session_has_one_button_and_the_i_says_it_too(self):
         self.ends_turn(COMMAND, sid=DOCS, crons=[{"id": "e1"}])
-        self.assertIn("Claude Code 2.1.358 is installed, and this session runs on 2.1.99. Press to restart it.", self.page.run("return document.getElementById('info-' + ownKey('docs')).getAttribute('aria-label');"))
+        self.assertIn("Claude Code 2.1.358 is installed, and this session runs on 2.1.99. Press for its restart.", self.page.run("return document.getElementById('info-' + ownKey('docs')).getAttribute('aria-label');"))
         self.page.run("openSessionInfo('docs');")
         self.page.until("document.getElementById('restart-now')")
         self.assertEqual(self.part()[1:], ["At work in it now:", "1 command in the background (Run the shop's tests): it goes on.", "1 planned wake-up: it stays.", "Restart now"])
         self.assertTrue(self.page.run("return document.getElementById('restart-now').matches('.primary');"))
-        self.agents(home={}, docs={"status": "idle"})
+        self.ends_turn(sid=DOCS)
         self.page.run("restartLook = null; drawPlacePanel();")
-        self.page.until(self.PART + ".textContent.includes('Nothing is at work in it.')")
+        self.page.until(self.PART + ".textContent.includes('The board sees nothing at work in it.')")
 
     def test_a_session_in_a_terminal_gets_the_line_to_type(self):
         self.agents(home={"kind": "interactive", "id": None})
@@ -429,6 +530,14 @@ class PageTest(RestartCase):
         self.assertTrue(part[3].startswith("Then run this line: cd ") and part[3].endswith("claude --resume " + HOME + ' "Go on where you were."'), part[3])
         self.assertEqual(part[4:], ["Copy"])
         self.picture("restart_terminal.png")
+
+    def test_a_session_whose_start_the_board_did_not_see_gets_the_line_and_no_button(self):
+        self.page.run("const real = window.board.restart; window.board.restart = async (body) => Object.assign(await real(body), { seen: false });")
+        self.page.click("#boardTabs .restartdot")
+        self.page.until(self.PART + ".querySelector('pre')")
+        self.assertEqual(self.part()[1:], ["The board did not see this session start, so it cannot say what a restart would stop. To restart it all the same, type in a terminal:", "Copy"])
+        self.assertEqual(self.page.run("return %s.querySelector('pre').textContent;" % self.PART), "claude respawn " + HOME[:8])
+        self.picture("restart_unseen.png")
 
     def test_the_dot_by_the_header_s_chip_opens_it_too(self):
         self.page.click("#homeRestart")

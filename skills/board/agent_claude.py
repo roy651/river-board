@@ -597,7 +597,7 @@ HELPER_TOOLS = ["ToolSearch", HELPER_SERVER + "db_query", HELPER_SERVER + "get_a
 # The built-in tools it is given. Without "Artifact" Claude Code leaves the whole claude-artifacts server out.
 HELPER_BUILT_IN = "Bash,ToolSearch,Artifact"
 HELPER_ID = re.compile(r"\b[0-9a-f]{8}\b")
-HELPER_SECONDS = 60
+HELPER_SECONDS = float(os.environ.get("RIVER_BOARD_HELPER_SECONDS", 60))
 HELPER_WHY_MAX = 200
 HELPER_PROMPT = ("Load " + HELPER_SERVER + "db_query and " + HELPER_SERVER + "get_artifact with one ToolSearch call, if they are not "
                  "loaded yet. Then do the first round.")
@@ -632,10 +632,12 @@ def helper_settings(hook_command):
 
 
 def run_helper_command(*arguments, cwd=None, path=None):
-    """Runs `claude` with these arguments, `path` as its PATH. Returns (whether it worked, what it printed)."""
+    """Runs `claude` with these arguments, `path` as its PATH. Returns (whether it worked, what it printed), with None for one that did not end in time."""
     try:
         done = subprocess.run([cli_executable(), *arguments], cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, timeout=HELPER_SECONDS, env=dict(explain_environment(os.environ), **({"PATH": path} if path else {})))
+    except subprocess.TimeoutExpired as error:
+        return None, str(error)
     except (OSError, subprocess.SubprocessError) as error:
         return False, str(error)
     return done.returncode == 0, done.stdout.strip()
@@ -774,11 +776,11 @@ def session_now(sid):
 
 
 def restart_session(background_id, path):
-    """Restarts this one background session. It takes its PATH from who restarts it, so `path` is the one it has. Returns "" when it worked, else why not."""
+    """Restarts this one background session. It takes its PATH from who restarts it, so `path` is the one it has. Returns (whether it worked, why not), with None when the command did not end in time: then it may have worked."""
     if not HELPER_ID.fullmatch(background_id):
-        return "Claude Code gave no id for it."
+        return False, "Claude Code gave no id for it."
     worked, printed = run_helper_command("respawn", background_id, path=path)
-    return "" if worked else (printed.splitlines()[-1] if printed else "claude printed nothing")[:HELPER_WHY_MAX]
+    return worked, "" if worked else (printed.splitlines()[-1] if printed else "claude printed nothing")[:HELPER_WHY_MAX]
 
 
 def work_at_stop(hook):

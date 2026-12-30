@@ -750,11 +750,7 @@ def stop(hook):
     # After a turn too: only /api/seen carries the folder and its session (see the module docstring).
     seen(server, sid, "stop", hook_folder, session, more=work_said("stop", hook))
     if not adapter.REPLIES_THROUGH_HOOKS:
-        said = waiter_check(adapter, hook, sid, server, folder) or chat_check(adapter, hook, sid, folder, kept)
-        if said:
-            with contextlib.suppress(OSError, ValueError):
-                seen(server, sid, "turn", hook_folder, None)
-        return said
+        return waiter_check(adapter, hook, sid, server, folder) or chat_check(adapter, hook, sid, folder, kept)
     if not adapter.STOP_CONTINUES or hook.get("stop_hook_active") is True or hook.get("continuation_active") is True or os.environ.get(DRIVEN_VARIABLE):
         return ""  # in a turn the board runs, what came meanwhile gets a turn of its own
     return adapter.hook_output("stop", replies_text(server, folder, session, sid, only_new=True))
@@ -902,6 +898,8 @@ def run(event, hook, said):
         nothing_printed()  # a hook never disturbs the session: any failure, a server that does not answer included, writes nothing
     try:
         sight_recorded_boards(event, hook)
+        if event == "stop" and said[0]:   # the turn goes on with what this hook said
+            turn_goes_on("prompt", hook)
     except BaseException:
         pass  # the same
 

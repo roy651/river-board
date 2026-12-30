@@ -1225,7 +1225,10 @@ class Store:
             entry = self.records.get(sid) if isinstance(sid, str) else None
             if entry is not None:
                 board_restart.note(entry, "turn", {}, datetime.now(timezone.utc))
+                works_again = entry.pop("stopped", None)
                 board_doctor.write_records(self.data_dir.parent, self.records, set(self.waiter_ids.values()))
+                if works_again:
+                    self.announce_listening()
 
     def note_hook(self, sid, event, agent_name=None, folder=None, session=None, said=None):
         """A hook of this agent session reached the server (see board_doctor). The hook names its agent; a turn does
@@ -1876,6 +1879,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.store.note_turn(body.get("sid"))
             else:
                 self.server.store.note_hook(body.get("sid"), body.get("event"), body.get("agent"), body.get("folder"), body.get("session"), said=body)
+                if body.get("event") == "start" and body.get("fresh") is True:
+                    self.server.store.restarts.started_again(body.get("sid"))
             self.send_json(200, {"noted": True})
         elif url.path == "/api/explain":
             # Runs on this request's own thread for as long as the agent takes; the server answers other
