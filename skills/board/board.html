@@ -9704,17 +9704,20 @@ function setListWidth(px) {
 }
 try { const kept = Number(localStorage.getItem("board-split-width")); if (kept > 0) document.getElementById("split").style.setProperty("--list-w", kept + "px"); } catch (e) {}
 const splitHandle = document.getElementById("splitHandle");
+const DRAG_FROM = 3;  // px: a hand that double-clicks moves the mouse this much at most
+let pressesDragged = [false, false];  // the last two presses: whether each was a drag. The browser calls two quick ones a double-click also then
 splitHandle.addEventListener("pointerdown", (ev) => {
   if (ev.button !== 0) return;
   ev.preventDefault();
   splitHandle.setPointerCapture(ev.pointerId);
   const startX = ev.clientX, startWidth = document.getElementById("splitList").getBoundingClientRect().width;
-  const move = (e) => setListWidth((startWidth + e.clientX - startX) / pageZoom());
+  pressesDragged = [pressesDragged[1], false];
+  const move = (e) => { if (Math.abs(e.clientX - startX) > DRAG_FROM) pressesDragged[1] = true; setListWidth((startWidth + e.clientX - startX) / pageZoom()); };
   const end = () => { splitHandle.removeEventListener("pointermove", move); splitHandle.removeEventListener("lostpointercapture", end); };
   splitHandle.addEventListener("pointermove", move);
   splitHandle.addEventListener("lostpointercapture", end);
 });
-splitHandle.addEventListener("dblclick", () => setListWidth(null));
+splitHandle.addEventListener("dblclick", () => { if (!pressesDragged.includes(true)) setListWidth(null); });
 splitHandle.addEventListener("keydown", (ev) => {
   const step = ev.key === "ArrowLeft" ? -LIST_KEY_STEP : ev.key === "ArrowRight" ? LIST_KEY_STEP : 0;
   if (!step) return;
