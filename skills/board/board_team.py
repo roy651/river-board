@@ -3482,7 +3482,7 @@ class TeamLink:
                 return
             if track is not None:
                 self.answer_on_track(track, member, kind, text, line, at)
-            elif wait is not None and self.answer_on_wait(wait, member, kind, line, text):
+            elif wait is not None and self.answer_on_wait(wait, member, kind, line, text, note_id):
                 pass
             elif mine is not None:
                 line["data"]["stream"] = mine["id"]
@@ -3529,17 +3529,22 @@ class TeamLink:
                  and board_notes.goes_on(doc["data"]["note"]) and any(member["id"] == sender for member in board_notes.still_owe(doc["data"]["note"]))]
         return found[0] if len(found) == 1 else None
 
-    def answer_on_wait(self, wait, member, kind, line, text=None):
+    def answer_on_wait(self, wait, member, kind, line, text=None, note_id=None):
         """A teammate's sign on the card that waits for it. An answer turns the wait into an ask, with every answer the person has not read
         yet, oldest first. A take is only noted. So is one who ends without a word, but when nobody else owes an answer: then the board
         asks, in its own words, since the person still waits. The card's own fields stay as they are: its news and its time are shared
         with the whole team, and it stands under You for its open ask alone. False for an answer that cannot come to the card any more: it gets a card
-        of its own."""
+        of its own. `note_id`: the note it is a sign on. Once the person wrote again, the wait is for an answer to that later note (`asked`), and one who
+        closes an earlier note without a word ends nothing: only the chat has it."""
         note, at = wait["data"]["note"], line["data"]["at"]
         words = kind == "reply" or (kind == "done" and bool(text))
         here = self.takes_answers(self.store.get("streams", wait["data"]["stream"]))
         before = note["status"].get(member["id"]) or board_notes.no_sign(member["name"])
         entry = dict(before, name=member["name"])
+        if kind == "done" and not words and before.get("asked") not in (None, note_id):
+            line["data"]["stream"] = wait["data"]["stream"]
+            self.store.write([line])
+            return True
         if kind == "taken":
             entry.update(taken=True, takenAt=entry.get("takenAt") or at)
         elif kind == "left":
@@ -3562,7 +3567,7 @@ class TeamLink:
         elif board_notes.goes_on(note):
             item = board_notes.waiting_item(wait["data"]["stream"], dict(note, quiet=None), note["sentAt"])
         else:
-            item = self.boards_ask(wait, note, member["name"] + (" left the team" if kind == "left" else " is done") + ", without an answer")
+            item = self.boards_ask(wait, note, member["name"] + (" left the team, without an answer" if kind == "left" else " marked it as done" + ("" if entry["answered"] else ", without a reply")))
         self.store.write([{"op": "set", "collection": "items", "doc_id": wait["id"], "data": item}, line])
         return True
 

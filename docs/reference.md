@@ -2122,14 +2122,17 @@ team's page. The link may be `http` or `https`.
 - A note to you lands in the inbox on the team's tab, and on no session's. All shows it too, at the top beside the cards that need you, and it counts in the
   header's "needs you". A note sent from a card on a board says so among its chips: "from Avery's Design". No session owns an incoming card. It has the box of every card
     (see [One box](#one-box)) and these buttons:
-  - **Send to**, in the box, starts with the one who wrote. Your words to them end their wait, and the note leaves your inbox. On a note for information they go back as a note, once, to the card it came
+  - The box starts with the one who wrote, and its button says **Reply to** with the name. With somebody else or your agent chosen it says "Send to". Your words to the one who wrote end their wait, and the note leaves your inbox. On a note for information they go back as a note, once, to the card it came
     from, and the note counts as read.
   - With your agent chosen in it, one press makes the note a card, on the place chosen, and gives your words to the agent there. The colleague's words go along only with the tick "With Avery's note". A line above
     the box says where the card will be.
   - **Make it a card** puts it on your board, under one of your cards (it is numbered under that card and goes to
     that card's session), else on the board of your card it is about, or the board you choose. The page opens the card and says where it is, and the one who asked sees
     that you work on it. You answer from the card's own box then (see [One box](#one-box)), which leaves the card where it is.
-  - A note for information has **Read** too, and its sender hears nothing of that. While your own words stand in the box, Read asks you to send or clear them first.
+  - A note for information has **Read** too, and its sender hears nothing of that.
+  - A note that waits for your answer has **Mark as done (without reply)**. It closes the note and ends the sender's wait for you, and no words go out. Their card says "Blake marked it as done, without a reply" once nobody
+    else owes an answer, and until then the line of the wait says it.
+  - While your own words stand in the box, both ask you to send or clear them first.
 - A send empties the box at the press and goes once; a refused one brings the text back. An empty box says "Write the answer first".
 - **A note that looks like it holds a secret is held**, wherever it is on its way to a teammate, by the rules of a shared card. All that goes out is read, also the first line of an earlier note and the area's name: the page says what it looks like, and
   "Send anyway" sends it. The board's own token, its token of the team and an invite link never go out.
@@ -2150,7 +2153,7 @@ team's page. The link may be `http` or `https`.
 
 ### One box
 
-A card has one text box, at its foot, and one button: **Send to**, with a smaller button in it that says who gets the words, at the start your agent. A press on the outer part sends. A press on the name
+A card has one text box, at its foot, and one button: **Send to** (**Reply to** when the words go to the one who wrote the note, or the answer in the inbox), with a smaller button in it that says who gets the words, at the start your agent. A press on the outer part sends. A press on the name
 opens the list, and never sends. On a board without a team, or when you are alone on it, there is only "Send to Claude".
 
 - The list holds your agent, the people this card has to do with (the sender of the note it was made from, everyone who got that note, whom the card waits on, and whose answer it holds), each alone and all of
@@ -2160,7 +2163,7 @@ opens the list, and never sends. On a board without a team, or when you are alon
 - While a colleague is chosen, the box and the button have a colleague's colour.
 - The same button sends the draft of a session, and a note about a teammate's card.
 - What you typed stays when you change the choice. After a send the choice is back at your agent.
-- **Write back** and **Write again** set the box to these people. "I wait for an answer" or "Just so you know" stands above it then.
+- **Write back** and **Write again** set the box to these people. "I wait for an answer" or "Just so you know" stands above it then, also while nobody has answered yet.
 - Files go to your agent only.
 - What you typed belongs to the one you wrote it for, also over a reload. When that exchange ends meanwhile, or that person leaves the team, the words stay and Send is off: "This exchange is over. Your words are kept. Choose who gets
   them." While the page has not read the team yet, Send waits too.
@@ -2306,7 +2309,7 @@ answer, and with it `seen`, `[{area or session, cards: [ids]}]`: which card stoo
 A board on a team has a tab "Team: <the team's name>", right after All. It is yours alone: what came from colleagues, and what you asked them. Its groups are kinds, not states:
 
 - **Inbox**: notes to you, answers to a note whose card is done, answers on a card of the group Sent, and a colleague's card you follow while something on it changed.
-  The number on the tab counts these cards, and the discussions in which a line you have not read names you. A note leaves the inbox with Answer, Read or Make it a card.
+  The number on the tab counts these cards, and the discussions in which a line you have not read names you. A note leaves the inbox with a reply, Read, Mark as done (without reply) or Make it a card.
 - **Sent**: the cards of notes you sent from no card and wait for.
 - A card with what you asked, on which nobody is waited for any more, stands with the cards of its state: idle, running and so on.
 - **Discussions**, right under the Inbox, and the closed ones in a folded line of their own (see [Discussions](#discussions)).

@@ -987,7 +987,7 @@ const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "tea
 })();
 """
         result = self.run_page_code(script)
-        self.assertEqual(result["group"], ["Make it a card"])
+        self.assertEqual(result["group"], ["Mark as done (without reply)", "Make it a card"])
         self.assertEqual(result["line"], "From Alice to you, Cara. Alice waits for your answer.")
         # Under: not under a card, or one of the person's open numbered cards; never the note itself, a done card or another note.
         self.assertEqual(result["under"], ["", "w3"])

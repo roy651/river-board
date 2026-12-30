@@ -12,6 +12,13 @@ plugin.json has no heading here.
 - **A new session knows the card it takes up.** `board.py read <card>` gives your agent the Summary, the History, the open questions, the last chat lines and the files of a card in one text. It says which words you wrote to a colleague, and which are a colleague's.
 - **"Move to the team backlog..." also with an open question of your agent.** The form says which question closes with it, and one press does both. While an answer to it is typed and not sent, the button waits. Before, the entry was grey.
 - **An invite link opened in a browser says what to do with it**: paste it on your board, under the plus button, "Join a team". Before, it said "no such address". The team's server needs 0.61.0 for this.
+- **Close a colleague's note without a reply.** A note that waits for your answer has "Mark as done (without reply)" beside "Make it a card". The note leaves your inbox, no words go out, and your colleague waits no more: their card says "Blake marked it as done, without a reply". With several receivers it ends your part only.
+- **"Reply to" on a note.** The button in the box, and the text field, say "Reply to" with the name while your words go to the one who wrote. For anybody else, and for your agent, the button says "Send to" as before.
+- **The line of a wait tells a reply from a "done" without one.** Before, somebody who had marked the note as done counted as one who replied.
+- **Fixed: "Write again" always asked for an answer.** While nobody had answered your note, a further word went out as one that waits, and the page did not say so. Now "I wait for an answer" and "Just so you know (FYI)" stand above the box there too. With the second, your card stops waiting for them.
+- **Fixed: a "done" for your first note ended the wait for your second.** When you had written again and your colleague closes the first note without a reply, your card goes on waiting for the answer to the second. The chat says that the first is done.
+- **Fixed: the divider of the split view jumped after a quick second drag.** Press it, let go, and drag it within half a second: the list went back to a third of the page. Now only a double-click without a drag does that.
+- **Fixed: the divider followed the mouse with no button pressed.** In the browser inside VS Code the page did not hear that you let go, so each pass over the divider moved it. A move without a button ends the drag now. The same holds for a card you drag by its grip: a drag whose end was not heard moves nothing.
 
 ## 0.60.3 (2026-12-29)
 
