@@ -1,2 +1,4 @@
 .DS_Store
 __pycache__/
+telemetry-server/.env
+telemetry-server/backup/
