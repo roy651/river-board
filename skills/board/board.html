@@ -801,6 +801,8 @@ details.fold > .stack { margin-top: 10px; }
 .history { margin: 0; padding: 0; list-style: none; max-width: 84ch; }
 .history li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; border-bottom: 1px solid var(--line); padding: 6px 0; }
 .history time { font-family: var(--mono); font-size: 12px; color: var(--muted); flex: none; }
+.history .histlock { color: var(--muted); flex: none; }
+.history .histlock svg { width: 13px; height: 13px; vertical-align: -2px; }
 .history .histtext { flex: 1 1 20ch; min-width: 0; overflow-wrap: anywhere; }
 .lead { padding: 0 16px 12px; display: flex; flex-direction: column; gap: 4px; }
 .stream-head.gutter + .lead { padding-left: 40px; }
@@ -4431,29 +4433,40 @@ function keptAnswers(s, f) {
 }
 // The History of a card (board_history.py), folded under the Summary: what was decided and learned, the newest first. Lines come from the agent, and by themselves from
 // the options the person chose. The person deletes a line, after a second press, and nobody changes one.
-let historyAsk = null;  // {card, at, text} of the line that asks whether to delete it
+let historyAsk = null;  // {card, at, text, item} of the line that asks whether to delete it
 function historyLines(s) { return (Array.isArray(s.history) ? s.history : []).filter(line => line && typeof line.at === "string" && typeof line.text === "string"); }
 function historyRow(line, more = []) {
   const li = el("li"), text = el("span", "histtext"); text.append(inlineText(line.text));
   li.append(el("time", null, showTime(line.at, "stamp")), text, ...more);
   return li;
 }
+// A line written while the card was private stays here, also when the card is public (board_private.mark_history).
+function historyLock(line) {
+  if (line.private !== true) return [];
+  const lock = el("span", "histlock"); lock.append(lockIcon(true)); lock.title = "Written while this card was private. Your team does not see it."; lock.setAttribute("role", "img"); lock.setAttribute("aria-label", lock.title);
+  return [lock];
+}
+function historyWho(s, lines) {
+  const locked = lines.filter(line => line.private === true).length;
+  if (!sharedBlock(s)) return "Your team sees these lines, as it sees the Summary" + (locked ? ", but not those with a lock." : ".");
+  return "Only you see these lines while this card is private." + (locked ? " Those with a lock stay with you after that too." : "");
+}
 function historyPart(s) {
   const lines = historyLines(s); if (!lines.length) return [];
   const list = wordsOf(el("ul", "history"), whoseCard(s)), parts = [list];
-  list.append(...lines.map((line, n) => historyRow(line, [...askChip(line.item ? state.items.find(i => i.id === line.item) : null), ...(state.canWrite ? historyButtons(s, line, n) : [])])).reverse());
-  if (sharingShown() && !s.archived && !neverShared(s)) parts.unshift(el("div", "hint", sharedBlock(s) ? "Only you see these lines while this card is private." : "Your team sees these lines, as it sees the Summary."));
+  list.append(...lines.map((line, n) => historyRow(line, [...historyLock(line), ...askChip(line.item ? state.items.find(i => i.id === line.item) : null), ...(state.canWrite ? historyButtons(s, line, n) : [])])).reverse());
+  if (sharingShown() && !s.archived && !neverShared(s)) parts.unshift(el("div", "hint", historyWho(s, lines)));
   return [fold("history-" + s.id, "History (" + lines.length + ")", parts)];
 }
 function historyButtons(s, line, n) {
-  const asks = historyAsk && historyAsk.card === s.id && historyAsk.at === line.at && historyAsk.text === line.text, id = "histdelete-" + s.id + "-" + n;
+  const asks = historyAsk && historyAsk.card === s.id && historyAsk.at === line.at && historyAsk.text === line.text && historyAsk.item === line.item, id = "histdelete-" + s.id + "-" + n;
   const first = el("button", "small", asks ? "Delete this line" : "Delete"); first.id = id;
-  if (!asks) { first.setAttribute("aria-label", "Delete this line of the History"); first.addEventListener("click", () => { historyAsk = { card: s.id, at: line.at, text: line.text }; render(); focusFirst(id); }); return [first]; }
+  if (!asks) { first.setAttribute("aria-label", "Delete this line of the History"); first.addEventListener("click", () => { historyAsk = { card: s.id, at: line.at, text: line.text, item: line.item }; render(); focusFirst(id); }); return [first]; }
   const cancel = el("button", "small", "Cancel"); cancel.id = "histcancel-" + s.id;
   cancel.addEventListener("click", () => { historyAsk = null; render(); focusFirst(id); });
   first.addEventListener("click", async () => {
     first.disabled = cancel.disabled = true;
-    try { await state.db.doc("streams/" + s.id).update({ history: { remove: { at: line.at, text: line.text } } }); historyAsk = null; clearSendFailure(); render(); } catch (e) { first.disabled = cancel.disabled = false; fail(e); }
+    try { await state.db.doc("streams/" + s.id).update({ history: { remove: Object.assign({ at: line.at, text: line.text }, line.item ? { item: line.item } : {}) } }); historyAsk = null; clearSendFailure(); render(); } catch (e) { first.disabled = cancel.disabled = false; fail(e); }
   });
   return [first, cancel];
 }
@@ -11426,7 +11439,7 @@ function sharedState(s) { const place = ownPlace(s); return s.state !== "done" &
 function ownForm(s) {
   return { id: s.id, label: hasNumber(s) ? cardLabel(s) : "", title: s.title || s.id, state: sharedState(s), updatedAt: s.updatedAt, asks: facts(s).open.length,
     summary: s.summary, news: s.news, next: s.next, blocked: s.blocked, waitingOn: s.waitingOn, due: s.due, running: s.running, deadline: s.deadline, area: s.area,
-    blocks: s.blocks, decisions: s.decisions, history: { lines: historyLines(s), earlier: 0 } };
+    blocks: s.blocks, decisions: s.decisions, history: { lines: historyLines(s).filter(line => line.private !== true), earlier: 0 } };
 }
 function cardRows() {
   const me = myId(), rows = [];
@@ -13324,6 +13337,8 @@ function whyNotToTeam(s) {
 }
 // The open asks of the person's agent, which close when the card goes to the team backlog. The form names them (board_backlog.asks_that_close is the same rule, and decides).
 function asksThatClose(s) { return facts(s).open.filter(i => i.status === "open" && i.askedBy !== "team" && !i.drive && !isReadAsk(i)).sort((a, b) => (a.n || 0) - (b.n || 0)); }
+// Those of them with an answer in their box that was not sent, or that is on its way: the card does not go before the person sent it or emptied the box.
+function unsentAnswers(s) { return asksThatClose(s).filter(i => sendingNow.has(i.id) || drafts[i.id] && holdsText(drafts[i.id], i.id)); }
 function toTeamAction(s) {
   if (!teamJoined() || !discs.can || !state.canWrite || !worksOn(s) || s.run || s.state === "done" || s.archived && !onIce(s)) return [];
   const why = whyNotToTeam(s); if (why) return [offAction("Move to the team backlog...", why)];
@@ -13336,9 +13351,10 @@ function toTeamForm(s) {
   title.id = "toteamtitle-" + s.id; title.type = "text"; title.maxLength = 200; title.value = d.title; title.setAttribute("aria-label", "Title"); title.addEventListener("input", () => { d.title = title.value; ready(); });
   text.id = "toteamtext-" + s.id; text.rows = 5; text.value = d.reply; text.placeholder = "What it is about, for whoever does it"; text.setAttribute("aria-label", text.placeholder); text.addEventListener("input", () => { d.reply = text.value; }); noFilesHere(text);
   title.readOnly = text.readOnly = sendingNow.has(key);
-  const ready = () => { yes.disabled = sendingNow.has(key) || !title.value.trim() || !!why; };
+  const ready = () => { yes.disabled = sendingNow.has(key) || !title.value.trim() || !!why || unsentAnswers(s).length > 0; };
   const go = (anyway) => sendOnce(key, async () => {
     d.wrong = ""; render();
+    if (unsentAnswers(s).length) return;  // typed since the form was drawn
     if (!discs.hubOk) { d.wrong = "The team's server does not answer. Your text is kept."; return; }
     const name = d.title.trim(), st = d.choiceOfState || "idea";
     try {
@@ -13356,6 +13372,11 @@ function toTeamForm(s) {
     line.append("This closes " + (closes.length === 1 ? one(closes[0]) + ", which " + agent + " asks you." : "what " + agent + " asks you:"));
     if (closes.length > 1) { const list = el("ul"); list.append(...closes.map(i => el("li", null, one(i)))); line.append(list); }
     form.append(line);
+    for (const item of unsentAnswers(s)) {
+      const said = el("div", "notechanged"), open = el("button", "linkbtn", "Open the question"); said.id = "toteamunsent-" + item.id; said.setAttribute("role", "alert");
+      open.addEventListener("click", () => { closePanel(false); jumpToAsk(item); });
+      said.append("Your answer to " + (askId(item) || "“" + cutAtWord(item.title || "", KEPT_TITLE) + "”") + " is not sent. Send it, or empty its box, before you move the card. ", open); form.append(said);
+    }
   }
   form.append(title, text, readyPick(s, d), el("div", "hint", "Everybody on the team sees this title and this text. The card goes to your archive with all the rest, which nobody else sees: chat, files, decisions, deadline and notes."));
   if (why) form.append(el("div", "notechanged", why + "."));

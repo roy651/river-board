@@ -1013,6 +1013,8 @@ class Store:
         whose tick of their board comes off, both by the person's press on the page."""
         with self.lock:
             planned, held = self.with_private_boards(planned, restore, boards, opened)
+            if not restore:
+                planned = board_private.mark_history(planned, self.docs["streams"], self.team_visibility)
             planned = self.with_tabs(planned, tabs)
             done, was = [], self.private_boards
             try:

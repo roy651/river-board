@@ -193,6 +193,7 @@ import board_phone
 import board_phone_helper
 import board_platform
 import board_push
+import board_read
 import board_agent_asks
 import board_results
 import board_share
@@ -1901,6 +1902,9 @@ def print_write_findings(server, writes, results):
         long_text = [(entry, result, finding) for entry, result, finding in long_text
                      if entry.get("collection") != "talk" or stored_doc(entry, result, board).get("who") == "claude"]
         findings += [written_card_name(entry, result, board) + ": " + finding for entry, result, finding in long_text]
+        for entry, result in zip(writes, results):
+            said = board_history.left_out(entry["data"].get("history"), stored_doc(entry, result, board)) if entry.get("collection") == "streams" and isinstance(entry.get("data"), dict) else ""
+            findings += [written_card_name(entry, result, board) + ": " + said] if said else []
     except (Exception, SystemExit):
         return
     if findings:
@@ -2109,7 +2113,7 @@ def agent_names(server):
 
 
 def card_read(server, project, name):
-    """A card for a session that takes it up (board_history.card_text)."""
+    """A card for a session that takes it up (board_read.card_text)."""
     board = board_ask.without(read_board(server))
     try:
         card_id = board_waits.card_named({card["id"]: {"id": card["id"], "data": card} for card in board["streams"]}, name)["id"]
@@ -2118,7 +2122,7 @@ def card_read(server, project, name):
     card, name_of = next(card for card in board["streams"] if card["id"] == card_id), agent_names(server)
     said = sorted((doc for name in ("talk", "items") for doc in board[name] if doc.get("stream") == card_id), key=lambda doc: str(doc.get("at") or doc.get("repliedAt") or ""), reverse=True)
     sent = [file["path"] for doc in said for file in reply_files(doc, board_dir(project) / "attachments")]
-    return board_history.card_text(board, card, lambda line: name_of(card, line.get("sid")), list(dict.fromkeys(sent)))
+    return board_read.card_text(board, card, lambda line: name_of(card, line.get("sid")), list(dict.fromkeys(sent)))
 
 
 def write_snapshot(server, project):

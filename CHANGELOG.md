@@ -8,9 +8,9 @@ plugin.json has no heading here.
 
 ## Unreleased
 
-- **A History on each card.** Under the Summary, folded: what was decided and what was learned, one line each. It stays when your agent writes the Summary anew. When you choose an option of a question, the line comes by itself, with the question and the option and without the words you typed. Agents only add lines, and you can delete one. Your team sees the History as it sees the Summary, and that of a private card stays with you. The team's server needs 0.61.0 for it, and gets the cards without it until then.
-- **A new session knows the card it takes up.** `board.py read <card>` gives your agent the Summary, the History, the open questions, the last chat lines and the files of a card in one text.
-- **"Move to the team backlog..." also with an open question of your agent.** The form says which question closes with it, and one press does both. Before, the entry was grey.
+- **A History on each card.** Under the Summary, folded: what was decided and what was learned, one line each. It stays when your agent writes the Summary anew. When you choose an option of a question, the line comes by itself, with the question and the option and without the words you typed. Another choice, or one you take back, is a line too. Agents only add lines, and you can delete one. Your team sees the History as it sees the Summary. What was written while a card was private stays with you, also when you make the card public, and has a small lock. The team's server needs 0.61.0 for it, and gets the cards without it until then.
+- **A new session knows the card it takes up.** `board.py read <card>` gives your agent the Summary, the History, the open questions, the last chat lines and the files of a card in one text. It says which words you wrote to a colleague, and which are a colleague's.
+- **"Move to the team backlog..." also with an open question of your agent.** The form says which question closes with it, and one press does both. While an answer to it is typed and not sent, the button waits. Before, the entry was grey.
 - **An invite link opened in a browser says what to do with it**: paste it on your board, under the plus button, "Join a team". Before, it said "no such address". The team's server needs 0.61.0 for this.
 
 ## 0.60.3 (2026-12-29)

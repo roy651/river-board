@@ -627,10 +627,10 @@ def has_phrase(card, phrase):
 def track_view(card):
     """What a track keeps of the form it was last matched against: the fields the filters read, and a digest of the
     rest for `any`. The digest leaves sharedUnder and the work counts out (content_hash), so a change of those alone
-    never counts as `any`. A decision's readable id is left out of both: it changes with the card's label, and it
+    never counts as `any`, and the History, which arrives on many old cards at once when a hub before 0.61.0 is updated. A decision's readable id is left out of both: it changes with the card's label, and it
     arrives on every old decision at once when a board of 0.41.0 connects."""
     return {"state": card["state"], "decisions": without_ids(card["decisions"]), "news": card.get("news"), "next": card.get("next"),
-            "digest": content_hash(card)}
+            "digest": content_hash({key: value for key, value in card.items() if key != "history"})}
 
 
 def without_ids(decisions):

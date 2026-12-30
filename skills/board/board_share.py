@@ -260,9 +260,10 @@ def shared_form(card_id, card, items, visibility, whole=False, work=None):
 
 def shared_history(card, room):
     """{lines: [{at, text}], earlier} of the card's History: its newest lines that `room` bytes hold, so that a long History never keeps a card from the team, and how
-    many older ones stay on the owner's board. With no room given, all of them. None for a card without one, or with no room at all."""
+    many older ones stay on the owner's board. With no room given, all of them. None for a card without one, or with no room at all. A line written while the card was
+    private is not among them, nor counted (board_private.mark_history)."""
     short = cut_text if room is not None else lambda text, limit: text
-    lines, kept = [{"at": short(line["at"], 40), "text": short(line["text"], board_history.LINE_MAX)} for line in board_history.lines_of(card)], []
+    lines, kept = [{"at": short(line["at"], 40), "text": short(line["text"], board_history.LINE_MAX)} for line in board_history.lines_of(card) if not line.get("private")], []
     for line in reversed(lines):
         if room is not None:
             room -= len(canonical(line)) + 1
