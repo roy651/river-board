@@ -11,7 +11,7 @@ services:
     environment:
       CLICKHOUSE_DB: riverboard
       CLICKHOUSE_USER: riverboard
-      CLICKHOUSE_PASSWORD: ${RB_CLICKHOUSE_PASSWORD:?set RB_CLICKHOUSE_PASSWORD in .env}
+      CLICKHOUSE_PASSWORD: ${RB_CLICKHOUSE_PASSWORD}
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "0"
     volumes:
       - clickhouse-data:/var/lib/clickhouse
@@ -29,7 +29,7 @@ services:
     restart: unless-stopped
     command: ["--config=/etc/otelcol/config.yaml"]
     environment:
-      RB_INGEST_TOKEN: ${RB_INGEST_TOKEN:?set RB_INGEST_TOKEN in .env}
+      RB_INGEST_TOKEN: ${RB_INGEST_TOKEN}
       RB_CLICKHOUSE_PASSWORD: ${RB_CLICKHOUSE_PASSWORD}
     volumes:
       - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
@@ -44,7 +44,7 @@ services:
     image: docker.io/grafana/grafana:12.2.0
     restart: unless-stopped
     environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${RB_GRAFANA_ADMIN_PASSWORD:?set RB_GRAFANA_ADMIN_PASSWORD in .env}
+      GF_SECURITY_ADMIN_PASSWORD: ${RB_GRAFANA_ADMIN_PASSWORD}
       GF_PLUGINS_PREINSTALL: grafana-clickhouse-datasource
       GF_USERS_ALLOW_SIGN_UP: "false"
       RB_CLICKHOUSE_PASSWORD: ${RB_CLICKHOUSE_PASSWORD}
