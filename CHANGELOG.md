@@ -8,7 +8,8 @@ plugin.json has no heading here.
 
 ## Unreleased
 
-- **Usage counters**: the board counts how its features are used, per day, in `.claude/board/stats/`. Nothing is sent yet.
+- **Usage counters**: the board counts how its features are used, per day, in `.claude/board/stats/`.
+- **Usage statistics**: after you say yes and paste the server's line, in the settings menu or when the board asks, the board sends the counts of each finished day to a statistics server. Nothing is sent before that, and nothing with `RIVER_BOARD_TELEMETRY=off` or `DO_NOT_TRACK=1`.
 
 ## 0.60.3 (2026-12-29)
 

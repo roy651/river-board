@@ -138,6 +138,13 @@ header.top.signs .sessionchip:not(.notlistening) .statedot, header.top.nousage .
 .mirrorchip.unread { background: var(--bad); color: var(--bg); }
 .mirrorchip svg { display: none; width: 15px; height: 15px; vertical-align: -3px; }
 .mirrorchip.published svg { display: inline-block; }
+/* The usage statistics (see loadStatistics): the chip for a server that refuses them, and the question above the cards, in the
+   page's flow, so that it covers nothing. */
+.statschip { flex: none; font-family: var(--mono); font-size: 12px; padding: 1px 9px; border-radius: 10px; white-space: nowrap; background: var(--warn-soft); color: var(--warn); }
+.statschip[hidden], .statsask[hidden] { display: none; }
+.statsask { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 4px; font-size: 13px; }
+.statsask h3 { margin: 0; font-size: 14px; }
+.statsask p { margin: 0; }
 /* The update dot by the settings button (see showUpdate): accent when this page needs a reload, warn when the sessions
    need /reload-plugins, the parked violet when a newer version is published. It pulses slowly until it is opened for
    that state and version; the colour stays. Its text shows in a popup while it is hovered or has the keyboard focus. */
@@ -13752,6 +13759,77 @@ installApp.addEventListener("click", async () => {
   const offer = installOffer; installOffer = null; installApp.hidden = true;
   offer.prompt(); await offer.userChoice.catch(() => {});
 });
+// The usage statistics (board_send.py): two rows in the settings menu, the chip in the header for a server that refuses them,
+// and the question whether to send them, asked only when the page is opened. The token goes to the server and never comes back.
+const statsBox = el("input"), statsLine = el("input", "line"), statsHint = el("span", "hint");
+const statsChip = el("span", "statschip", "statistics not sent"), statsAsk = el("div", "statsask");
+const statsAskLine = el("input", "line"), statsAskError = el("div", "err");
+const STATS_LINE_WORDS = "<address>#<token>";
+statsBox.type = "checkbox"; statsBox.id = "statsSend";
+statsLine.id = "statsLine"; statsLine.type = "text"; statsLine.autocomplete = "off"; statsLine.spellcheck = false; statsLine.setAttribute("aria-label", "Statistics server line");
+statsHint.id = "statsHint"; statsChip.id = "statsChip"; statsChip.hidden = true;
+statsAsk.id = "statsAsk"; statsAsk.hidden = true; statsAsk.setAttribute("role", "dialog"); statsAsk.setAttribute("aria-labelledby", "statsAskTitle");
+statsAskLine.id = "statsAskLine"; statsAskLine.type = "text"; statsAskLine.autocomplete = "off"; statsAskLine.spellcheck = false; statsAskLine.setAttribute("aria-label", "Statistics server line");
+statsAskError.id = "statsAskError"; statsAskError.hidden = true;
+
+function drawStatistics(now) {
+  statsChip.hidden = !now.refused;
+  statsChip.title = now.refused ? "The usage statistics were not sent: " + now.refused.reason + "." : "";
+  statsBox.checked = now.choice === "yes" && !now.switchedOff;
+  statsBox.disabled = statsLine.disabled = now.switchedOff;
+  statsLine.placeholder = statsAskLine.placeholder = now.lineSet ? "Set for " + now.host + ". Paste a new line to replace it" : STATS_LINE_WORDS;
+  statsHint.textContent = now.switchedOff ? "Switched off by the environment (RIVER_BOARD_TELEMETRY or DO_NOT_TRACK)."
+    : "Daily counts of the features used, no text, for every board on this machine." + (now.choice === "yes" && !now.lineSet ? " Nothing is sent until the server's line is here." : "");
+  if (!now.askNow) statsAsk.hidden = true;
+  fitHeader();
+}
+// `opened`: the page has just loaded, the one time the question may show.
+async function loadStatistics(opened) {
+  if (!(window.board && window.board.statistics)) return;
+  let now;
+  try { now = await window.board.statistics.info(); } catch (e) { return; }  // no answer, as from an older server: nothing to show
+  if (opened) statsAsk.hidden = !now.askNow;
+  drawStatistics(now);
+}
+// Writes a choice, a line or a dismissal. `say` gets why it was not saved, or "".
+async function changeStatistics(body, say) {
+  try {
+    drawStatistics(await window.board.statistics.change(body));
+    statsLine.value = statsAskLine.value = "";
+    say("");
+  } catch (e) {
+    say("Could not save: " + (e && e.message || "unknown error") + ".");
+    loadStatistics(false);  // the box shows what is stored
+  }
+}
+const sayStatsInMenu = (problem) => { menuHint.textContent = problem || "Saved."; };
+const sayStatsInAsk = (problem) => { statsAskError.textContent = problem; statsAskError.hidden = !problem; };
+if (window.board && window.board.statistics) {
+  const label = el("label", "check"); label.append(statsBox, " Send usage statistics");
+  const rows = el("div", "stack"); rows.id = "statsRows"; rows.append(label, statsLine, statsHint);
+  document.getElementById("stickyShow").closest("label").after(rows);
+  document.getElementById("mirrorChip").after(statsChip);
+  statsBox.addEventListener("change", () => changeStatistics({ choice: statsBox.checked ? "yes" : "no" }, sayStatsInMenu));
+  statsLine.addEventListener("change", () => { if (statsLine.value.trim()) changeStatistics({ line: statsLine.value }, sayStatsInMenu); });
+
+  const title = el("h3", null, "Send usage statistics?"); title.id = "statsAskTitle";
+  const yes = el("button", "primary", "Yes"), no = el("button", null, "No"), shut = el("button", "linkbtn", "Not now");
+  yes.type = no.type = shut.type = "button"; yes.id = "statsYes"; no.id = "statsNo"; shut.id = "statsShut";
+  const buttons = el("div", "row"); buttons.append(yes, no, shut);
+  statsAsk.append(title,
+    el("p", null, "River Board counts how its features are used, per day: numbers only, no text, titles, names or paths. With your yes, a statistics server gets the counts of each finished day, also those kept from the last 30 days, with a random id of the board and, on a team board, a code for the team."),
+    el("p", "hint", "Whoever runs the server gives you its line. The settings menu has this choice too."),
+    statsAskLine, statsAskError, buttons);
+  document.getElementById("offers").before(statsAsk);
+  yes.addEventListener("click", () => changeStatistics(Object.assign({ choice: "yes" }, statsAskLine.value.trim() ? { line: statsAskLine.value } : {}), sayStatsInAsk));
+  no.addEventListener("click", () => changeStatistics({ choice: "no" }, sayStatsInAsk));
+  const dismiss = () => { statsAsk.hidden = true; changeStatistics({ dismiss: true }, sayStatsInAsk); };
+  shut.addEventListener("click", dismiss);
+  statsAsk.addEventListener("keydown", (ev) => { if (ev.key === "Escape") dismiss(); });
+  cog.addEventListener("click", () => loadStatistics(false));
+  setInterval(() => loadStatistics(false), 60000);  // the server sends on its own, so a refusal can come at any time
+  loadStatistics(true);
+}
 readDrafts();
 (async () => {
   const use = window.claude && window.claude.use;
