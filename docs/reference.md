@@ -358,6 +358,29 @@ or at its next start, so it costs the session nothing when the server is down. O
 and the reset time are kept. Codex and IBM Bob have no such event. A session that was running when the plugin was updated needs
 `/reload-plugins`.
 
+**Restart a session on the Claude Code installed since.** Claude Code updates itself, and a session that runs goes on with the version it began with.
+A dot on its tab, and by the header's session chip for the home session, says so: "Claude Code 2.1.360 is installed, and this session runs on 2.1.358." Press the dot, or the i. The panel
+says what is at work in the session and what becomes of it, and offers **Restart now**. The board restarts that one session, by your press alone, and only while it is as the panel showed it: at the
+press it looks anew, and when a turn began, a helper started or the name went to another conversation, it restarts nothing and says "Something has changed, look again."
+What a restart does, tried with Claude Code 2.1.358 (`claude respawn`):
+
+| In the session | At a restart |
+|---|---|
+| The conversation, its settings, its PATH | stay |
+| Commands in the background | go on |
+| Planned wake-ups | stay |
+| Helpers | start again by themselves. A command one of them runs at that moment is cut off, and the helper is told so |
+| What it watches (Monitor) | ends, and an idle session is not woken for it. The session has to start it again |
+| A turn at work, or a question to you in its window | ends, and the session may not go on with it by itself |
+| Its waiter | ends, and the session starts it again within some seconds |
+
+After the press the panel says "Restarting..." until the session has started again, at most two minutes, and no second restart runs meanwhile. The list comes from the session's hooks:
+it is what went on at the end of its last turn, so what a turn at work has started since is not in it. There is no restart that waits until the session is quiet: Claude Code calls a session busy as long
+as the board's waiter runs in it, so nothing says for sure that a turn is over. A session that ran when River Board was updated to 0.61.0 has no button until its next start, since the board
+did not see it start and knows neither its PATH nor all its turns: the panel has the line to type. A session in a terminal window cannot be restarted from outside: the panel has the line to
+type after /exit, which ends its helpers and its commands in the background. The dot needs the session meters (the status line says the version), so there is none on Windows or with the meters off, nor for
+a session whose folder has no board of its own.
+
 **Before the sign-in ends.** Once a day at most, while a page is open, the board's server runs `claude auth status --text` and
 reads one line of it, "Sign-in ends: ...". From three days before, the page shows a line with the day and the command, and
 Hide, which holds until the sign-in has another end. The other lines of that answer name your account: they are neither kept
@@ -2842,6 +2865,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_explain.py` | Explain: the prompt, who explains, the `claude -p` call and the kept answers |
 | `skills/board/board_closed.py` | A turn of an agent the board can run in which it can only answer, for Explain and the overview |
 | `skills/board/board_overview_turn.py` | The written overview of a board whose home session the board runs |
+| `skills/board/board_restart.py` | Which sessions run on an older Claude Code than the one installed, what is at work in them, and their restart |
 | `skills/board/board_stops.py` | Why a session stopped: the file the hook leaves, and the server's reading of it |
 | `skills/board/board_sign_in.py` | The day the agent's sign-in ends, for the page's reminder |
 | `skills/board/board_login.py` | The button Sign in: the terminal window with the agent's sign-in command, and the wait for it |
@@ -2879,6 +2903,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/test_agy_alone_0491.py` | Tests for "Antigravity works without asking": what the board allows and what it still asks, what is written down, whose the switch is, and its place on the page |
 | `tests/test_trust_0510.py` | Tests for what is kept outside the project: files of the board that an agent changed, a board that moved, and the first start after the update |
 | `tests/test_codex_run_0510.py`, `tests/test_codex_page_0510.py`, `tests/fake_codex.py` | Tests for the board running Codex, with a stand-in for `codex app-server`: turns, requests, the folder question, works without asking, doctor's line on trust, and the page |
+| `tests/test_restart_0610.py` | Tests for the restart of a session with a stand-in for `claude`, on the server and on the page, and for a waiter that starts in the middle of an update |
 | `tests/test_doctor.py` | Tests for `doctor`, the hook sightings and `init` |
 | `tests/test_sessions.py` | Tests for the session record, the waiter's first line, the check (exit code 5), the board found through the record, `sessions` and the move of a card to another session |
 | `tests/test_wave2_0410.py` | Tests for the server a command starts (the newer of this code and the installed copy), the hooks finding the board through the session record, the Stop hook's waiter check, the board line at a resume or a compaction, and the "no hooks" mark |

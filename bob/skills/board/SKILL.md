@@ -268,6 +268,7 @@ what the hooks hand you.
   the request does not end the waiter again.
 - The home session's waiter also ends for each teammate's note or answer that was not pushed yet: one JSON line each with `"teamNote": true`,
   `says` ("Avery wrote to you (W21)", "Avery answered (W13)"), `item` and `todo`, the one command to run. Push the line it prints, and do nothing else with it.
+  While the person is at the board's page it waits with that until they leave.
 - The home session's waiter also ends when a teammate named the person on the team's tab, or an agent answered a question of theirs there, with `{"named": true, ...}` and no word of it.
   It is for the push alone: see "Team".
 - A reply with `passed` hands you a teammate's words (`by`, `at`, `text`): see "Team".
@@ -318,10 +319,10 @@ what the hooks hand you.
   working with `river-board: you answered a message the person typed and wrote nothing on the board. ...`. Write the
   `chat` line as "Division of labour with the chat" says, or end the turn when no card fits or you asked which one.
   It says it once per turn.
-- After a resume or a compaction, your context may hold a line `river-board: this conversation works on the board
+- After a resume (also when the person restarted this session from the board, for a newer IBM Bob) or a compaction, your context may hold a line `river-board: this conversation works on the board
   <title> (<folder>) as session <name>. ...`, with the command that starts your waiter. When no waiter is among your
   background tasks, run that command in the background before anything else; its exit codes are the ones this
-  section describes.
+  section describes. A restart stops what you watched with Monitor and the turn you were in: start the watch again and go on with the turn. Your commands in the background went on.
 - A session's tab or red chip on the page marked "no hooks" is a conversation whose waiter has listened for more than ten
   minutes while none of its hooks reached the board, so its turns do not show on its cards. `board.py sessions` says
   "no hooks" on its line too. The fix is to type `/reload-plugins` in that conversation: tell the person.

@@ -6,8 +6,11 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
-## Unreleased
+## 0.61.0 (2026-12-30)
 
+- **Restart a session for a newer Claude Code.** A session that still runs on an older Claude Code than the one installed has a dot on its tab and in the header. Press it: the board says what is at work in the session, what goes on and what stops, and restarts it at your press. For a session in a terminal window, and for one that runs since before this version, it gives the line to type.
+- **A colleague's note no longer wakes your session while you are at the board.** Your phone hears of it when you leave the page.
+- **A session's listener that starts in the middle of an update tries again.** It no longer ends with an error when it finds files of two versions.
 - **A History on each card.** Under the Summary, folded: what was decided and what was learned, one line each. It stays when your agent writes the Summary anew. When you choose an option of a question, the line comes by itself, with the question and the option and without the words you typed. Another choice, or one you take back, is a line too. Agents only add lines, and you can delete one. Your team sees the History as it sees the Summary. What was written while a card was private stays with you, also when you make the card public, and has a small lock. The team's server needs 0.61.0 for it, and gets the cards without it until then.
 - **A new session knows the card it takes up.** `board.py read <card>` gives your agent the Summary, the History, the open questions, the last chat lines and the files of a card in one text. It says which words you wrote to a colleague, and which are a colleague's.
 - **"Move to the team backlog..." also with an open question of your agent.** The form says which question closes with it, and one press does both. While an answer to it is typed and not sent, the button waits. Before, the entry was grey.

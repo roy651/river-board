@@ -1121,6 +1121,13 @@ dialog.explain.placepanel:focus { outline: none; }
 .sessionmarks .deafmark { margin-left: 6px; }
 .sessionmarks { flex: none; white-space: nowrap; }
 .sessionmarks:empty { display: none; }
+/* The dot of a session that runs on an older Claude Code than the installed one (see restartOf), on its tab and by the header's session chip. */
+.restartdot { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; vertical-align: middle; }
+.restartdot::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
+.tab .restartdot { margin: -4px -4px -4px 2px; }
+.restartdot[hidden] { display: none; }
+.restartpart { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.restartpart ul, .restartpart ol { margin: 0; padding-left: 20px; } .restartpart p { margin: 0; }
 /* The i that opens the panel about a session or an area. */
 button.infobtn { flex: none; font-family: var(--mono); font-size: 11px; line-height: 14px; padding: 0 5px; border-radius: 8px; }
 .sessiondetail .row > .sub { min-width: 10ch; }
@@ -1181,6 +1188,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
     <span class="needchip" id="needChip" hidden></span>
     <span class="sessionchip" id="listening"></span>
     <span class="sessionmarks" id="homeMarks"></span>
+    <button type="button" class="restartdot" id="homeRestart" aria-haspopup="dialog" hidden></button>
     <button type="button" class="infobtn" id="homeInfo" hidden aria-label="The home session's conversation" title="The home session's conversation">i</button>
     <a class="mirrorchip" id="mirrorChip" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg><span id="mirrorWords"></span></a>
     <div class="headright" id="headRight">
@@ -1726,6 +1734,95 @@ function sessionMarks(name) {
 // The mark elements of sessionMarks, each with its reason as the tooltip. None on a session the board runs: they are a
 // waiter's, and an older conversation's may still be recorded under the name.
 function markSpans(name, without) { return (boardRuns(name) ? [] : sessionMarks(name)).filter(m => m.text !== without).map(m => { const mark = el("span", "deafmark", m.text); mark.title = m.tip; return mark; }); }
+// Restart (board_restart.py): `restarts` of the server's listening event says which Claude Code is installed, and per session name which one it `runs` on,
+// whether that is `old`, and what became of a restart (`state`: restarting, done or failed, with `why`). Such a session has a dot, which opens its panel.
+function restartOf(name) { const found = window.board && window.board.restart && listening.restarts; return found && found.sessions && found.sessions[name] || null; }
+function isOldVersion(name) { const found = restartOf(name); return !!found && found.old; }
+function restartTip(name) {
+  const found = restartOf(name);
+  return "Claude Code " + listening.restarts.installed + " is installed, and this session runs on " + found.runs + ". Press for its restart.";
+}
+function restartDot(name) {
+  if (!isOldVersion(name)) return [];
+  const dot = el("span", "restartdot"); dot.title = restartTip(name); dot.setAttribute("role", "img"); dot.setAttribute("aria-label", dot.title);
+  return [dot];
+}
+// The home session's dot, by the header's session chip.
+function drawHomeRestart() {
+  const dot = document.getElementById("homeRestart"), old = isOldVersion(listening.home);
+  dot.hidden = !old; dot.title = old ? restartTip(listening.home) : ""; dot.setAttribute("aria-label", dot.title);
+}
+// What the server found at work in the session of the open panel, asked again while the panel stays open: { name, at, found, error }.
+const RESTART_LOOK_MS = 20000;
+let restartLook = null;
+async function lookBeforeRestart(name) {
+  const now = restartLook = { name, at: Date.now(), found: restartLook && restartLook.name === name ? restartLook.found : null, error: "" };
+  try { now.found = await window.board.restart({ session: name, act: "look" }); } catch (e) { now.error = String(e && e.message || e); }
+  if (restartLook !== now) return;
+  drawPlacePanel();
+  setTimeout(drawPlacePanel, RESTART_LOOK_MS);
+}
+// The press says what the panel showed (`mark`). Where the server finds another state by then it restarts nothing and gives that one, with `changed`.
+let restartPressed = "";
+async function pressRestart(name, mark) {
+  if (restartPressed) return;
+  restartPressed = name; drawPlacePanel();
+  try {
+    const found = await window.board.restart({ session: name, act: "now", mark });
+    clearSendFailure();
+    if (found.changed) restartLook = { name, at: Date.now(), found, error: "" };
+  } catch (e) { fail(e); }
+  restartPressed = ""; drawPlacePanel();
+}
+// One line for each thing at work: what becomes of it at a restart, and whether it ends or is cut off (`ends`).
+function restartLines(found) {
+  const of = (kind) => found.tasks.filter(t => t.kind === kind), named = (tasks) => { const said = tasks.map(t => t.what).filter(Boolean).join(", "); return said ? " (" + said + ")" : ""; };
+  const line = (ends, text) => ({ ends, text }), lines = [], one = (tasks, single, many) => tasks.length === 1 ? single : many;
+  const helpers = of("helper"), commands = of("command"), watches = of("watch"), others = of("task");
+  if (found.waiting) lines.push(line(true, "It asks you something in its own window. That question ends."));
+  else if (found.turn) lines.push(line(true, "It is working on something now. That stops, and it may not go on with it by itself. What it started since is not in this list."));
+  if (helpers.length) lines.push(line(true, plural(helpers.length, "helper") + named(helpers) + one(helpers, ": it starts again by itself, but a command it runs now is cut off.", ": they start again by themselves, but a command they run now is cut off.")));
+  if (watches.length) lines.push(line(true, watches.length + (watches.length === 1 ? " watch" : " watches") + named(watches) + one(watches, ": it ends. The session has to start it again.", ": they end. The session has to start them again.")));
+  if (others.length) lines.push(line(true, plural(others.length, "other task") + named(others) + ": the board does not know whether a restart ends " + one(others, "it.", "them.")));
+  if (commands.length) lines.push(line(false, plural(commands.length, "command") + " in the background" + named(commands) + one(commands, ": it goes on.", ": they go on.")));
+  if (found.wakeups) lines.push(line(false, plural(found.wakeups, "planned wake-up") + (found.wakeups === 1 ? ": it stays." : ": they stay.")));
+  if (!found.known && !found.turn && !found.waiting) lines.push(line(true, "The board does not know yet what is at work in it. It knows after the session's next turn."));
+  return lines;
+}
+function restartPart(name) {
+  const session = restartOf(name), record = sessionRecord(name);
+  if (!session || !record || !state.canWrite) return [];
+  const box = el("div", "restartpart"), row = el("div", "row"), say = (text, cls) => box.append(el("p", cls, text)), goes = (text) => { row.append(wheel(), el("span", "wait", text)); box.append(row); return [box]; };
+  const now = (mark, cls) => { const b = el("button", cls || null, session.state === "restarting" ? "Restarting..." : "Restart now"); b.type = "button"; b.id = "restart-now"; b.disabled = !mark || !!restartPressed; b.dataset.mark = mark; b.addEventListener("click", () => pressRestart(name, mark)); row.append(b); box.append(row); };
+  if (session.state === "restarting") { say("The board restarts it. It is back within some seconds, at most two minutes."); now("", ""); return [box]; }
+  if (session.state === "done") { say("Restarted at " + showTime(session.at) + ". It listens again after some seconds."); return [box]; }
+  if (session.state === "failed") say("Not restarted: " + sentence(session.why), "err");
+  if (!session.old) return session.state ? [box] : [];
+  say("This session runs on Claude Code " + session.runs + ", and " + listening.restarts.installed + " is installed. A restart brings it to the new one and keeps the conversation.");
+  const isDue = () => !restartLook || restartLook.name !== name || Date.now() - restartLook.at >= RESTART_LOOK_MS;
+  if (isDue()) setTimeout(() => { if (panelKey !== null && !restartPressed && isDue()) lookBeforeRestart(name); }, 0);
+  const look = restartLook && restartLook.name === name ? restartLook : { found: null, error: "" }, found = look.found;
+  if (look.error) say("The board could not look at it: " + sentence(look.error), "err");
+  if (!found) return look.error ? [box] : goes("Looking at what it does now...");
+  if (found.changed) say(found.changed, "err");
+  if (found.place === "terminal") {
+    const steps = el("ol"), leave = el("li", null, "Type /exit there. Its helpers and its commands in the background end with it."), again = el("li", null, "Then run this line:");
+    again.append(commandBox(record.record.resume + ' "Go on where you were."')); steps.append(leave, again);
+    say("It runs in a terminal window, so you restart it there:"); box.append(steps);
+    return [box];
+  }
+  if (found.place !== "background") { say(found.place === "gone" ? "It does not run any more." : "Claude Code does not say now where it runs. The board asks again."); return [box]; }
+  if (!found.seen) {
+    say("The board did not see this session start, so it cannot say what a restart would stop. To restart it all the same, type in a terminal:");
+    box.append(commandBox("claude respawn " + found.id));
+    return [box];
+  }
+  const lines = restartLines(found);
+  if (lines.length) { const list = el("ul"); list.append(...lines.map(l => el("li", null, l.text))); say("At work in it now:"); box.append(list); }
+  else say("The board sees nothing at work in it.");
+  now(found.mark, lines.some(l => l.ends) ? "" : "primary");
+  return [box];
+}
 // The i beside a tab, which opens the panel about its session or its area.
 function infoButton(place) {
   const b = el("button", "infobtn", "i"); b.type = "button"; b.id = "info-" + place.key;
@@ -7119,6 +7216,7 @@ function renderBar() {
   const dot = el("span", "statedot"); dot.title = [session.text, sessionChip.title].filter(Boolean).join(". ");
   sessionChip.replaceChildren(dot, el("span", "chipwords", session.text));
   document.getElementById("homeMarks").replaceChildren(...markSpans(listening.home, session.text));
+  drawHomeRestart();
   // With tabs its i is on its own tab.
   document.getElementById("homeInfo").hidden = boardTabs().length > 0 || (!sessionRecord(listening.home) && !driveAbout(listening.home).length);
   drawSessionLines();
@@ -8104,7 +8202,7 @@ function connectAgain(name) {
   return [box];
 }
 function sessionDetail(name) {
-  const found = sessionRecord(name), about = connectAgain(name).concat(driveAbout(name));
+  const found = sessionRecord(name), about = restartPart(name).concat(connectAgain(name), driveAbout(name));
   if (!found) return [...about, el("div", "empty", "No conversation is recorded for this session yet.")];
   const { id, record, held } = found, parts = about;
   const line = (label, value) => { const r = el("div", "row"); r.append(el("span", "sub", label), el("span", null, value)); return r; };
@@ -8126,6 +8224,7 @@ function sessionDetail(name) {
   return parts;
 }
 document.getElementById("homeInfo").addEventListener("click", () => openSessionInfo(listening.home));
+document.getElementById("homeRestart").addEventListener("click", () => openSessionInfo(listening.home));
 // Connection check: what `board.py doctor` says, from the board's server (GET /api/doctor), read-only. The checks for
 // the home session, then Sessions: one row per session name and conversation, the home session first, a name's
 // latest conversation before its earlier ones, with the command that resumes it.
@@ -10084,6 +10183,7 @@ function drawTabs() {
     if (whoSees() && isPrivateBoard(key)) { const lock = el("span", "tablock"); lock.append(lockIcon(true)); lock.title = "Private: only you see the cards on this board"; lock.setAttribute("role", "img"); lock.setAttribute("aria-label", lock.title); t.append(lock); }
     t.addEventListener("click", (ev) => {
       // A press on the number opens the folded groups that hold what it counts.
+      if (ev.target.closest(".restartdot")) { openPlacePanel(key); return; }
       if (ev.target.closest(".n") && isTeamKey(key)) { openedStates.add("inbox"); for (const s of discCards()) if (discNeeds(s)) openedStates.add(discPlace(s)); }
       goToTab(key);
     });
@@ -10096,7 +10196,10 @@ function drawTabs() {
     if (notListening(session) && !stopOf(session)) { const mark = el("span", "deafmark", "not listening"); mark.title = notListeningTip(session); t.append(mark); }
     // A kept tab of a session that is gone has no marks: nothing waits for it.
     if (atWork.includes(session)) t.append(...markSpans(session));
-    return wrapped(count(), place);
+    t.append(...restartDot(session));
+    const wrap = wrapped(count(), place);
+    if (isOldVersion(session)) { const info = wrap.querySelector(".infobtn"); info.title += ". " + restartTip(session); info.setAttribute("aria-label", info.title); }
+    return wrap;
   };
   const areaTab = (place) => {
     const { key, session, name } = place;

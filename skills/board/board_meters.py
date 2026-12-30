@@ -55,6 +55,16 @@ def read_draw(path):
     return at, dict({key: number(draw.get(key)) for key in ("ctx", "h5", "d7")}, h5reset=moment_of(draw.get("h5reset")), d7reset=moment_of(draw.get("d7reset")))
 
 
+def read_version(board_dir, session):
+    """(when, the version of the agent's program) as this session's status line said last, or None."""
+    try:
+        draw = json.loads((Path(board_dir) / "meters" / (session + ".json")).read_text(encoding="utf-8"))
+        at, version = moment_of(draw.get("at")), draw.get("version")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return (at, version) if at and isinstance(version, str) else None
+
+
 def draws(board_dir):
     """read_draw of each session's file in this board folder, and of the older meters.json."""
     board_dir = Path(board_dir)
@@ -85,6 +95,8 @@ def feed(status):
         "model": model if isinstance(model, str) else None,
         "at": iso_utc(datetime.now(timezone.utc)),
     }
+    if isinstance(status.get("version"), str):
+        meters["version"] = status["version"]   # of the Claude Code this session runs on (board_restart.py)
 
     # Written to a temporary file first and renamed, so the server never reads half a file.
     # The temporary file's name holds the process id, so two draws at once never share one.
