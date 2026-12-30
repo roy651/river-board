@@ -99,7 +99,8 @@ class RestartCase(BoardTest):
         return self.hook("stop", sid, background_tasks=[WAITER, *tasks], session_crons=list(crons), **said)
 
     def shown(self):
-        return [body for name, body in list(self.events) if name == "listening"][-1]["restarts"]
+        told = [body for name, body in list(self.events) if name == "listening"]
+        return told[-1]["restarts"] if told else {"sessions": {}}  # another event of the stream may come first
 
     def session(self, name="home"):
         return self.shown()["sessions"].get(name) or {}
