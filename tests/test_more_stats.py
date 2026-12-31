@@ -430,6 +430,24 @@ RESTORED = """
   press("#cog");
 """
 
+# Split view: the row of a second card, which stands open on Chat, is picked in the list. Then, in the stacked view, two jumps to a line of the
+# first card, which opens it on Chat: the second jump finds the Chat there.
+PICKED_AND_JUMPED = """
+  await state.db.doc("streams/w2").set({ no: 2, title: "Other", state: "idle", order: 2 });
+  await state.db.doc("talk/l2").set({ stream: "w2", who: "claude", kind: "update", text: "Done.", at: new Date().toISOString() });
+  await state.db.doc("talk/l1").set({ stream: "w1", who: "claude", kind: "update", text: "Done.", at: new Date().toISOString() });
+  window.board.turns = async (id) => [{ id: "t-" + id, text: "Done, all of it.", lines: [id === "w1" ? "l1" : "l2"], end: new Date().toISOString() }];
+  while (state.talk.length < 2 || state.streams.length < 2) await wait(50);  // the server has sent them to the page
+  chatView = "full"; tabs.w2 = "talk";
+  splitFits = () => true; setView("split"); await wait(300);
+  press("#row-w2"); await wait(500);
+  setView("stacked"); expanded.w2 = false; expanded.w1 = true; tabs.w1 = "updates"; render(); await wait(300);
+  const card = state.streams.find(x => x.id === "w1");
+  __JUMPS__
+  press("#cog");
+"""
+JUMPS = """goToSource(card, { talk: "l1" }, "jumpmark"); await wait(500); goToSource(card, { talk: "l1" }, "jumpmark"); await wait(500);"""
+
 
 @unittest.skipUnless(test_board.CHROME, "needs Chrome to run the whole page")
 class FullTextPageTest(test_clicks.Clicks):
@@ -439,6 +457,15 @@ class FullTextPageTest(test_clicks.Clicks):
         for again, times in (("", 1), (OPENED_AGAIN, 2)):
             with self.subTest(times=times):
                 counted = self.run_page(FULL_TEXT.replace("__AGAIN__", again), "rb.card.full_text_read")
+                self.assertEqual(counted.get(("rb.card.full_text_read",)), times)
+                self.doCleanups()
+                self.setUp()
+
+    def test_a_row_picked_in_split_view_and_a_jump_to_a_line_count(self):
+        for jumps, times in (("", 1), (JUMPS, 2)):
+            with self.subTest(times=times):
+                counted = self.run_page(PICKED_AND_JUMPED.replace("__JUMPS__", jumps), "rb.ui.settings_opened")
+                self.assertNotIn(("rb.health.page_js_errors",), counted)
                 self.assertEqual(counted.get(("rb.card.full_text_read",)), times)
                 self.doCleanups()
                 self.setUp()

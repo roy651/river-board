@@ -6859,6 +6859,7 @@ function goToSource(s, p, look = "flash") {
     const turns = viewOf(s.id) === "full" && turnsOf[s.id] ? turnsOf[s.id].turns : [], turn = turnOf({ id: p.talk }, turns);
     const entries = cardEntries(s.id), at = entries.findIndex(t => t.id === p.talk || (!!turn && turnOf(t, turns) === turn));
     if (at >= 0) revealLine(chatOf(s.id), entries, at);
+    if (!document.getElementById("talk-" + s.id)) broughtUp.add(s.id);  // this jump opens the card on Chat
   }
   flipId = s.id; render();
   // A settled item does not show its blocks, so fall back to the item, then to the card.
@@ -9437,7 +9438,7 @@ function chooseCard(id) { letGo(id); chosenId = id; keepChoice("board-split-sele
 // `walk`: by the arrow keys, from card to card.
 function selectCard(id, walk) {
   if (id === chosenId) { chooseCard(id); render(); return; }
-  goAsStep(() => openAtUnsent(id, () => { chooseCard(id); render(); showChosen(id); }, walk), "", walk);
+  goAsStep(() => openAtUnsent(id, () => { chooseCard(id); broughtUp.add(id); render(); showChosen(id); }, walk), "", walk);
 }
 function showChosen(id) { const pane = cardPane(); if (pane) pane.scrollTop = 0; if (tabs[id] === "talk") showNewest(id); }
 // A row of the list, with the rows of a card's head (see renderStream): the title, the archive button of a done card, and at the right
