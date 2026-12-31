@@ -6,7 +6,7 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
-## Unreleased
+## 0.63.0 (2026-12-31)
 
 - **A card on which nothing waits for you does not say "your move".** When you closed its last question by sending a note to a colleague, the card stayed under Needs you until your agent wrote to it again. Now it stands under Idle, or under Parked while it waits for the colleague's answer, on the page, on the phone, in the digest and for your team.
 - **A card made from a discussion takes along what matters.** "Make a work card..." brings the discussion's summary, or its first message when there is none, the closing sentence, and all links that were posted. The form says so before you press, and the card marks them as your colleagues' words.
