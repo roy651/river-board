@@ -854,6 +854,8 @@ button.logtxt, .logpart { border: 0; border-radius: 0; background: none; padding
 button.logtxt:hover, .logpart:hover { color: var(--accent); }
 .check { display: flex; gap: 8px; align-items: center; font-size: 13px; cursor: pointer; }
 .check input { margin: 0; accent-color: var(--accent); }
+.check.withfile { flex-wrap: wrap; overflow-wrap: anywhere; }
+.withfile { margin-left: 21px; }
 /* An ask's row of action buttons stays in view at the bottom edge while the rest of a long ask is scrolled, above the
    card's note box when that sticks too (--notebar-h, set by watchCardParts). */
 .actions { position: sticky; bottom: var(--notebar-h, 0px); z-index: 2; background: var(--bg); padding-block: 6px max(6px, env(safe-area-inset-bottom, 0px)); }
@@ -1457,7 +1459,7 @@ const drafts = {};          // key -> { reply, choice, files }
 const editing = new Set();  // sent items the operator reopened
 // What was typed and not sent yet, kept in this window so that a reload does not lose it (KEPT_DRAFTS). Not what only holds
 // while the page is open: an upload under way, a call that waits.
-const KEPT_DRAFTS = "board-drafts", DRAFT_FIELDS = ["reply", "choice", "files", "note", "to", "waits", "draft", "changed", "inTeam", "under", "underOn", "place", "boardOn", "open", "proposal", "sentAs", "pressId", "sentBefore", "notSent", "back", "whom", "toName", "toPeople", "shown", "withNote", "expect", "box", "title", "version", "was", "wasTitle", "suggest", "from", "kind", "entry", "saw", "sawAt", "choiceOfState", "private", "noChat", "give", "session", "toAgent", "unanswered"];
+const KEPT_DRAFTS = "board-drafts", DRAFT_FIELDS = ["reply", "choice", "files", "note", "to", "waits", "draft", "changed", "inTeam", "under", "underOn", "place", "boardOn", "open", "proposal", "sentAs", "pressId", "sentBefore", "notSent", "back", "whom", "toName", "toPeople", "shown", "withNote", "withFiles", "expect", "box", "title", "version", "was", "wasTitle", "suggest", "from", "kind", "entry", "saw", "sawAt", "choiceOfState", "private", "noChat", "give", "session", "toAgent", "unanswered"];
 function keepDrafts() {
   const fields = (d) => Object.fromEntries(DRAFT_FIELDS.filter(k => d[k] !== undefined).map(k => [k, d[k]]));
   const typed = {}, kept = (d) => Object.assign(fields(d), d.more ? { more: Object.fromEntries(Object.entries(d.more).map(([n, note]) => [n, fields(note)])) } : {});
@@ -4740,9 +4742,9 @@ function seenLine(s) {
 // the card are the sender of the note it was made from, everyone who got that note, whom it waits on, and whose answer it holds. Whoever is in no
 // exchange on the card gets a new note from it (`fresh`). The draft drafts["ask:<card>"] has `whom`, the key of the people chosen ("" for the
 // agent), their name for when they are gone (`toName`), the team they were chosen in (`inTeam`), whether an answer is asked for (`expect`), and
-// `withNote`, the item whose words the agent gets along with the person's.
+// `withNote`, the item whose words the agent gets along with the person's, and `withFiles`, the lines of its files that go too.
 function boxOf(s) { return drafts["ask:" + s.id] || (drafts["ask:" + s.id] = { reply: "", files: [] }); }
-function emptyBox(d) { d.reply = ""; for (const field of ["whom", "toName", "toPeople", "inTeam", "shown", "withNote", "expect", "held", "changedWho", "empty", "toAgent", "session", "starts", "needsFolder", "folderAsk"]) delete d[field]; }
+function emptyBox(d) { d.reply = ""; for (const field of ["whom", "toName", "toPeople", "inTeam", "shown", "withNote", "withFiles", "expect", "held", "changedWho", "empty", "toAgent", "session", "starts", "needsFolder", "folderAsk"]) delete d[field]; }
 function namesFor(people) { return people.length > WAIT_NAMES_MAX ? people.length + " people" : andWords(people.map(m => m.name)); }
 // A choice of people of one conversation. Its key is that of the exchange it was before 0.62.0, so that what somebody began to write then finds its people again.
 function talkKey(id, people) { return "write:reply-" + id + ":" + people.map(m => m.id).sort().join(","); }
@@ -5056,10 +5058,9 @@ function boxLines(s, d, person, unseen) {
   if (!person && inInbox(s)) { const { words } = inboxPlace(s, d); lines.push(el("div", "hint", "The note becomes a card first" + (words ? ", " + words : "") + ".")); }
   if (!person) for (const u of unseen) {
     const label = el("label", "check"), tick = el("input"); tick.type = "checkbox"; tick.id = "with-" + u.key + "-" + s.id; tick.checked = d.withNote === u.key;
-    tick.addEventListener("change", () => { d.withNote = tick.checked ? u.key : ""; render(); });
-    const along = filesToHand(s, u).length;
-    label.append(tick, el("span", null, u.words + (along ? along === 1 ? " and its file" : " and its " + along + " files" : "")), el("span", "wait", agent + " does not see it otherwise.")); lines.push(label);
-    if (along) lines.push(el("div", "hint", agent + " gets a copy of " + (along === 1 ? "this one file" : "these files") + ". It does not hear where the folder lies."));
+    tick.addEventListener("change", () => { d.withNote = tick.checked ? u.key : ""; delete d.withFiles; render(); });
+    label.append(tick, el("span", null, u.words), el("span", "wait", agent + " does not see it otherwise.")); lines.push(label);
+    if (d.withNote === u.key) lines.push(...fileTicks(s, d, u, agent));
   }
   if (person && person.reply && repliedLine(s)) lines.push(repliedLine(s));
   if (person && person.fresh) lines.push(waitChoice("box-" + s.id, { waits: expects(d, person), changed: (on) => { d.expect = on; }, card: takesAnswers(s) }));
@@ -5080,7 +5081,7 @@ function targetOf(s, person, d) {
 }
 function sendFromBox(s, one, anyway) {
   if (one.shown.target.pass && inInbox(s)) return takeAndSend(s, one);
-  const dk = "ask:" + s.id, { target, reply: text, files } = one.shown, held = Object.assign(anyway ? { sendAnyway: anyway } : {}, files.length && !target.pass ? { page: true, teamFiles: files.map(({ id, name }) => ({ id, name })) } : {}), call = window.board.team;
+  const dk = "ask:" + s.id, { target, reply: text, files } = one.shown, held = Object.assign(anyway ? { sendAnyway: anyway } : {}, files.length && !target.pass ? { page: true, teamFiles: files.map(({ id, name }) => ({ id, name })), filesFor: one.shown.filesFor } : {}), call = window.board.team;
   return sendOnce(dk + " " + one.press, async () => {
     try {
       const answer = await (target.pass ? call.passOn(Object.assign({ card: s.id, item: target.pass, text, clientId: one.press }, target.withFiles ? { withFiles: target.withFiles } : {}, target.seen ? { seen: target.seen } : {}, files.length ? { files } : {}))
@@ -5099,6 +5100,7 @@ function sendFromBox(s, one, anyway) {
       bringBack(dk, one); const d = boxOf(s);
       if (e && e.changed) { d.changedWho = e.message; clearSendFailure(); render(); loadTeam(); }  // the words are in the box again, and the line above it says who is not there any more
       else if (d.back !== one || !heldBack(d, e)) fail(e);
+      if (files.length) loadTeam();  // the folder may be another one by now
     }
   });
 }
@@ -5153,9 +5155,9 @@ function noteBox(s, inTop) {
         else if (person || inbox) { draft.empty = true; render(); focusFirst(ask.id); }
         return;
       }
-      const target = person ? targetOf(s, person, draft) : withNote ? Object.assign({ pass: withNote.key, seen: withNote.seen, name: agent }, filesToHand(s, withNote).length ? { withFiles: filesToHand(s, withNote) } : {}) : null;
-      const one = takeOut(dk, draft, JSON.stringify([text, files].concat(target ? [target] : [])), Object.assign({ reply: text, files }, target ? { target } : {}));
-      if (one && (target || inbox)) one.box = { whom: draft.whom, toName: draft.toName, toPeople: draft.toPeople, inTeam: draft.inTeam, shown: draft.shown, withNote: draft.withNote, expect: draft.expect };
+      const target = person ? targetOf(s, person, draft) : withNote ? Object.assign({ pass: withNote.key, seen: withNote.seen, name: agent }, filesToHand(s, draft, withNote).length ? { withFiles: filesToHand(s, draft, withNote) } : {}) : null;
+      const one = takeOut(dk, draft, JSON.stringify([text, files].concat(target ? [target] : [])), Object.assign({ reply: text, files }, target ? { target } : {}, person && files.length ? { filesFor: filesFor() } : {}));
+      if (one && (target || inbox)) one.box = { whom: draft.whom, toName: draft.toName, toPeople: draft.toPeople, inTeam: draft.inTeam, shown: draft.shown, withNote: draft.withNote, withFiles: draft.withFiles, expect: draft.expect };
       emptyBox(draft);
       ask.value = ""; showSending(dk, row);
       if (files.length || target || inbox) render();
@@ -5379,6 +5381,7 @@ function teamChanged(link) {
 // the file. The server says whether it is there, and looks again at each press: nothing opens without one.
 const TEAM_FILE = /^File: ([^/\\\r\n]{1,80})\/([0-9]{4}-(?:0[1-9]|1[0-2]))\/([^/\\\r\n]{1,150}) \([0-9]{1,12} bytes, folder ([0-9a-f]{16}), sum [0-9a-f]{16}\)$/;
 const FILE_LOOK_AGAIN = 20000;       // how often the page looks for a file that is not there
+const FILE_LOOK_MOST = 300;          // files in one question to the server, its LINES_MAX
 const FOLDER_ASK = "Can you set up a folder for our files?";   // the first line of the note by which a member asks an admin
 const FOLDER_WORDS = "A shared folder that everybody on the team has on their own computer, for example from Box, OneDrive or Google Drive.";
 const fileLooks = {};    // line -> {state, ...} as the server said it, with `asked`: when. {state: "none"} for a line that names no file after all
@@ -5393,6 +5396,8 @@ function filesInfo() { return teamFilesHere() && teamJoined() && !offTeam(team.l
 function folderReady() { const info = filesInfo(); return !!(info && info.folder && info.mapped.includes(info.folder.id)); }
 function knownFolder(id) { const info = filesInfo(); return info ? [info.folder].concat(info.before).find(one => one && one.id === id) || null : null; }
 function otherAdmins() { return (team && team.members || []).filter(m => m.id !== myId() && isAdmin(m)); }
+// For which team and which folder the person puts files on words, as the page shows it at the press.
+function filesFor() { return { team: team.link.key, folder: filesInfo().folder.id }; }
 function filesCall(act, body) { return window.board.team.files(act, body || {}); }
 
 // Words with the lines that name files apart from them. A line that the server found to be none stays with the words.
@@ -5427,7 +5432,8 @@ async function lookAtFiles() {
   if (!lines.length) return;
   for (const line of lines) fileLooks[line] = Object.assign({}, fileLooks[line], { asked: Date.now() });
   try {
-    const found = (await filesCall("look", { lines })).lines;
+    const found = {};
+    for (let n = 0; n < lines.length; n += FILE_LOOK_MOST) Object.assign(found, (await filesCall("look", { lines: lines.slice(n, n + FILE_LOOK_MOST) })).lines);
     for (const line of lines) fileLooks[line] = Object.assign({ state: "none" }, found[line], { asked: Date.now() });
   } catch (e) { for (const line of lines) fileLooks[line] = Object.assign({}, fileLooks[line], { state: (fileLooks[line] || {}).state || "silent" }); }
   if (JSON.stringify(lines.map(line => fileLooks[line].state)) !== before) render();
@@ -5462,7 +5468,7 @@ function teamFileRow(line, from, key) {
     ui.busy = what; ui.error = ""; render();
     try {
       const answer = await filesCall(what, Object.assign({ line }, body));
-      ui.changed = answer.changed === true;
+      ui.changed = answer.changed === true; if (answer.only) ui.only = answer.only;
     } catch (e) { ui.error = e && e.message || "It did not open."; if (/not in the folder|not on this computer now/.test(ui.error)) { ui.error = ""; lookOnceMore(line); } }
     ui.busy = ""; render(); focusFirst(id);
   };
@@ -5470,10 +5476,11 @@ function teamFileRow(line, from, key) {
   const showLabel = info && info.show || "Show in its folder";
   if (here && look.kind !== "none") {
     const buttons = el("div", "tfact");
-    if (look.kind === "open") buttons.append(tfButton(id, ui.busy === "open" ? "Opening..." : "Open", null, () => act("open"), ui.busy));
-    if (look.kind === "show" || ui.error) buttons.append(tfButton(look.kind === "show" ? id : id + "-show", showLabel, null, () => act("show"), ui.busy));
+    if (look.kind === "open" && !ui.only) buttons.append(tfButton(id, ui.busy === "open" ? "Opening..." : "Open", null, () => act("open"), ui.busy));
+    if (look.kind === "show" || ui.only || ui.error) buttons.append(tfButton(look.kind === "show" || ui.only ? id : id + "-show", showLabel, null, () => act("show"), ui.busy));
     row.append(buttons);
-    if (ui.changed) {
+    if (ui.only) state.append(el("p", null, ui.only));
+    else if (ui.changed) {
       say("This is not the file as it was sent.", "Somebody changed it since, or put another one in its place.");
       state.append(rowOf(tfButton(id + "-sure", "Open it as it is now", null, () => act("open", { sure: true }), ui.busy)));
     } else if (look.changed) state.append(el("p", "hint", "It was changed since it was sent."));
@@ -5563,11 +5570,24 @@ async function askAdmins(ui, text) {
   } catch (e) { ui.error = e && e.message || "It did not go out."; }
   ui.busy = false; render();
 }
-// The files in a colleague's words that go to the agent with them (`unseen`: an entry of unseenWords): those that are there and may be shown.
-function filesToHand(s, unseen) {
+// The files in a colleague's words that the agent can get a copy of (`unseen`: an entry of unseenWords): those that are there and may be shown. `why`: why one cannot go.
+function filesOfNote(s, unseen) {
   const item = state.items.find(i => i.id === unseen.key && i.stream === s.id); if (!item || !teamFilesHere()) return [];
   const texts = (item.replies || []).length ? item.replies.filter(r => !r.passedOn).map(r => r.text) : (item.blocks || []).filter(b => b && b.t === "p").map(b => b.v);
-  return [...new Set(texts.flatMap(text => splitFiles(text).lines))].filter(line => (fileLooks[line] || {}).state === "here" && fileLooks[line].kind !== "none").slice(0, 10);
+  return [...new Set(texts.flatMap(text => splitFiles(text).lines))].filter(line => (fileLooks[line] || {}).state === "here" && fileLooks[line].kind !== "none").slice(0, 10)
+    .map(line => ({ line, name: fileLooks[line].name, why: fileLooks[line].changed ? "It was changed since it was sent." : fileLooks[line].large ? "It is larger than 100 MB." : "" }));
+}
+function filesToHand(s, d, unseen) { return filesOfNote(s, unseen).filter(file => !file.why && (d.withFiles || []).includes(file.line)).map(file => file.line); }
+// Under the tick of a note: one for each of its files.
+function fileTicks(s, d, unseen, agent) {
+  const files = filesOfNote(s, unseen), rows = files.map((file, n) => {
+    const label = el("label", "check withfile"), tick = el("input"); tick.type = "checkbox"; tick.id = "withfile-" + n + "-" + unseen.key + "-" + s.id;
+    tick.disabled = !!file.why; tick.checked = !file.why && (d.withFiles || []).includes(file.line);
+    tick.addEventListener("change", () => { d.withFiles = (d.withFiles || []).filter(line => line !== file.line).concat(tick.checked ? [file.line] : []); render(); });
+    label.append(tick, el("span", null, "And a copy of " + file.name), ...(file.why ? [el("span", "wait", file.why)] : []));
+    return label;
+  });
+  return filesToHand(s, d, unseen).length ? rows.concat(el("div", "hint withfile", agent + " does not hear where the folder lies.")) : rows;
 }
 function asksForFolder(s, item) { const info = filesInfo(); return !!info && info.can && !info.folder && isAdmin(team.link) && item.id === s.id && ((item.blocks || [])[0] || {}).t === "p" && String(item.blocks[0].v).split("\n")[0] === FOLDER_ASK; }
 function openFolderSettings() { Object.assign(folderForm, { open: "set", path: "", name: "", link: "", typed: null, error: "" }); goAsStep(() => showTeamPage(true, "settings")); focusFirst("folderPick"); }
@@ -5586,6 +5606,15 @@ function askForFolder(boxId, d) {
 }
 // What acceptFiles asks before it takes files for a colleague.
 function teamTake(boxId, d) { return { most: (filesInfo() || {}).most || FILE_MAX_BYTES, ready: () => folderReady() || (askForFolder(boxId, d), false) }; }
+// Remove on a file of a box. Words that came back into the box, as after a reload, may still be on their way with it: then it stays, and the page says so.
+async function takeFileOff(boxId, d, f) {
+  const press = d.back && d.back.press;
+  if (press) {
+    const now = await filesCall("going", { press }).catch(() => ({}));
+    if (now.going || now.sent) { d.fileNote = (f.name || "The file") + (now.sent ? " went out already, with your words." : " is already on its way, with your words."); render(); return; }
+  }
+  d.files = d.files.filter(g => g !== f); d.fileNote = ""; render(); focusFirst(boxId);
+}
 function teamBoxLines(boxId, d, only, sends = "send") {
   const info = filesInfo(), key = "box-" + boxId, parts = [], admins = otherAdmins().map(m => m.name), ask = d.folderAsk || (d.folderAsk = {});
   if (!info) return parts;
@@ -5604,7 +5633,7 @@ function teamBoxLines(boxId, d, only, sends = "send") {
   }
   if (d.files.length && info.folder) {
     for (const f of d.files) {
-      const row = filePaper(f.name || f.id, info.folder.name + "/" + info.month + "/" + (f.name || f.id)), act = el("div", "tfact"), off = tfButton("tfremove-" + boxId + "-" + f.id, "Remove", null, () => { d.files = d.files.filter(g => g !== f); render(); focusFirst(boxId); });
+      const row = filePaper(f.name || f.id, info.folder.name + "/" + info.month + "/" + (f.name || f.id)), act = el("div", "tfact"), off = tfButton("tfremove-" + boxId + "-" + f.id, "Remove", null, () => takeFileOff(boxId, d, f));
       off.setAttribute("aria-label", "Remove " + (f.name || "this file")); act.append(off); row.append(act); parts.push(row);
     }
     if (only) parts.push(fileNotice("", el("b", null, "Only " + only + (only.includes(" and ") || /^\d/.test(only) ? " get" : " gets") + " the note. The file can be opened by everybody who can open \"" + info.folder.name + "\"."),
@@ -13269,7 +13298,7 @@ function discBox(s, inTop) {
     const words = text.value.trim(), files = d.files || []; if (d.uploading) return;
     if (!words) { if (files.length) { d.fileNote = "Write a line with the file."; render(); } return; }
     if (files.length && !folderReady()) { askForFolder(text.id, d); return; }
-    const one = takeOut(dk, d, JSON.stringify([words].concat(files.length ? [files] : [])), { reply: words, files, target: { name: "the team" }, told: said.textContent.includes(NOBODY) });
+    const one = takeOut(dk, d, JSON.stringify([words].concat(files.length ? [files] : [])), { reply: words, files, target: { name: "the team" }, told: said.textContent.includes(NOBODY), ...(files.length ? { filesFor: filesFor() } : {}) });
     emptyBox(d); text.value = ""; closeAt(); showSending(dk, row);
     if (files.length) render();
     if (one) postDisc(s, one, anyway);
@@ -13300,12 +13329,12 @@ function postDisc(s, one, anyway) {
   return sendOnce(dk + " " + one.press, async () => {
     try {
       const names = await namesToPost(text);
-      await window.board.shared("line", Object.assign({ card: s.disc.id, text, names, press: one.press }, anyway ? { sendAnyway: anyway } : {}, files.length ? { teamFiles: files.map(({ id, name }) => ({ id, name })) } : {}));
+      await window.board.shared("line", Object.assign({ card: s.disc.id, text, names, press: one.press }, anyway ? { sendAnyway: anyway } : {}, files.length ? { teamFiles: files.map(({ id, name }) => ({ id, name })), filesFor: one.shown.filesFor } : {}));
       clearSendFailure(); await readDiscs();
       const now = discCard(s.id); if (now) await readDisc(now);  // the chat has it before the line that says it is being sent goes
       noLongerOnTheWay(dk, one);
       if (!told && strangers(text).length) sayBelow("Posted. " + nobodyWords(text));
-    } catch (e) { bringBack(dk, one); const d = boxOf(s); if (d.back !== one || !heldBack(d, e)) fail(e); }
+    } catch (e) { bringBack(dk, one); const d = boxOf(s); if (d.back !== one || !heldBack(d, e)) fail(e); if (files.length) loadTeam(); }
   });
 }
 // The person's lines that the team's server did not take, with why. One for a discussion that is gone stands above the group.

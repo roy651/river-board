@@ -81,6 +81,7 @@ import socket
 import sys
 import threading
 import time
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -479,16 +480,23 @@ def is_removed(data, member_id):
     return (data / "removed" / (member_id + ".json")).exists()
 
 
+def is_folder_name(name):
+    """Whether the team's folder may have this name. The boards ask the same before they show it here (board_teamfiles.folder_name): a space of any width is fine, a sign that nobody
+    sees is not. A sign that this Python does not know yet counts as seen."""
+    unseen = any(unicodedata.category(letter) in ("Cc", "Cf", "Cs", "Co", "Zl", "Zp") or 0xFDD0 <= ord(letter) <= 0xFDEF or ord(letter) & 0xFFFE == 0xFFFE for letter in name)
+    return not unseen and name == unicodedata.normalize("NFC", name).strip() and name.strip(" .") != "" and len(name) <= FOLDER_NAME_MAX and "/" not in name and "\\" not in name
+
+
 def folder_problem(folder):
     """What is wrong with the team's folder for files, {id, name, link}, or "". The files are in a folder that Box Drive, OneDrive or the like shows on each member's
     computer, and never here: the hub keeps the folder's name, its link on the web and the id that the boards know it by, and refuses anything that looks like a place on
     somebody's computer."""
-    if not isinstance(folder, dict) or set(folder) != {"id", "name", "link"} or not all(isinstance(value, str) and value.isprintable() for value in folder.values()):
+    if not isinstance(folder, dict) or set(folder) != {"id", "name", "link"} or not all(isinstance(value, str) for value in folder.values()) or not folder["link"].isprintable():
         return "folder is {id, name, link}, or null"
     if not FOLDER_ID.fullmatch(folder["id"]):
         return "the folder's id is 16 of 0 to 9 and a to f"
-    if not folder["name"].strip(" .") or folder["name"] != folder["name"].strip() or len(folder["name"]) > FOLDER_NAME_MAX or "/" in folder["name"] or "\\" in folder["name"]:
-        return "the folder's name is 1 to " + str(FOLDER_NAME_MAX) + " characters, without a slash"
+    if not is_folder_name(folder["name"]):
+        return "the folder's name is 1 to " + str(FOLDER_NAME_MAX) + " characters, without a slash or signs that nobody sees"
     try:
         link = urlparse(folder["link"])
         good = link.scheme == "https" and bool(link.hostname) and "@" not in link.netloc and " " not in folder["link"] and len(folder["link"]) <= FOLDER_LINK_MAX

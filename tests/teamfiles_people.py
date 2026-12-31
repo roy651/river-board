@@ -81,6 +81,17 @@ def attach(member, name, data, status=200):
     return {key: answer[key] for key in ("id", "name")} if status == 200 else answer
 
 
+def files_for(member):
+    """For which team and folder the page puts files on words."""
+    seen = member.call("GET", "/api/team")[1]
+    return {"team": seen["link"]["key"], "folder": (seen["files"]["folder"] or {}).get("id")}
+
+
+def in_folder(member, name="team files"):
+    """What lies in the member's shared folder, but for the board's own small file."""
+    return sorted(path.name for path in place(member, name).rglob("*") if path.is_file() and path.name != board_teamfiles.MARKER)
+
+
 def set_folder(admin, name="team files", link=LINK):
     """The admin gives the team this folder. Gives its id."""
     chosen = press(admin, "choose", new=True, typed=str(make_place(admin, name)))

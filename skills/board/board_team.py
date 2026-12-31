@@ -1538,6 +1538,7 @@ class TeamLink:
         the person read something, and a refusal is told nowhere. The link is asked
         about with the outbox held: a leave marks the board as leaving before it empties the outbox (not_sent), so a change is in
         there by then or is refused."""
+        board_teamfiles.words_go_out()
         client_id = body.get("clientId") or new_id()
         body = dict(body, clientId=client_id)
         if isinstance(body.get("text"), str):  # whoever wrote it: only the person's press puts a file on words (board_teamfiles.py)
@@ -2588,6 +2589,7 @@ class TeamLink:
 
     def remember_fyi(self, entry):
         """Called with the store's lock."""
+        board_teamfiles.words_go_out()
         private_write(self.board_dir / SENT_FILE, (self.fyis_sent() + [entry])[-SENT_KEPT:])
 
     def unqueue(self, client_id):

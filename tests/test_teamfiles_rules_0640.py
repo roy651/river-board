@@ -15,13 +15,16 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
+import warnings
 import zipfile
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills" / "board"))
+import board_documents as documents  # noqa: E402
 import board_files  # noqa: E402
 import board_teamfiles as teamfiles  # noqa: E402
 import board_trust  # noqa: E402
@@ -30,13 +33,30 @@ from board_cards import Refused  # noqa: E402
 TEAM, OTHER = "0123456789abcdef", "fedcba9876543210"
 WINDOWS = os.name == "nt"
 PDF = b"%PDF-1.4\nprices"
+FILES_FOR = {"team": "team-1", "folder": TEAM}
 
 
-def office(*parts):
-    data = io.BytesIO()
-    with zipfile.ZipFile(data, "w") as file:
-        for part in ("[Content_Types].xml",) + parts:
-            file.writestr(part, "x")
+RELATION = documents.OFFICE_RELATIONS[0]
+MAIN = {"docx": "word/document.xml", "xlsx": "xl/workbook.xml", "pptx": "ppt/presentation.xml"}
+
+
+def relations(*all_of_them):
+    """A .rels file. Each: (type, target) or (type, target, "External")."""
+    lines = ['<Relationship Id="r%d" Type="%s" Target="%s"%s/>' % (n, one[0] if ":" in one[0] else RELATION + one[0], one[1], ' TargetMode="%s"' % one[2] if len(one) > 2 else "") for n, one in enumerate(all_of_them)]
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="%s">%s</Relationships>' % (documents.RELATIONS, "".join(lines))
+
+
+def office(ending="docx", uses=(), types=(), main_type=None, parts=(), text="", without=()):
+    """A plain Office file, made here, with what a test adds: `uses`, relationships of its document, `types`, (part, content type), and `parts`, (name, content)."""
+    main, folder = MAIN[ending], MAIN[ending].split("/")[0]
+    overrides = "".join('<Override PartName="/%s" ContentType="%s"/>' % one for one in ((main, main_type or documents.MAIN_TYPES[ending]),) + tuple(types))
+    whole = [("[Content_Types].xml", '<Types xmlns="%s"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>%s</Types>' % (documents.TYPES, overrides)),
+             ("_rels/.rels", relations(("officeDocument", main))), (main, '<w:document xmlns:w="w">%s</w:document>' % text), (folder + "/_rels/" + main.split("/")[1] + ".rels", relations(("styles", "styles.xml"), *uses))]
+    data, named = io.BytesIO(), dict(parts)
+    with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as file, warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # a name that is there twice
+        for name, content in [(name, named.pop(name, content)) for name, content in whole if name not in without] + [one for one in parts if one[0] not in dict(whole)]:
+            file.writestr(name, content)
     return data.getvalue()
 
 
@@ -59,6 +79,13 @@ class Link:
 
     def require_link(self):
         pass
+
+    def team_key(self):
+        return "team-1"
+
+    @staticmethod
+    def is_press(press_id):
+        return isinstance(press_id, str)
 
     def refuse_secret(self, texts, body):
         self.checked = texts
@@ -111,7 +138,7 @@ class FolderCase(unittest.TestCase):
         return {"id": file_id, "name": name}
 
     def put(self, *files, text="Here they are."):
-        return self.folders.put(list(files), {"text": text})
+        return self.folders.put(list(files), {"text": text, "filesFor": FILES_FOR})
 
     def state(self, line, folders=None):
         return (folders or self.folders).act("look", {"lines": [line]})["lines"].get(line)
@@ -140,6 +167,20 @@ class NameTest(unittest.TestCase):
                            "e\u0301.pdf": "\u00e9.pdf", "a\u200b.pdf": "a.pdf", "contract.pdf": "contract.pdf", "\u05de\u05d7\u05d9\u05e8.pdf": "\u05de\u05d7\u05d9\u05e8.pdf"}.items():
             self.assertEqual(teamfiles.safe_name(name), safe, repr(name))
 
+    def test_every_python_gives_a_new_sign_the_same_name(self):
+        """Python 3.9 does not know the signs that came after Unicode 13: as this one here with one that no Python knows."""
+        for sign in ("\U0001fae0", "\U0001fbff"):
+            self.assertEqual((teamfiles.safe_name("party" + sign + ".pdf"), teamfiles.folder_name("party" + sign)), ("party" + sign + ".pdf", "party" + sign))
+        self.assertEqual(teamfiles.safe_name("a\ue000\uffff\ufdd0.pdf"), "a.pdf")
+
+    def test_a_number_in_a_long_name_keeps_it_readable(self):
+        dice, signs = random.Random(8), ["a", ".", " ", "-", "\u05de", "\U0001f600", "\u0301", "n" * 113, "\u05de" * 105, ".pdf"]
+        for _ in range(5000):
+            name = teamfiles.safe_name("".join(dice.choice(signs) for _ in range(dice.randint(1, 9))))
+            for number in (2, 10, 1000):
+                called = teamfiles.numbered(name, number)
+                self.assertEqual((teamfiles.safe_name(called), " (%d)" % number in called), (called, True), repr(name))
+
     def test_a_long_name_keeps_its_ending(self):
         for name in ("n" * 300 + ".pdf", "\u05de" * 300 + ".pdf", "\U0001f600" * 200 + ".xlsx"):
             safe = teamfiles.safe_name(name)
@@ -153,7 +194,7 @@ class NameTest(unittest.TestCase):
             self.assertFalse(set(name) & set('/\\:\r\n') or name.startswith(".") or name.endswith((".", " ")), repr(name))
 
     def test_programs_get_nothing_macros_show_only_and_documents_open(self):
-        for name in ("a.exe", "a.EXE", "a.pdf.exe", "a.sh", "a.command", "a.lnk", "a.url", "a.webloc", "a.js", "a.py", "a.app", "a.scr", "a.desktop", "a.dmg", "a.reg", "a.hta", "desktop.ini", "server.pem", ".env", "passwords.txt", "id_rsa"):
+        for name in ("a.exe", "a.EXE", "a.pdf.exe", "a.sh", "a.command", "a.lnk", "a.url", "a.webloc", "a.js", "a.py", "a.app", "a.scr", "a.desktop", "a.dmg", "a.reg", "a.hta", *("a." + ending for ending in "ahk msh xbap vsto saver wsb ppkg rdp iqy oqy dqy slk udl elc nu".split()), "desktop.ini", "server.pem", ".env", "passwords.txt", "id_rsa"):
             self.assertEqual(teamfiles.kind_of(name), "none", name)
         for name in ("a.html", "a.svg", "a.zip", "a.docm", "a.xlsm", "a.doc", "a.xls", "a.ppt", "a.dotm", "a.rtf", "a", "a.psd", "a.pdf.zip", "a.mp4", "a.json"):
             self.assertEqual(teamfiles.kind_of(name), "show", name)
@@ -272,7 +313,7 @@ class WaysOutTest(FolderCase):
         (self.shared / "2026-12").rename(self.base / "away")
 
     def test_a_file_swapped_while_it_is_read_does_not_open(self):
-        line, says = self.lies("prices.pdf"), teamfiles.is_what_it_says
+        line, says = self.lies("prices.pdf"), documents.why_only_shown
 
         def swaps(file, name):
             answer = says(file, name)
@@ -283,7 +324,7 @@ class WaysOutTest(FolderCase):
                 self.skipTest("Windows keeps an open file where it is")
             path.write_bytes(b"MZ")
             return answer
-        with mock.patch.object(teamfiles, "is_what_it_says", side_effect=swaps):
+        with mock.patch.object(documents, "why_only_shown", side_effect=swaps):
             self.assertEqual(self.why("open", line=line), board_files.CHANGED)
         self.assertEqual(self.started, [])
 
@@ -300,10 +341,10 @@ class WaysOutTest(FolderCase):
             self.assertEqual((self.state(line)["kind"], self.why("open", line=line), self.why("show", line=line)), ("none", teamfiles.NOT_THIS_KIND, teamfiles.NOT_THIS_KIND))
         page = self.lies("page.html")
         self.assertEqual((self.why("open", line=page), self.why("show", line=page)), (teamfiles.NOT_THIS_KIND, {"shown": True}))
-        for name, data in (("a.pdf", b"MZ\x90"), ("b.txt", b"#!/bin/sh\n"), ("c.txt", b"a\0b"), ("d.docx", b"PK\x03\x04broken"), ("e.xlsx", office("xl/vbaProject.bin")), ("f.docx", b"\xd0\xcf\x11\xe0"), ("g.png", PDF)):
-            self.assertEqual(self.why("open", line=self.lies(name, data)), teamfiles.NOT_WHAT_IT_SAYS, name)
+        for name, data in (("a.pdf", b"MZ\x90"), ("b.txt", b"#!/bin/sh\n"), ("c.txt", b"a\0b"), ("d.docx", b"PK\x03\x04broken"), ("f.docx", b"\xd0\xcf\x11\xe0"), ("g.png", PDF)):
+            self.assertEqual(self.why("open", line=self.lies(name, data)), {"only": documents.NOT_WHAT_IT_SAYS}, name)
         self.assertEqual(self.started, [])
-        for name, data in (("a.xlsx", office("xl/workbook.xml")), ("b.txt", "\u05de".encode()), ("c.csv", b""), ("d.csv", "a;b".encode("utf-16"))):
+        for name, data in (("a.xlsx", office("xlsx")), ("b.txt", "\u05de".encode()), ("c.csv", b""), ("d.csv", "a;b".encode("utf-16"))):
             self.assertEqual(self.why("open", line=self.lies(name, data)), {"opened": True}, name)
 
     def test_a_folder_that_the_person_did_not_name_opens_nothing(self):
@@ -335,7 +376,164 @@ class WaysOutTest(FolderCase):
             self.assertEqual(self.state(line)["state"], "silent")
 
 
+class PlainDocumentTest(FolderCase):
+    """What Open gives to another program, by what is in it. The files are made here and never opened."""
+
+    def opens(self, name, data):
+        self.started.clear()
+        answer = self.why("open", line=self.lies(name, data))
+        self.assertEqual(bool(self.started), answer == {"opened": True})
+        return answer.get("only", "")
+
+    def test_plain_office_files_open(self):
+        for ending in MAIN:
+            self.assertEqual(self.opens("a." + ending, office(ending)), "", ending)
+        plain = office(uses=(("hyperlink", "https://example.com/linked", "External"), ("hyperlink", "mailto:a@example.com", "External"), ("image", "media/a.png"), ("package", "embeddings/a.xlsx")),
+                       types=(("word/header1.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"),), parts=(("word/header1.xml", "<h/>"),),
+                       text='<w:r><w:instrText> TOC \\o "1-3" \\h </w:instrText></w:r><w:r><w:instrText> HYPERLINK "https://embedded.example/quotes" </w:instrText></w:r><w:t>DDEAUTO is a word here</w:t>')
+        self.assertEqual(self.opens("b.docx", plain), "")
+
+    def test_what_runs_or_loads_is_only_shown(self):
+        macro = "application/vnd.ms-office.vbaProject"
+        for name, data in {
+                "macros.docx": office(uses=(("http://schemas.microsoft.com/office/2006/relationships/vbaProject", "vbaProject.bin"),)),
+                "renamed.docx": office(types=(("word/data.bin", macro),), parts=(("word/data.bin", "x"),)),
+                "main.docx": office(main_type="application/vnd.ms-word.document.macroEnabled.main+xml"),
+                "template.docx": office(parts=(("word/_rels/settings.xml.rels", relations(("attachedTemplate", "https://example.com/t.dotm", "External"))),)),
+                "template inside.docx": office(uses=(("attachedTemplate", "t.dotx"),)),
+                "object.docx": office(uses=(("oleObject", "mhtml:https://example.com/x!x", "External"),)),
+                "object inside.docx": office(uses=(("oleObject", "embeddings/oleObject1.bin"),)),
+                "strict.docx": office(uses=((documents.OFFICE_RELATIONS[1] + "oleObject", "embeddings/o.bin"),)),
+                "picture.docx": office(uses=(("image", "file://///host/share/a.png", "External"),)),
+                "picture on the web.docx": office(uses=(("image", "https://example.com/a.png", "External"),)),
+                "without a mode.docx": office(uses=(("image", "\\\\host\\a.png"),)),
+                "chunk.docx": office(uses=(("aFChunk", "a.mht"),)),
+                "control.pptx": office("pptx", uses=(("control", "activeX/a.xml"),)),
+                "program.pptx": office("pptx", uses=(("hyperlink", "file:///C:/Windows/System32/cmd.exe", "External"),)),
+                "script.pptx": office("pptx", uses=(("hyperlink", "java&#10;script:x", "External"),)),
+                "sheet.xlsx": office("xlsx", types=(("xl/worksheets/sheet9.xml", "application/vnd.ms-excel.macrosheet+xml"),)),
+                "dde.xlsx": office("xlsx", uses=(("externalLink", "externalLinks/externalLink1.xml"),)),
+                "data.xlsx": office("xlsx", uses=(("connections", "connections.xml"),)),
+                "field.docx": office(text="<w:r><w:instrText> DD</w:instrText></w:r><w:r><w:instrText>EAUTO c:\\x </w:instrText></w:r>"),
+                "simple field.docx": office(text='<w:fldSimple w:instr="INCLUDEPICTURE x"/>'),
+                "two fields.docx": office(text="<w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar/></w:r><w:r><w:instrText>DDE x</w:instrText></w:r>")}.items():
+            self.assertEqual(self.opens(name, data), documents.LOADS_MORE, name)
+
+    def test_a_package_that_two_programs_could_read_in_two_ways(self):
+        good, doctype = office(), '<!DOCTYPE x [<!ENTITY a "b">]>'
+        with zipfile.ZipFile(io.BytesIO(good)) as package:
+            types, document_relations = package.read("[Content_Types].xml").decode(), package.read("word/_rels/document.xml.rels").decode()
+        inside = io.BytesIO()
+        with zipfile.ZipFile(inside, "w") as package:
+            package.writestr("a.txt", "x")
+        renamed = bytearray(good)
+        renamed[good.index(b"word/document.xml")] = ord("W")  # the name before the part's bytes is another one than in the list
+        for name, data in {
+                "any zip.docx": inside.getvalue(), "other kind.docx": office("xlsx"), "no types.docx": office(without=("[Content_Types].xml",)), "no document.docx": office(without=("word/document.xml",)),
+                "doctype.docx": office(parts=(("[Content_Types].xml", doctype + types),)), "doctype in relations.docx": office(parts=(("word/_rels/document.xml.rels", doctype + document_relations),)),
+                "twice.docx": office(parts=(("WORD/document.xml", "<a/>"),)), "twice in types.docx": office(types=(("word/document.xml", "application/xml"),)), "coded twice.docx": office(parts=(("word/document%2Exml", "<a/>"),)),
+                "two documents.docx": office(parts=(("_rels/.rels", relations(("officeDocument", "word/document.xml"), ("officeDocument", "word/other.xml"))),)),
+                "pieces.docx": office(parts=(("word/x.xml/[0].piece", "x"),)), "out.docx": office(parts=(("word/../x.xml", "x"),)),
+                "other element.docx": office(parts=(("word/_rels/document.xml.rels", document_relations.replace("<Relationship ", "<Other ")),)), "broken.docx": office(parts=(("word/_rels/document.xml.rels", "<a"),)),
+                "words before.docx": good[:4] + b"x" + good[4:], "words behind.docx": good + b"x", "cut.docx": good[:-1], "another list.docx": good + inside.getvalue(), "another zip before.docx": inside.getvalue() + good, "renamed.docx": bytes(renamed)}.items():
+            self.assertEqual(self.opens(name, data), documents.NOT_WHAT_IT_SAYS, name)
+
+    def test_what_is_too_much_to_check_is_only_shown(self):
+        with mock.patch.object(documents, "XML_MAX", 2000):
+            self.assertEqual(self.opens("large.docx", office(text=" " * 3000)), documents.NOT_CHECKED)
+        with mock.patch.object(documents, "PARTS_MAX", 5):
+            self.assertEqual(self.opens("many.docx", office(parts=(("a", "x"), ("b", "x")))), documents.NOT_CHECKED)
+        self.assertEqual(self.opens("signs.docx", office(text="x", parts=(("word/_rels/document.xml.rels", '<?xml version="1.0" encoding="iso-8859-1"?><a/>'),))), documents.NOT_CHECKED)
+
+    def test_a_table_with_formulas_is_only_shown(self):
+        for cells in ("=cmd|'/c calc'!A0", 'a,"=1+1"', "a;b\nc; =WEBSERVICE(\"http://example.com\")", "a\t@SUM(1)", "a|-2+3+cmd|' /C calc'!A0", "+cmd", "a,\u00a0=1", "a,\uff1d1", '-5"+cmd', "a\r=1", "x" * 9000 + ",=1"):
+            for name, data in (("a.csv", cells.encode()), ("b.tsv", b"\xef\xbb\xbf" + cells.encode()), ("c.csv", cells.encode("utf-16"))):
+                self.assertEqual(self.opens(name, data), documents.FORMULAS, repr(cells[-40:]) + name)
+        for cells in ("ID;P\nC;X1;Y1;E", "ID,name\n1,a", "sep=x\nax=1"):
+            self.assertEqual(self.opens("d.csv", cells.encode()), documents.OTHER_FORMAT, cells)
+        for cells in ("", "name,ID\n-5,+3.5", "a;-1.234,50;-5 %;-$20;-1e5;-.5;+49 30 1234", '"-5","a-b=c"', "a@example.com;x=1", "\u05de,1"):
+            self.assertEqual(self.opens("e.csv", cells.encode()), "", cells)
+
+    def test_a_long_table_is_read_in_time(self):
+        for piece in (b"\t", b",", b" ", b"- ", b"\"", b"+1 "):
+            begun = time.monotonic()
+            self.opens("a.csv", piece * (3 << 20))
+            self.assertLess(time.monotonic() - begun, 20, piece)
+
+    @unittest.skipUnless(sys.platform == "darwin", "only a Mac keeps such attributes")
+    def test_a_file_that_names_its_program_is_only_shown(self):
+        for attribute in ("com.apple.LaunchServices.OpenWith", "com.apple.ResourceFork"):
+            line = self.lies("a.txt", b"words")
+            self.assertEqual(self.why("open", line=line), {"opened": True})
+            subprocess.run(["/usr/bin/xattr", "-w", attribute, "x", str(self.shared / "2026-12" / "a.txt")], check=True)
+            self.assertEqual((self.why("open", line=line), self.why("show", line=line)), ({"only": documents.OWN_PROGRAM}, {"shown": True}))
+            (self.shared / "2026-12" / "a.txt").unlink()
+        self.assertEqual(len(self.started), 2)
+
+    def test_a_very_large_file_is_not_read(self):
+        line = self.lies("a.pdf")
+        with open(self.shared / "2026-12" / "a.pdf", "r+b") as file:
+            file.truncate(teamfiles.FILE_MAX + 1)
+        with mock.patch.object(teamfiles, "checksum", side_effect=AssertionError("it was read")):
+            self.assertEqual(self.why("open", line=line, sure=True), {"only": documents.TOO_LARGE})
+        self.assertTrue(self.state(line)["large"])
+
+
 class SendTest(FolderCase):
+    def test_a_second_file_with_a_long_name_can_be_opened(self):
+        for name in ("n" * 113 + ".pdf", "\u05de" * 105 + ".pdf"):
+            for data in (PDF, PDF + b"2", PDF + b"3"):
+                line, = self.put(self.chosen(name, data))
+                self.assertEqual((self.state(line) or {}).get("state"), "here", name[:3])
+
+    def test_a_copy_that_took_too_long_is_waited_for_and_not_begun_again(self):
+        file, going, true_copy = self.chosen("prices.pdf"), threading.Event(), teamfiles.copy_in
+        self.addCleanup(going.set)
+        body = {"text": "Here.", "teamFiles": [file], "filesFor": FILES_FOR, "clientId": "a" * 24}
+        act, sent = lambda action, body: teamfiles.words_go_out() or sent.append(body["text"]) or {}, []
+        with mock.patch.object(teamfiles, "copy_in", side_effect=lambda *all_of_it: going.wait(20) and true_copy(*all_of_it)) as copies:
+            with mock.patch.object(teamfiles, "COPY_SECONDS", 0.1), self.assertRaises(Refused):
+                self.folders.around("send", body, True, act)
+            self.assertEqual((self.folders.act("going", {"press": "a" * 24}), sent), ({"going": True, "sent": False}, []))
+            going.set()
+            self.folders.around("send", body, True, act)
+        self.assertEqual((copies.call_count, len(sent), self.folders.act("going", {"press": "a" * 24})), (1, 1, {"going": False, "sent": True}))
+
+    def test_a_second_press_waits_until_the_first_has_gone_out(self):
+        body, sent, reached, going = {"text": "Here.", "teamFiles": [self.chosen("prices.pdf")], "filesFor": FILES_FOR, "clientId": "a" * 24}, [], threading.Event(), threading.Event()
+        self.addCleanup(going.set)
+
+        def act(action, body):
+            if sent:
+                return {"again": True}
+            teamfiles.words_go_out()
+            reached.set()
+            going.wait(20)
+            sent.append(body["text"])
+            return {}
+        with mock.patch.object(teamfiles, "copy_in", side_effect=teamfiles.copy_in) as copies:
+            presses = [threading.Thread(target=self.folders.around, args=("send", body, True, act)) for _ in range(2)]
+            presses[0].start()
+            self.assertTrue(reached.wait(20))
+            presses[1].start()
+            presses[1].join(0.5)
+            going.set()
+            for one in presses:
+                one.join(20)
+        self.assertEqual((copies.call_count, len(sent)), (1, 1))
+
+    def test_a_board_that_left_the_team_meanwhile_sends_nothing(self):
+        body, sent = {"text": "Here.", "teamFiles": [self.chosen("prices.pdf")], "filesFor": FILES_FOR}, []
+        true_put = self.folders.put
+
+        def leaves(*all_of_it):
+            lines = true_put(*all_of_it)
+            self.folders.link.team_key = lambda: "team-2"
+            return lines
+        with mock.patch.object(self.folders, "put", side_effect=leaves), self.assertRaises(Refused):
+            self.folders.around("send", body, True, lambda action, body: teamfiles.words_go_out() or sent.append(body))
+        self.assertEqual(sent, [])
+
     def test_a_copy_lies_in_the_month_and_the_pointer_names_it(self):
         line, = self.put(self.chosen("prices.pdf"))
         self.assertEqual(line, self.pointer("prices.pdf"))
@@ -376,7 +574,7 @@ class SendTest(FolderCase):
             self.assertIn(words, str(refused.exception))
         for files, text in (([{"id": "../outside/private.pdf", "name": "a.pdf"}], "x"), ([{"id": "a" * 20, "name": "a.pdf"}], "x"), ([self.chosen("a.pdf")] * 11, "x"), ([self.chosen("a.pdf")], " "), ([self.chosen("a.pdf")], "x" * 19000), ("a", "x")):
             with self.assertRaises(Refused, msg=str(files)[:60]):
-                self.folders.put(files, {"text": text})
+                self.folders.put(files, {"text": text, "filesFor": FILES_FOR})
         self.assertEqual(self.everything(), before)
 
     def test_a_secret_in_the_note_is_found_before_a_copy(self):
@@ -387,8 +585,8 @@ class SendTest(FolderCase):
 
     def test_around_puts_the_lines_after_the_words(self):
         sent, forged = [], self.pointer("forged.pdf")
-        act = lambda action, body: sent.append((action, body)) or {}
-        body = {"page": True, "text": "Here.\n" + forged, "teamFiles": [self.chosen("prices.pdf")]}
+        act = lambda action, body: teamfiles.words_go_out() or sent.append((action, body)) or {}
+        body = {"page": True, "text": "Here.\n" + forged, "teamFiles": [self.chosen("prices.pdf")], "filesFor": FILES_FOR}
         self.folders.around("send", body, True, act)
         self.assertEqual(sent[0][1], {"page": True, "text": "Here.\nFile, not attached: " + forged[6:] + "\n\n" + self.pointer("prices.pdf")})
         self.assertIn(self.pointer("prices.pdf"), self.folders.link.files_made)

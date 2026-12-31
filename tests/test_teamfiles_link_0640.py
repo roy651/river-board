@@ -8,11 +8,13 @@ import json
 import re
 import secrets
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
 from test_hub import wait_until
 from test_notes_clear_0550 import SECRET, NotesCase
-from teamfiles_people import LINK, attach, lines_of, make_place, opened, place, press, set_folder, show_folder, stand_ins, sync
+from teamfiles_people import LINK, attach, files_for, in_folder, lines_of, make_place, opened, place, press, set_folder, show_folder, stand_ins, sync
 import board_teamfiles
+import river_hub
 
 PDF = b"%PDF-1.4\nprices"
 
@@ -40,7 +42,7 @@ class FilesCase(NotesCase):
 
     def sends(self, member, *files, action="send", status=200, **body):
         """A press on Send in a box that goes to a colleague."""
-        return press(member, "/api/team/" + action, status, **dict({"teamFiles": list(files), "clientId": secrets.token_hex(12)}, **body))
+        return press(member, "/api/team/" + action, status, **dict({"teamFiles": list(files), "filesFor": files_for(member), "clientId": secrets.token_hex(12)}, **body))
 
     def note(self, member, text):
         """(the note's card on this board, its words), once it came."""
@@ -117,6 +119,40 @@ class RefusedTest(FilesCase):
         self.assertIn("not on this computer", self.sends(self.alice, good, status=409, text="x", **note)["error"])
         self.assertEqual(self.lines(), [])
 
+    def test_a_send_that_the_board_refuses_copies_nothing(self):
+        """The finding: each of these left its file in the folder, for everybody who can open it."""
+        folder_id = self.shared(self.blake)
+        key, file = self.alice.call("GET", "/api/team")[1]["link"]["key"], attach(self.alice, "a.pdf", PDF)
+        send = dict(to=["blake"], card="w12", first=True, inTeam=key)
+        line = lambda **body: press(self.alice, "/api/shared/line", **dict({"status": 404, "teamFiles": [file], "filesFor": files_for(self.alice), "text": "x", "press": secrets.token_hex(12)}, **body))
+        self.until(lambda: press(self.alice, "/api/shared/list")["can"])
+        self.sends(self.alice, file, status=409, text="x", **dict(send, inTeam="0" * 12))
+        self.sends(self.alice, file, status=409, text="x", to=["blake"], card="w12")
+        self.sends(self.alice, file, status=400, text="x", **dict(send, to=[]))
+        self.sends(self.alice, file, status=404, text="x", **dict(send, card="gone"))
+        self.sends(self.alice, file, action="reply", status=404, text="x", card="gone")
+        self.sends(self.alice, file, action="done", status=404, text="x", card="gone", inbox=True)
+        self.sends(self.alice, file, action="writeback", status=409, text="x", card="w12", item="reply-gone", to=["blake"])
+        line(card="gone")
+        for wrong in ({"team": "0" * 12, "folder": folder_id}, {"team": key, "folder": "0" * 16}, None):
+            self.assertIn("Not sent", self.sends(self.alice, file, status=409, text="x", filesFor=wrong, **send)["error"])
+        self.assertEqual((in_folder(self.alice), self.lines(), self.docs(self.blake, "items")), ([], [], {}))
+        self.sends(self.alice, file, text="Good.", **send)
+        self.assertEqual(in_folder(self.alice), ["a.pdf"])
+
+    def test_two_presses_at_once_copy_and_send_once(self):
+        """The first copy takes long, and the person presses again."""
+        self.shared(self.blake)
+        press_id, file = secrets.token_hex(12), attach(self.alice, "big.pdf", b"%PDF-1.4\n" + b"x" * (60 << 20))
+        body = dict(to=["blake"], text="Once.", card="w12", first=True, clientId=press_id, inTeam=self.alice.call("GET", "/api/team")[1]["link"]["key"])
+        with ThreadPoolExecutor(3) as pool:
+            first = pool.submit(lambda: self.sends(self.alice, file, **body))
+            self.until(lambda: in_folder(self.alice) or first.done())
+            answers = [first] + [pool.submit(lambda: self.sends(self.alice, file, **body)) for _ in range(2)]
+            self.assertEqual([one.result().get("again", False) for one in answers], [False, True, True])
+        self.assertEqual((in_folder(self.alice), len(self.lines())), (["big.pdf"], 1))
+        self.assertEqual(press(self.alice, "going", press=press_id), {"going": False, "sent": True})
+
     def test_a_press_that_comes_again_sends_and_copies_once(self):
         self.shared(self.blake)
         file, press_id = attach(self.alice, "a.pdf", PDF), secrets.token_hex(12)
@@ -188,6 +224,28 @@ class FolderTest(FilesCase):
         press(self.blake, "open", line=line)
 
 
+    def test_a_team_that_was_left_opens_nothing_here(self):
+        """The folder of a team that the board has left lies on this computer still, and a line could name a file in it."""
+        folder_id = self.shared(self.blake)
+        self.sends(self.alice, attach(self.alice, "a.pdf", PDF), to=["blake"], text="Old.", card="w12", first=True, inTeam=self.alice.call("GET", "/api/team")[1]["link"]["key"])
+        line, = lines_of(self.note(self.blake, "Old.")[1])
+        sync(self.alice, self.blake)
+        press(self.blake, "open", line=line)
+        self.team(self.blake, "leave")
+        self.until(lambda: self.blake.team_state() == "not joined")
+        self.assertEqual(press(self.blake, "look", lines=[line])["lines"][line]["state"], "unknown")
+        press(self.blake, "open", 409, line=line)
+        press(self.blake, "show", 409, line=line)
+        press(self.blake, "folder", 404, id=folder_id)
+        self.assertEqual(len(opened(self.blake)), 1)
+
+    def test_the_hub_and_the_boards_have_one_rule_for_the_name(self):
+        for name in ("team files", "\u00c9quipe\u00a0fichiers", "\u30c1\u30fc\u30e0\u3000\u5171\u6709", "party\U0001fae0", " a", "a ", "\u00a0a", ". .", "..", "", "a/b", "a\\b", "a\u202eb", "a\u200bb", "a\nb", "a\u2028b", "e\u0301", "n" * 80, "n" * 81, "a\ue000", "a\uffff"):
+            self.assertEqual(river_hub.is_folder_name(name), bool(board_teamfiles.folder_name(name)), repr(name))
+        folder = {"id": "0" * 16, "name": "\u00c9quipe\u00a0fichiers", "link": LINK}
+        self.assertEqual((river_hub.folder_problem(folder), river_hub.folder_problem(dict(folder, name="a\u202eb")) != ""), ("", True))
+
+
 class DiscussionFileTest(FilesCase):
     def test_a_line_takes_a_file_along(self):
         self.shared(self.blake)
@@ -195,7 +253,7 @@ class DiscussionFileTest(FilesCase):
         self.until(lambda: ask(self.alice, "list")["can"] and ask(self.blake, "list")["can"])
         card = ask(self.alice, "create", title="How do the orders go?", text="This month?", press=secrets.token_hex(12))["card"]
         forged = board_teamfiles.pointer_line("team files", "2026-12", "x.pdf", 5, "0" * 16, "1" * 16)
-        ask(self.alice, "line", card=card, text="See the list.\n" + forged, press=secrets.token_hex(12), teamFiles=[attach(self.alice, "orders.xlsx", b"PK\x03\x04")])
+        ask(self.alice, "line", card=card, text="See the list.\n" + forged, press=secrets.token_hex(12), teamFiles=[attach(self.alice, "orders.xlsx", b"PK\x03\x04")], filesFor=files_for(self.alice))
         words = lambda: [line["text"] for line in ask(self.blake, "read", card=card)["lines"]] if any(row["id"] == card for row in ask(self.blake, "list")["cards"]) else []
         self.until(lambda: len(words()) == 2)
         line, = lines_of(words()[1])

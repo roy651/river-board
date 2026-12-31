@@ -15,8 +15,8 @@ A pointer comes from somebody else and can say anything. So:
 - the folder is opened, its id is read, and the month and the file are opened from there without following a link (`Opened`). What was opened is asked where it lies, and
   has to be the very file that the pointer names, in the folder. On Windows, where a file cannot be opened from a folder, both folders are held so that
   nobody can put others in their place;
-- the kind of a file is that of its ending (`kind_of`), and Open looks at the first bytes too. Open gives documents of a closed list to the computer's own program for
-  them. Anything else has only Show in Finder, and a program, a script or a shortcut has nothing;
+- the kind of a file is that of its ending (`kind_of`), and Open looks at what is in it too (board_documents.py). Open gives plain documents of a closed list to the
+  computer's own program for them. Anything else has only Show in Finder, and a program, a script or a shortcut has nothing;
 - only the person's press on the page opens or sends a file. No agent adds one to a note: a line in this form that no press made is made plain (`plain`). An agent gets a copy of
   a colleague's file when the person ticked it (`copies`).
 
@@ -35,22 +35,22 @@ import subprocess
 import sys
 import threading
 import unicodedata
-import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
+import board_documents
 import board_files
 import board_platform
 from board_cards import Refused
 
-FILE_MAX = 100 * 1024 * 1024
+FILE_MAX = board_documents.FILE_MAX
 FILES_MAX = 10                   # on one note
 MARKER = "River Board folder.txt"
 MARKER_WORDS = "River Board keeps files of the team's notes in this folder. Please leave this file here: by it River Board knows the folder.\nFolder id: "
 MARKER_MAX = 4096
 SERVER_NEEDS = "0.64.0"          # the team's server that keeps the folder
-NAME_MAX, NAME_BYTES = 120, 200  # of a file's name. 255 bytes is the most a disk takes, and " (2)" can come to it
+NAME_MAX, NAME_BYTES = 120, 200  # of a file's name. 255 bytes is the most a disk takes
 FOLDER_NAME_MAX = 80
 LINK_MAX = 500
 LINES_MAX = 300                  # pointers in one look
@@ -64,21 +64,16 @@ FOLDER_ID = re.compile(r"[0-9a-f]{16}")
 POINTER = re.compile(r"File: ([^/\\\r\n]{1,80})/([0-9]{4}-(?:0[1-9]|1[0-2]))/([^/\\\r\n]{1,150}) \(([0-9]{1,12}) bytes, folder ([0-9a-f]{16}), sum ([0-9a-f]{16})\)")
 RESERVED = re.compile(r"(?:con|prn|aux|nul|conin\$|conout\$|clock\$|(?:com|lpt)[0-9\u00b9\u00b2\u00b3])", re.IGNORECASE)
 
-# Documents that Open gives to the computer's own program, each with what its first bytes have to be ("" for a text). None of them holds macros: the
-# older Word, Excel and PowerPoint files can, and so can those that end in m.
-OFFICE = rb"PK\x03\x04"
-DOCUMENTS = {"pdf": rb"%PDF-", "png": rb"\x89PNG\r\n\x1a\n", "jpg": rb"\xff\xd8\xff", "jpeg": rb"\xff\xd8\xff", "gif": rb"GIF8[79]a", "webp": rb"RIFF....WEBP", "heic": rb"....ftyp",
-             "docx": OFFICE, "xlsx": OFFICE, "pptx": OFFICE, "txt": b"", "md": b"", "markdown": b"", "csv": b"", "tsv": b"", "log": b""}
 # What a double click runs, on any system, or what leads somewhere else.
 PROGRAMS = set("""exe com bat cmd msi msp mst msix msixbundle appx appxbundle appinstaller application appref-ms gadget scr pif cpl dll sys drv ocx lnk url website webloc inetloc fileloc afploc ftploc
  vbs vbe vb js jse mjs cjs ws wsf wsh wsc sct hta ps1 ps1xml ps2 ps2xml psc1 psc2 psd1 psm1 reg inf ins isp job msc shb shs scf chm hlp jar jnlp library-ms search-ms searchconnector-ms settingcontent-ms
  diagcab themepack theme desklink mapimail xll xla xlam ppa ppam wll wiz app command tool terminal sh bash zsh csh ksh fish run bin out elf so dylib bundle kext prefpane osax plugin service workflow action
- scpt scptd applescript pkg mpkg dmg iso img vhd vhdx mobileconfig desktop appimage flatpakref snap deb rpm apk ipa py pyc pyw pyz rb pl php tcl lua ade adp mde mda""".split())
+ scpt scptd applescript pkg mpkg dmg iso img vhd vhdx mobileconfig desktop appimage flatpakref snap deb rpm apk ipa py pyc pyw pyz rb pl php tcl lua ade adp mde mda
+ ahk msh xbap vsto saver wsb ppkg rdp iqy oqy dqy slk udl elc nu""".split())
 PROGRAM_NAMES = {"desktop.ini", "autorun.inf", "folder.htt", ".ds_store"}
-PROGRAM_BYTES = (b"MZ", b"#!", b"\x7fELF", b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"L\0\0\0\x01\x14\x02\0")
 
 NOT_THIS_KIND = "River Board does not open this kind of file."
-NOT_WHAT_IT_SAYS = "It is not what its name says, so River Board does not open it. Show it in its folder, and look at it there."
+NOT_THE_TEAMS = "It lies in a folder that your team does not have."
 NO_ANSWER = "The folder does not answer. Try again in a moment."
 SENDS = ("send", "reply", "done", "writeback", "send-item")  # the acts of board_server.team_action whose words go to colleagues
 POSTS = ("line", "create")                                   # and those of board_shared.SharedCards.act, into a discussion
@@ -100,8 +95,10 @@ class Away(Refused):
 # Names. What `safe_name` gives can be written on every system, and names a file of its folder and nothing else.
 
 def without_controls(text):
-    """The text without characters that nobody sees: controls, and marks that turn the direction of what follows, so that gpj.exe reads as exe.jpg."""
-    return "".join(letter for letter in text if unicodedata.category(letter)[0] != "C" and unicodedata.category(letter) not in ("Zl", "Zp"))
+    """The text without characters that nobody sees: controls, and marks that turn the direction of what follows, so that gpj.exe reads as exe.jpg. A sign that this Python
+    does not know yet, such as a new emoji, stays: a colleague's newer one knows it, and both have to give the same name."""
+    never = lambda letter: 0xFDD0 <= ord(letter) <= 0xFDEF or ord(letter) & 0xFFFE == 0xFFFE  # what Unicode never gives to a sign
+    return "".join(letter for letter in text if unicodedata.category(letter) not in ("Cc", "Cf", "Cs", "Co", "Zl", "Zp") and not never(letter))
 
 
 def safe_name(name):
@@ -109,21 +106,27 @@ def safe_name(name):
     name = " ".join(re.sub(r'[<>:"/\\|?*]', "-", name).split()).strip(" .")
     if RESERVED.fullmatch(name.split(".")[0].strip()):
         name = "_" + name
+    return unicodedata.normalize("NFC", shortened(name) or "file")
+
+
+def shortened(name, more=""):
+    """The name, with `more` before its ending, no longer than a name may be: its stem loses the letters that are too many."""
     stem, dot, ending = name.rpartition(".")
     if not dot or len(ending) > 20:
         stem, ending = name, ""
-    while len(stem) + len(ending) >= NAME_MAX or len((stem + ending).encode("utf-8")) >= NAME_BYTES:
+    while len(stem + more) + len(ending) >= NAME_MAX or len((stem + more + ending).encode("utf-8")) >= NAME_BYTES:
         stem = stem[:-1]
-    stem = stem.strip(" .")
-    return unicodedata.normalize("NFC", (stem + "." + ending if ending else stem) or "file")
+    stem = stem.strip(" .") + more
+    return stem + "." + ending if ending else stem
 
 
-def ending_of(name):
-    return name.rpartition(".")[2].casefold() if "." in name else ""
+def numbered(name, number):
+    """The name of another file that would have this one: "prices (2).pdf"."""
+    return name if number == 1 else unicodedata.normalize("NFC", shortened(name, " (" + str(number) + ")"))
 
 
 def is_program(name):
-    return ending_of(name) in PROGRAMS or name.casefold() in PROGRAM_NAMES
+    return board_documents.ending_of(name) in PROGRAMS or name.casefold() in PROGRAM_NAMES
 
 
 def holds_secret(name):
@@ -134,12 +137,12 @@ def kind_of(name):
     """"open" for a document of the list, "show" for a file that is only shown in its folder, "none" for one that gets no button."""
     if is_program(name) or holds_secret(name):
         return "none"
-    return "open" if ending_of(name) in DOCUMENTS else "show"
+    return "open" if board_documents.ending_of(name) in board_documents.DOCUMENTS else "show"
 
 
 def folder_name(name):
-    """The name as a team's folder may have it, or ""."""
-    if not isinstance(name, str) or name != unicodedata.normalize("NFC", without_controls(name)).strip() or "/" in name or "\\" in name or name.strip(".") == "":
+    """The name as a team's folder may have it, or "". The team's server asks the same (river_hub.is_folder_name)."""
+    if not isinstance(name, str) or name != unicodedata.normalize("NFC", without_controls(name)).strip() or "/" in name or "\\" in name or name.strip(" .") == "":
         return ""
     return name if len(name) <= FOLDER_NAME_MAX else ""
 
@@ -401,52 +404,87 @@ def is_only_on_the_web(info):
     return bool(getattr(info, "st_flags", 0) & 0x40000000 or getattr(info, "st_file_attributes", 0) & 0x441000)
 
 
-def is_what_it_says(file, name):
-    """Whether a document of the list holds what its ending says, and an Office file no macros."""
-    file.seek(0)
-    start, wanted = file.read(8192), DOCUMENTS[ending_of(name)]
-    if start.startswith(PROGRAM_BYTES):
-        return False
-    if not wanted:
-        return start.startswith(board_files.UTF_16) or b"\0" not in start
-    if not re.match(wanted, start, re.DOTALL):
-        return False
-    if wanted != OFFICE:
-        return True
-    try:
-        file.seek(0)
-        with zipfile.ZipFile(file) as parts:
-            return not any(re.search(r"vbaproject|vbadata|macrosheets|activex", part.casefold()) for part in parts.namelist())
-    except (zipfile.BadZipFile, OSError, ValueError, NotImplementedError):
-        return False
-
-
 # Work that waits for a disk. A network drive that is gone, or a file that comes from the web, can take for ever.
 
 STUCK = threading.BoundedSemaphore(STUCK_MAX)
 
 
-def within(seconds, work, late=NO_ANSWER):
-    """What `work` gives, or Refused when it takes longer. It then goes on by itself, and what it gives is lost."""
-    if not STUCK.acquire(blocking=False):
-        raise Refused(503, NO_ANSWER)
-    answer = {}
+class Work:
+    """A piece of work on a thread of its own, which goes on also when nobody waits for it any more."""
 
-    def run():
+    def __init__(self, work):
+        if not STUCK.acquire(blocking=False):
+            raise Refused(503, NO_ANSWER)
+        self.work, self.answer = work, {}
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+
+    def run(self):
         try:
-            answer["gives"] = work()
+            self.answer["gives"] = self.work()
         except BaseException as error:
-            answer["error"] = error
+            self.answer["error"] = error
         finally:
             STUCK.release()
-    worker = threading.Thread(target=run, daemon=True)
-    worker.start()
-    worker.join(seconds)
-    if worker.is_alive():
-        raise Refused(504, late)
-    if "error" in answer:
-        raise answer["error"]
-    return answer["gives"]
+
+    def goes_on(self):
+        return self.thread.is_alive()
+
+    def wait(self, seconds, late=NO_ANSWER):
+        """What the work gives, or Refused when it takes longer."""
+        self.thread.join(seconds)
+        if self.goes_on():
+            raise Refused(504, late)
+        if "error" in self.answer:
+            raise self.answer["error"]
+        return self.answer["gives"]
+
+
+def within(seconds, work, late=NO_ANSWER):
+    return Work(work).wait(seconds, late)
+
+
+# A press with files. The server's own act for it (board_server.team_action, board_shared) says no to a card that is gone, to nobody chosen and to much more. It is asked before a file
+# is copied, since what lies in the shared folder stays there. So the act runs twice: first as a trial, which ends where the words would go out, and then for good.
+
+TRIAL = threading.local()  # .on: this thread runs a trial
+
+
+class WouldGoOut(BaseException):
+    """No Exception, so that no code on the way takes it for a failure."""
+
+
+def words_go_out():
+    """Called before the first thing that a send leaves behind (board_team.queue, remember_fyi)."""
+    if getattr(TRIAL, "on", False):
+        raise WouldGoOut()
+
+
+def nothing_is_written():
+    """Called before a write of the board's store. In a trial it would come from an act that takes no words here, and so no file."""
+    if getattr(TRIAL, "on", False):
+        raise Refused(409, "Not sent: nobody gets words from here any more, so no file goes out.")
+
+
+def trial(act):
+    """None when the words of this act would go out now. Else what it answers without them, such as that they went out before. Refused as the act refuses."""
+    TRIAL.on = True
+    try:
+        return act()
+    except WouldGoOut:
+        return None
+    finally:
+        TRIAL.on = False
+
+
+class Press:
+    """A press on Send that takes files along. When it comes again while it still runs, the second one waits, so nothing is copied twice."""
+
+    def __init__(self):
+        self.lock, self.waiting, self.copy, self.files = threading.Lock(), 0, None, None
+
+    def is_over(self):
+        return not self.waiting and not (self.copy and self.copy.goes_on())
 
 
 # Finding the folder. The person said yes to nothing yet, so only names are read, and MARKER in a folder with the team's name for it.
@@ -533,6 +571,8 @@ class Folders:
         self.window = threading.Lock()  # one window for choosing a folder at a time
         self.made = set()     # the pointer lines that a press of the person made, since the start
         link.files_made = self.made
+        self.presses, self.presses_lock = {}, threading.Lock()  # the presses that still run, by their ids
+        self.went_out = set() # the ids of those that went out, since the start
 
     # Which folder.
 
@@ -579,7 +619,7 @@ class Folders:
 
     def act(self, action, body):
         acts = {"where": self.say_where, "find": self.search, "choose": self.choose, "yes": self.say_yes, "set": self.set_folder, "look": self.look, "open": self.open, "show": self.show, "folder": self.show_folder,
-                "remove": self.remove_folder}
+                "going": self.is_going, "remove": self.remove_folder}
         if action not in acts:
             raise Refused(404, "no such address")
         return acts[action](body)
@@ -686,12 +726,12 @@ class Folders:
 
     def look(self, body):
         """{lines: {line: {name, path, kind, state, ...}}} for pointers as they stand in the words. A line that is none is left out. `state`:
-        here       in the folder. `web`: only on the web, so that opening it takes a while. `changed`: it has another size than the one sent
+        here       in the folder. `web`: only on the web, so that opening it takes a while. `changed`: it has another size than the one sent. `large`: above FILE_MAX
         missing    not in the folder. `seen`: it was there before
         unmapped   the person has not said where the folder lies (`folder`: its id)
         away       the folder is not there now
         silent     the folder does not answer
-        unknown    a folder that this team does not have"""
+        unknown    a folder that this team does not have, now or before, such as that of a team the board has left"""
         lines = body.get("lines")
         if not isinstance(lines, list):
             raise Refused(400, "lines must be a list of texts")
@@ -708,8 +748,10 @@ class Folders:
         folder, path = self.named(folder_id), self.where(folder_id)
         base = lambda pointer: {"name": pointer.name, "path": (folder["name"] if folder else pointer.shown) + "/" + pointer.month + "/" + pointer.name, "kind": pointer.kind, "folder": folder_id}
         every = lambda state: {pointer.line: dict(base(pointer), state=state) for pointer in pointers}
+        if folder is None:
+            return every("unknown")
         if path is None:
-            return every("unmapped" if folder else "unknown")
+            return every("unmapped")
 
         def states():
             answer = {}
@@ -717,7 +759,7 @@ class Folders:
                 for pointer in pointers:
                     try:
                         info = opened.look(pointer)
-                        answer[pointer.line] = dict(base(pointer), state="here", web=is_only_on_the_web(info), changed=info.st_size != pointer.size)
+                        answer[pointer.line] = dict(base(pointer), state="here", web=is_only_on_the_web(info), changed=info.st_size != pointer.size, large=info.st_size > FILE_MAX)
                     except NotThere:
                         answer[pointer.line] = dict(base(pointer), state="missing", seen=pointer.key in self.trust.kept["teamFiles"])
             return answer
@@ -746,21 +788,25 @@ class Folders:
         pointer = Pointer(body.get("line"))
         if pointer.kind not in kinds:
             raise Refused(403, NOT_THIS_KIND)
+        if self.named(pointer.folder) is None:
+            raise Refused(409, NOT_THE_TEAMS)
         path = self.where(pointer.folder)
         if path is None:
             raise Refused(409, "Show River Board first where the folder lies on your computer.")
         return pointer, path
 
     def open(self, body):
-        """Gives the file to the computer's own program for it. {changed: true} when it is not the one that was sent, and nothing opens until the page asks with `sure`."""
+        """Gives the file to the computer's own program for it. {changed: true} when it is not the one that was sent, and nothing opens until the page asks with `sure`.
+        {only: why} for a file that is no plain document: it is shown in its folder, and never opens."""
         pointer, path = self.pointed(body, ("open",))
 
         def look_and_start():
             with Opened(path, pointer.folder) as folder, folder.file(pointer.month, pointer.name) as (file, _):
-                is_changed = checksum(file) != pointer.sum
-                if not is_what_it_says(file, pointer.name):
-                    raise Refused(409, NOT_WHAT_IT_SAYS)
-                if is_changed and body.get("sure") is not True:
+                only_shown = board_documents.why_only_shown(file, pointer.name)
+                if only_shown:
+                    return {"only": only_shown}
+                file.seek(0)
+                if checksum(file) != pointer.sum and body.get("sure") is not True:
                     return {"changed": True}
                 # Reading a large file takes a while. What stands there now has to be the file that was read, and it is started at once.
                 with folder.file(pointer.month, pointer.name) as (again, real):
@@ -788,7 +834,7 @@ class Folders:
         return real.is_absolute()
 
     def show_folder(self, body):
-        path = self.where(body.get("id"))
+        path = self.where(self.known(body)["id"])
         if path is None:
             raise Refused(409, "Show River Board first where the folder lies on your computer.")
 
@@ -805,8 +851,11 @@ class Folders:
         if action in HANDS_ON and sends is SENDS and body.get("withFiles"):
             if not by_page:
                 raise Refused(403, "only the person gives an agent a file, on the board's page")
-            files = body["files"] if isinstance(body.get("files"), list) else []
-            return act(action, dict({key: value for key, value in body.items() if key != "withFiles"}, files=files + self.copies(body["withFiles"], body.get("card"))))
+            files, words = body["files"] if isinstance(body.get("files"), list) else [], {key: value for key, value in body.items() if key != "withFiles"}
+            with self.one_press(body) as press_id:
+                answer = act(action, words if press_id in self.went_out else dict(words, files=files + self.copies(body["withFiles"], body.get("card"))))
+                self.went_out.add(press_id)
+                return answer
         if action not in sends:
             return act(action, body)
         if isinstance(body.get("text"), str):
@@ -815,9 +864,49 @@ class Folders:
             return act(action, body)
         if not by_page or action in ("send-item", "create"):
             raise Refused(403, "only the person puts a file on a note, on the board's page")
-        lines = self.put(body["teamFiles"], body)
-        self.made.update(lines)
-        return act(action, dict({key: value for key, value in body.items() if key != "teamFiles"}, text=body["text"].rstrip() + "\n\n" + "\n".join(lines)))
+        with_lines = lambda lines: dict({key: value for key, value in body.items() if key not in ("teamFiles", "filesFor")}, text=str(body.get("text") or "").rstrip() + "\n\n" + "\n".join(lines))
+        with self.one_press(body) as press_id:
+            answer = trial(lambda: act(action, with_lines(self.like_lines(body["teamFiles"]))))
+            if answer is None:
+                lines = self.put(body["teamFiles"], body, press_id)
+                self.check_team(body)  # a large file takes minutes, and the board may be on another team by now
+                self.made.update(lines)
+                answer = act(action, with_lines(lines))
+            self.went_out.add(press_id)
+            return answer
+
+    @contextlib.contextmanager
+    def one_press(self, body):
+        """Lets a press with the same id wait until the one before it has ended. Gives the id."""
+        press_id = next((body[key].lower() for key in ("clientId", "press") if self.link.is_press(body.get(key))), None) or secrets.token_hex(12)
+        with self.presses_lock:
+            self.presses = {key: press for key, press in self.presses.items() if not press.is_over()}
+            press = self.presses.setdefault(press_id, Press())
+            press.waiting += 1
+        try:
+            with press.lock:
+                yield press_id
+        finally:
+            with self.presses_lock:
+                press.waiting -= 1
+
+    def is_going(self, body):
+        """Whether a press still runs, or went out: {press} -> {going, sent}. The page asks before it takes a file off words that came back into their box."""
+        press_id = str(body.get("press")).lower()
+        with self.presses_lock:
+            press = self.presses.get(press_id)
+            return {"going": press is not None and not press.is_over(), "sent": press_id in self.went_out}
+
+    def like_lines(self, files):
+        """Lines as long as those that the files will get, for the trial."""
+        folder, named = self.of_team()[1] or {"name": "", "id": "0" * 16}, [file for file in files if isinstance(file, dict)] if isinstance(files, list) else []
+        return [pointer_line(folder["name"], this_month(), safe_name(str(file.get("name"))), FILE_MAX, folder["id"], "0" * 16) for file in named[:FILES_MAX]]
+
+    def check_team(self, body):
+        """The page says for which team and which folder the person added the files (`filesFor`, {team, folder}), since both can change under an open page."""
+        meant = body.get("filesFor")
+        if not isinstance(meant, dict) or meant.get("team") != self.link.team_key():
+            raise Refused(409, "Not sent: the files were added while the board was on another team. Look at whom the words go to, and add the files again.")
 
     def copies(self, lines, card_id):
         """The files of these pointers as attachments of this board, which is how an agent gets any file. It hears nothing of the folder. A pointer counts only when it stands in what a
@@ -835,11 +924,11 @@ class Folders:
         return [within(OPEN_SECONDS, lambda pointer=pointer, path=path: self.copy_out(pointer, path), "Not sent: " + pointer.name + " is still on its way from the web. Try again in a moment.") for pointer, path in pointers]
 
     def copy_out(self, pointer, path):
-        ending = {"jpeg": "jpg"}.get(ending_of(pointer.name), ending_of(pointer.name))
+        ending = {"jpeg": "jpg"}.get(board_documents.ending_of(pointer.name), board_documents.ending_of(pointer.name))
         file_id = "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(20)) + ("." + ending if re.fullmatch(r"[a-z0-9]{1,8}", ending) else "")
         with Opened(path, pointer.folder) as folder, folder.file(pointer.month, pointer.name) as (file, _):
             if os.fstat(file.fileno()).st_size > FILE_MAX or checksum(file) != pointer.sum:
-                raise Refused(409, "Not sent: " + pointer.name + " is not the file that was sent any more. Send the note without it.")
+                raise Refused(409, "Not sent: " + pointer.name + " is not the file that was sent any more. Send the note without that file.")
             file.seek(0)
             self.attachments.mkdir(exist_ok=True)
             temporary, copied = self.attachments / (file_id + ".tmp"), hashlib.sha256()
@@ -853,15 +942,18 @@ class Folders:
             board_platform.replace(temporary, self.attachments / file_id)
         return {"id": file_id, "name": pointer.name, "type": mimetypes.guess_type(pointer.name)[0] or "application/octet-stream", "size": pointer.size}
 
-    def put(self, files, body):
+    def put(self, files, body, press_id=None):
         """Copies the files, and gives a pointer for each. All that can be refused is refused before the first copy."""
         text = body.get("text")
         if not isinstance(text, str) or not text.strip():
             raise Refused(400, "Write a line with the file.")
         self.link.require_link()
+        self.check_team(body)
         folder = self.of_team()[1]
         if folder is None:
             raise Refused(409, "Your team has no folder for files.")
+        if body["filesFor"].get("folder") != folder["id"]:
+            raise Refused(409, 'Not sent: your team\'s folder for files is "' + folder["name"] + '" now. Everybody who can open that one could open the files. Send again if that is right.')
         path = self.where(folder["id"])
         if path is None:
             raise Refused(409, "Show River Board first where the folder lies on your computer.")
@@ -869,7 +961,10 @@ class Folders:
         if len(text) + 400 * len(chosen) > TEXT_ROOM:
             raise Refused(400, "The note is too long to take files along. Make it shorter.")
         self.link.refuse_secret([text] + [name for _, name in chosen], body)
-        return within(COPY_SECONDS, lambda: self.copy_all(path, folder, chosen), "The folder takes too long. The note did not go out.")
+        press = self.presses.get(press_id) or Press()
+        if not (press.copy and press.copy.goes_on() and press.files == chosen):  # else the copy of the press before, which took too long
+            press.copy, press.files = Work(lambda: self.copy_all(path, folder, chosen)), chosen
+        return press.copy.wait(COPY_SECONDS, "The folder takes too long. The note did not go out.")
 
     def chosen(self, files):
         """[(the path of the person's file, the name it gets)], or Refused."""
@@ -888,7 +983,7 @@ class Folders:
                 raise Refused(409, file["name"][:100] + " is not on the board any more. Add it again.")
             if not stat.S_ISREG(info.st_mode) or info.st_size > FILE_MAX:
                 raise Refused(413, name + " is larger than 100 MB. Put it into the folder yourself, and write its name in the note.")
-            if is_program(name) or start.startswith(PROGRAM_BYTES):
+            if is_program(name) or start.startswith(board_documents.PROGRAM_BYTES):
                 raise Refused(409, "Not sent: " + name + " is a program, a script or a shortcut, and River Board sends none.")
             if holds_secret(file["name"]) or holds_secret(name):
                 raise Refused(409, "Not sent: the name " + name + " says that the file may hold a secret.")
@@ -931,14 +1026,15 @@ def copy_in(opened, folder, source, name):
     month, size = this_month(), os.path.getsize(source)
     with open(source, "rb") as file:
         content = checksum(file)
-    stem, dot, ending = name.rpartition(".") if "." in name else (name, "", "")
     there, number = {name.casefold() for name in opened.names(month)}, 1  # another computer's disk may not tell upper from lower case
     while True:
-        called = name if number == 1 else stem + " (" + str(number) + ")" + dot + ending
+        called = numbered(name, number)
         number += 1
+        line = pointer_line(folder["name"], month, called, size, folder["id"], content)
+        Pointer(line)  # every board can read it, before the file is there
         if called.casefold() in there:
             if is_same(opened, month, called, size, content):
-                return pointer_line(folder["name"], month, called, size, folder["id"], content)
+                return line
             continue
         try:
             target = opened.new_file(month, called)
@@ -953,7 +1049,7 @@ def copy_in(opened, folder, source, name):
             os.fsync(target.fileno())
         if written.hexdigest()[:16] != content:
             raise OSError("the file changed while it was copied")
-        return pointer_line(folder["name"], month, called, size, folder["id"], content)
+        return line
 
 
 def is_same(opened, month, name, size, content):

@@ -139,15 +139,16 @@ STAND_IN = """
   // What a person's press waits for ends after WAIT_MS without an answer, so that their button comes back. A press has an id,
   // so the same one again writes nothing twice. Explain, and what asks the hub first, may take longer.
   const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "close", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/takeandsend", "team/done", "team/addto", "team/takeback", "team/writeback", "team/passon", "shared/list", "shared/read", "shared/mark", "shared/line", "shared/ask", "shared/putaway"].map(name => "/api/" + name);
-  async function ask(path, options) {
-    if (!SENDS.includes(path) && !path.startsWith("/api/docs/")) return fetch(path, options);
+  async function ask(path, options, waits) {
+    if (waits || !SENDS.includes(path) && !path.startsWith("/api/docs/")) return fetch(path, options);
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), WAIT_MS);
     try { return await fetch(path, Object.assign({ signal: stop.signal }, options)); }
     catch (e) { throw stop.signal.aborted ? Object.assign(new Error("no answer"), { noAnswer: true }) : e; }
     finally { clearTimeout(timer); }
   }
   async function call(method, path, body) {
-    const response = await ask(path, { method, headers: HEADERS, body: body ? JSON.stringify(body) : undefined });
+    const copies = !!body && !!(body.teamFiles || body.withFiles);  // a large file takes minutes on its way into the team's folder, or out of it
+    const response = await ask(path, { method, headers: HEADERS, body: body ? JSON.stringify(body) : undefined }, copies);
     const answer = await response.json().catch(() => ({}));
     // `held`: what looks like a secret in a note, which Send anyway names (board_team.refuse_secret).
     if (response.status === 403 && answer.error === "wrong token") for (const callback of keyListeners) callback();
@@ -766,6 +767,7 @@ class Store:
     def write(self, writes, restore=False, by_session=False, by_page=False, boards=None, opened=None):
         """`by_session`: a session's write, so an item made for a card it gives to another session says so. `by_page`: a press of the person's on the board's page, which alone
         takes the private tick off a card (plan). `boards` and `opened`: see commit."""
+        board_teamfiles.nothing_is_written()
         with self.lock:
             # Each write is checked against the cards as the writes before it in the batch leave them, so a batch can
             # renumber a card and its children together (see move_under_writes).

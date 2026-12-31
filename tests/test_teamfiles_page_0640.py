@@ -15,7 +15,8 @@ from disc_people import Person
 from test_board import CHROME
 from test_teamfiles_link_0640 import PDF, FilesCase
 from test_watch import Browser
-from teamfiles_people import attach, make_place, opened, place, press, sync
+import board_teamfiles
+from teamfiles_people import attach, files_for, make_place, opened, place, press, sync
 
 ROWS = '[...document.querySelectorAll(".teamfile")].filter(e => e.getClientRects().length)'
 
@@ -204,10 +205,80 @@ class DiscussionTest(PageCase):
         self.arrived_card(b, "The prices.")
         b.press("Open", lambda: None)
         note = b.run("const s = state.streams.find(s => s.state === 'incoming'); chooseWho(boxOf(s), null); render(); return s.id")
-        b.says("With Alice's note and its file")
+        b.says("With Alice's note")
         b.click("#with-" + note + "-" + note)
+        b.says("And a copy of prices.pdf")
+        self.assertFalse(b.run("return document.querySelector('.withfile input').checked"))  # the file goes with its own tick alone
+        b.click(".withfile input")
+        b.says("does not hear where the folder lies.")
         b.click("#send-" + note)
         self.until(lambda: any(item.get("files") for item in self.docs(self.blake, "items").values()))
+
+
+class RepairedTest(PageCase):
+    def note_with(self, *files):
+        """The note with these files on Blake's page, once they lie in both folders."""
+        self.shared(self.blake)
+        self.sends(self.alice, *[attach(self.alice, name, data) for name, data in files], to=["blake"], text="The prices.", card="w12", first=True, inTeam=self.alice.call("GET", "/api/team")[1]["link"]["key"])
+        sync(self.alice, self.blake)
+        b = self.page(self.blake, "blake")
+        self.arrived_card(b, "The prices.")
+        b.until(ROWS + ".length >= " + str(len(files)))
+        return b
+
+    def test_a_changed_file_stays_behind_and_the_note_goes_to_the_agent(self):
+        b = self.note_with(("prices.pdf", PDF), ("orders.pdf", PDF + b"2"))
+        next(place(self.blake).rglob("prices.pdf")).write_bytes(PDF + b" changed since")
+        note = b.run("forgetLooks(); const s = state.streams.find(s => s.state === 'incoming'); chooseWho(boxOf(s), null); render(); return s.id")
+        b.until("Object.values(fileLooks).some(look => look.changed)")
+        b.click("#with-" + note + "-" + note)
+        b.says("It was changed since it was sent.")
+        self.assertEqual(b.run("return [...document.querySelectorAll('.withfile input')].map(tick => [tick.disabled, tick.checked])"), [[True, False], [False, False]])
+        b.click(".withfile input:not(:disabled)")
+        b.click("#send-" + note)
+        self.until(lambda: any(item.get("files") for item in self.docs(self.blake, "items").values()))
+        self.assertEqual([[file["name"] for file in item["files"]] for item in self.docs(self.blake, "items").values() if item.get("files")], [["orders.pdf"]])
+
+    def test_a_file_that_is_no_plain_document_is_only_shown(self):
+        b = self.note_with(("list.csv", b"a,=1+1"),)
+        b.press("Open")
+        b.says("It has cells that begin like a formula")
+        labels = b.run("return [..." + ROWS + "[0].querySelectorAll('button')].map(x => x.textContent)")
+        self.assertEqual(len(labels), 1)
+        self.assertRegex(labels[0], "^Show ")
+        self.assertEqual(opened(self.blake), [])
+
+    def test_more_files_than_one_question_takes(self):
+        b = self.note_with(("prices.pdf", PDF))
+        lines = [board_teamfiles.pointer_line("team files", "2026-12", "n%d.pdf" % n, 5, self.files(self.blake)["folder"]["id"], "1" * 16) for n in range(305)]
+        b.run("window.many = " + json.dumps(lines) + "; many.forEach(line => filesWanted.add(line)); lookAtFiles();")
+        b.until("many.every(line => (fileLooks[line] || {}).state)")
+        self.assertEqual(b.run("return [...new Set(many.map(line => fileLooks[line].state))]"), ["missing"])
+
+    def test_a_long_copy_is_waited_for_and_its_file_stays_on_the_note(self):
+        self.shared(self.blake)
+        b = self.page(self.blake, "blake")
+        b.write_to("w21", "Alice", "Here are the new prices.")
+        b.choose_file("ask-w21", "prices.pdf")
+        b.says("Only Alice gets the note.")
+        # The answer never comes, as while a large file is copied.
+        b.run("window.asked = []; const real = window.fetch; window.fetch = (path, how) => path === '/api/team/send' ? (asked.push({ limit: !!(how || {}).signal, body: JSON.parse(how.body) }), new Promise(() => {})) : real(path, how);")
+        b.click("#send-w21")
+        b.until("asked.length")
+        sent = b.run("return asked[0]")
+        self.assertEqual((sent["limit"], sent["body"]["filesFor"]), (False, files_for(self.blake)))
+        # The page is loaded again: the words are in their box. The board says that the press still runs.
+        b.run("keepDrafts()")
+        b.go()
+        b.until("state.streams.some(s => s.id === 'w21')")
+        b.run("openCard(state.streams.find(one => one.id === 'w21')); const real = window.fetch; window.pressNow = { going: true, sent: false }; window.fetch = (path, how) => path === '/api/teamfiles/going' ? (window.pressAsked = JSON.parse(how.body).press, Promise.resolve(new Response(JSON.stringify(pressNow)))) : real(path, how);")
+        b.says("Only Alice gets the note.")
+        b.press("Remove")
+        b.says("prices.pdf is already on its way, with your words.")
+        self.assertEqual((b.run("return [pressAsked, drafts['ask:w21'].files.length]")), [sent["body"]["clientId"], 1])
+        b.run("pressNow.going = false")
+        b.press("Remove")
+        b.until("!drafts['ask:w21'].files.length")
 
 
 class SettingsTest(PageCase):
