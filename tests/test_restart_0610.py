@@ -533,7 +533,8 @@ class PageTest(PressCase):
         part = self.part()
         self.assertEqual(part[1:3], ["It runs in a terminal window, so you restart it there:", "Type /exit there. Its helpers and its commands in the background end with it."])
         self.assertTrue(part[3].startswith("Then run this line: cd ") and part[3].endswith("claude --resume " + HOME + ' "Go on where you were."'), part[3])
-        self.assertEqual(part[4:], ["Copy"])
+        self.assertEqual(part[4], "Copy")
+        self.assertTrue(part[5].startswith("A terminal window has a Claude Code of its own") and len(part) == 6, part)
         self.picture("restart_terminal.png")
 
     def test_a_session_whose_start_the_board_did_not_see_gets_the_line_and_no_button(self):
@@ -544,7 +545,10 @@ class PageTest(PressCase):
         self.assertEqual(self.page.run("return %s.querySelector('pre').textContent;" % self.PART), "claude respawn " + HOME[:8])
         self.picture("restart_unseen.png")
 
-    def test_the_dot_by_the_header_s_chip_opens_it_too(self):
+    def test_the_dot_stands_on_the_tab_and_by_the_header_s_chip_only_without_tabs(self):
+        self.page.until("document.querySelector('#boardTabs .restartdot')")
+        self.assertTrue(self.page.run("return document.getElementById('homeRestart').hidden;"))
+        self.page.run("window.boardTabs = () => []; render();")
         self.page.click("#homeRestart")
         self.page.until("panelKey === ownKey(listening.home) && " + self.PART)
 

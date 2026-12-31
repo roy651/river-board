@@ -1075,7 +1075,7 @@ def new_team_notes(board, session, home):
     its line names who wrote and the card's number, and no word of theirs (who_wrote)."""
     if session != home:
         return []
-    cards = {card["id"]: card for card in board["streams"] if not card.get("archived")}
+    cards = {card["id"]: card for card in board["streams"] if not card.get("archived") or is_on_ice(card)}
     return [(cards[item["stream"]], item) for item in board["items"]
             if item.get("stream") in cards and item.get("askedBy") == "team" and item.get("status") == "open"
             and "pushedAt" in item and item["pushedAt"] is None]
@@ -2484,7 +2484,7 @@ def team_push_text(board, item_ids):
     cards out. "Bob wrote to you (W5)" for a note, "Bob answered (W12)" for an answer, wherever it came to, as many as fit; with numbers only "W5, W12 need you".
     Never a word of a teammate or a title."""
     wanted = set(item_ids)
-    cards = {card["id"]: card for card in board["streams"] if not card.get("archived")}
+    cards = {card["id"]: card for card in board["streams"] if not card.get("archived") or is_on_ice(card)}
     found = [(cards[item["stream"]], item) for item in board["items"] if item["id"] in wanted and item.get("askedBy") == "team" and isinstance(item.get("by"), dict)
              and item.get("status") == "open" and item.get("stream") in cards]
     if not found:

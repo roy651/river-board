@@ -53,7 +53,7 @@ class OlderBoardTest(NotesCase):
                 self.team(blake, "take", card="note-" + note)
                 self.until(lambda: self.wait(note)["note"]["status"][who]["taken"])
                 self.team(blake, "reply", card="note-" + note, text="It works.")
-                self.assertEqual(self.answered(note)["title"], name + " answered")
+                self.assertEqual(self.answered(note)["title"], "New from " + name)
                 self.team(self.alice, "done", card="w12", item="reply-" + note)
                 self.team(blake, "done", card="note-" + note)
                 self.until(lambda: self.wait(note)["note"]["status"][who]["done"])
@@ -66,12 +66,12 @@ class OlderBoardTest(NotesCase):
                 again = self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="All of them?", seen=self.seen(note))["note"]
                 self.arrived(blake, again)
                 self.assertEqual(blake.docs("items")["note-" + again]["data"]["blocks"][0]["v"], "Re: And the shoes?\n\nAll of them?")
-                self.team(blake, "done", card="note-" + again)  # without a word
-                self.until(lambda: self.wait(note)["status"] == "open")
-                self.assertEqual(self.wait(note)["title"], name + " marked it as done, without a reply")
-                self.team(self.alice, "done", card="w12", item="reply-" + note)
+                self.assertIs(blake.docs("items")["note-" + again]["data"]["fyi"], True)
+                self.team(blake, "done", card="note-" + again)  # without a word: he has read it
+                self.until(lambda: list(self.docs(self.alice, "talk")["reply-" + again].get("readBy") or {}) == [who])
+                self.assertEqual(self.wait(note)["status"], "closed")
                 # An FYI is answered there with a note, which comes to the card it went out from.
-                note = self.team(self.alice, "send", to=[who], text="Out now", card="w12", fyi=True)["note"]
+                note = self.team(self.alice, "send", to=[who], text="Out now", card="w12", fyi=True, first=True)["note"]
                 self.arrived(blake, note)
                 self.team(blake, "reply", card="note-" + note, text="Thanks!")
                 self.until(lambda: (self.wait(note) or {}).get("status") == "open")

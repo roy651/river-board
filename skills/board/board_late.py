@@ -24,7 +24,7 @@ from board_cards import Refused
 
 SEQS_MOST = 200
 # Every kind that TeamLink.apply knows is in one of these two. A kind in neither is one of a newer version.
-CHANGES = ("note", "reply", "status", "tracked")  # nothing but the event says it
+CHANGES = ("note", "reply", "status", "tracked", "ended")  # nothing but the event says it
 STATES = ("team", "card", "cards", "resync", "shared", "trackers")  # how something was then
 APPLIED, OLD = "applied", "old"
 

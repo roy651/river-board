@@ -118,8 +118,8 @@ finish(Object.assign(result, { sends: sends.map(({ clientId, ...body }) => body)
         self.assertRegex(result["waits"], r"^Sent to Alice at \d\d:\d\d, and you wait for an answer\.$")
         self.assertRegex(result["told"], r"^Sent to everyone at \d\d:\d\d as an FYI: nothing waits\.$")
         self.assertTrue(result["closed"])
-        self.assertEqual(result["sends"], [{"card": "w1", "to": ["alice"], "text": "Ready?", "fyi": False, "track": True, "expects": "answer"},
-                                           {"card": "w1", "to": "all", "text": "It is out", "fyi": True, "track": False},
+        self.assertEqual(result["sends"], [{"card": "w1", "to": ["alice"], "text": "Ready?", "first": True, "fyi": False, "track": True, "expects": "answer"},
+                                           {"card": "w1", "to": ["alice", "cara"], "text": "It is out", "first": True, "fyi": True, "track": False},
                                            {"about": {"member": "alice", "card": "a12"}, "to": ["alice"], "text": "Nice", "fyi": True, "track": False}])
         self.assertLessEqual(self.small(fixture, script)["wide"], 0)
 
@@ -142,7 +142,7 @@ finish(Object.assign(result, { sends: sends.map(({ draft, keepOpen, ...body }) =
         self.assertEqual(result["preset"], {"plain": [True, waits], "answer": [True, waits], "done": [True, waits],
                                             "read": [False, "Nothing waits on your board. An answer still comes to this card."], "fyi": [False, "Nothing waits on your board. An answer still comes to this card."]})
         self.assertEqual((result["kept"], result["refused"]), ([False, True], [[False, True], "Only so you know"]))
-        self.assertEqual(result["sends"], [{"item": "done", "to": ["alice"], "text": "Only so you know", "how": "board", "waits": False}] * 2)
+        self.assertEqual(result["sends"], [{"item": "done", "to": ["alice"], "text": "Only so you know", "how": "board", "waits": False, "first": True}] * 2)
         self.assertEqual(result["said"], "Sent to Alice at 14:42 as an FYI: nothing waits.")
         self.assertEqual(result["lines"], ["Sent to Alice at 14:42.", "Sent to Alice at 14:42 as an FYI: nothing waits.", "Sent to Alice at 14:42, and you wait for an answer."])
 
@@ -329,14 +329,14 @@ window.board.team.passOn = record("passOn", {}); window.board.team.done = async 
 button(byId("src-track-n1-itrack-n1"), "Got it").click(); await wait(50); result.said = byId("movedText").textContent; calls.pop();
 byId("head-note-n5").click(); await wait(50); type(byId("ask-note-n5"), "Begun to Alice"); aimBox(state.streams.find(s => s.id === "note-n5"), "sender");
 const answer = byId("src-note-n5-ireply-n2"); result.answer = [text("src-note-n5-ireply-n2"), buttons(answer).slice(1)];
-button(answer, "That is all").click(); await wait(50); result.box = [byId("ask-note-n5").value, drafts["ask:note-n5"].whom];
+button(answer, "Read").click(); await wait(50); result.box = [byId("ask-note-n5").value, drafts["ask:note-n5"].whom];
 finish(result);
 """)
-        for words in ("From Alice, Cara, on your note.", "Alice, 12-23 09:10 UTC", "test", "dfdffd"):
+        for words in ("From Alice, Cara, on your note.", "Alice, 12-23 09:10", "test", "dfdffd"):
             self.assertIn(words, result["two"])
         self.assertLess(result["two"].index("test"), result["two"].index("dfdffd"))
-        self.assertIn("From Cara, on your note.", result["answer"][0])
-        self.assertEqual(result["answer"][1][-3:], ["That is all", "Write back", "Send to Claude"])
+        self.assertIn("Cara replied", result["answer"][0])
+        self.assertEqual(result["answer"][1][-3:], ["Read", "Reply", "Send to Claude"])
         self.assertEqual(result["said"], "One more reply came meanwhile. It is still here.")
         self.assertEqual([body for name, body in result["calls"] if name == "done"], [{"card": "note-n5", "seen": ["2026-12-23T09:12:00Z cara"], "item": "reply-n2"}])
         self.assertEqual(result["seen"], ["hub-Alice", "hub-Cara"])

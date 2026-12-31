@@ -100,7 +100,7 @@ STATS = {
     "rb.use.minutes": {},
     "rb.model.compacts": {"step": ("asked", "handled")},
     "rb.board.sessions_joined": {"answer": ("accepted", "refused")},
-    "rb.team.notes": {"action": ("sent", "replied", "taken", "done", "passed")},
+    "rb.team.notes": {"action": ("sent", "replied", "taken", "done", "passed", "added", "taken_back")},
     "rb.team.sharing_actions": {"action": ("share", "private", "share_anyway", "private_new")},
     "rb.team.discussions": {"action": ("opened", "replied", "read", "taken_back", "deleted")},
     "rb.phone.replies_pushes": {"event": ("reply", "push")},

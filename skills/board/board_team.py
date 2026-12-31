@@ -82,6 +82,7 @@ import agent
 import board_areas
 import board_private
 import board_close
+import board_conversations
 import board_items
 import board_late
 import board_notes
@@ -104,7 +105,7 @@ LINKS_FILES = (LINKS_FILE, LINKS_FILE + ".tmp")  # the second: of a write that w
 RESTORED_FILE = "team_restored"  # there while a restore's sharing question is not in team_state.json yet
 CACHE_FILE = "team_cache.json"  # in data/; its name in .gitignore matches it there
 TEAM_FILES = (TEAM_FILE, STATE_FILE, OUTBOX_FILE, QUARANTINE_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, RESTORED_FILE, *LINKS_FILES, CACHE_FILE, "team_cards/", "team_cards.json", "team_marks.json")  # the last three: board_shared.py
-FEATURES = "cards,shared,backlog,knowledge"  # announced on the event stream, so the hub sends this board the team event, and those of discussions
+FEATURES = "cards,shared,backlog,knowledge,thread,ended"  # announced on the event stream, so the hub sends this board the team event, those of discussions, the conversation of a note, and who has read an answer
 QUIET_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_QUIET_SECONDS", 5))  # cards go out after this long without a change ...
 COMPARE_LATER_SECONDS = 300  # after a put whose answer was lost: its bytes may reach the hub after a removal of the same card
 MOST_SECONDS = 30          # ... or this long after the first change, whichever comes first
@@ -135,7 +136,7 @@ BLOCKED_BY = "Blocked by "      # + whom: the chat line of a block by the person
 OWN_LABEL = re.compile(r"W\d+(?:\.\d+)?")  # of a card of the person's own
 UNBLOCK_PREFIX = board_waits.UNBLOCK_PREFIX    # + <card id>: the item that says what a blocked card waited on is done
 ASK_PREFIX = "ask-"            # + <note id>: the card for a note that waits and was sent from no card
-THAT_IS_ALL = "That is all"    # the person's press on an answer they need nothing more on
+READ = "Read"                  # the person's press on a colleague's words, which tells them that they were read
 ANSWER_PREFIX = "reply-"       # + <note id>: the item with the answers on the card a note was sent from, or a card of answers
 PARK_FIELDS = ("waitingOn", "due", "atDue", "dueHandled", "parkedBy")  # a park's fields, which Blocked by ends
 FILTER_WORDS = {"any": "any change", "state": "state changes", "decision": "new decisions", "phrase": None, "done": "done only"}
@@ -185,6 +186,14 @@ class Held(Refused):
     def __init__(self, message, held):
         super().__init__(409, message)
         self.held = held
+
+
+class Changed(Refused):
+    """Words were not sent, since somebody they were for is not there any more. `changed`: their names."""
+
+    def __init__(self, message, changed):
+        super().__init__(409, message)
+        self.changed = changed
 
 
 class NotWoken(Refused):
@@ -471,6 +480,7 @@ class TeamLink:
         self.pass_generation = 0
         self.shared = board_shared.SharedCards(self)
         self.late = board_late.Late(self)
+        self.talks = board_conversations.Conversations(self)
         if store is not None:
             store.team_key = self.team_key
             store.on_card_done = self.card_done
@@ -965,7 +975,7 @@ class TeamLink:
         with self.store.lock:
             is_note = entry["path"] == "/api/send"
             track, ask = self.store.get("streams", "track-" + note_id) if is_note else None, self.ask_of_note(note_id)
-            card = self.store.get("streams", entry.get("card") if is_note else "note-" + entry["body"]["noteId"]) if entry.get("card") or not is_note else None
+            card = self.store.get("streams", entry.get("card") or "note-" + entry["body"]["noteId"]) if entry.get("card") or not is_note else None
             wait = self.wait_of(note_id) if is_note else None
             if is_note:
                 to = entry["body"].get("to")
@@ -1289,6 +1299,8 @@ class TeamLink:
             self.on_tracked(event)
         elif kind == "trackers":
             self.on_trackers(event)
+        elif kind == "ended":
+            self.talks.on_ended(event)
         else:
             # A newer hub's event: skipped and counted, not quarantined (the quarantine is for events that fail).
             self.late.skip(event.get("seq"))
@@ -1386,6 +1398,8 @@ class TeamLink:
                     continue
                 if entry["path"] in board_links.PATHS:
                     self.shared.work.answered(entry, status)
+                elif status != 200 and entry.get("mark"):
+                    pass
                 elif status != 200:
                     self.error = "the hub refused a change for good (" + str(status) + "): " + str(answer.get("error"))
                     self.refused(entry, self.error)
@@ -1496,7 +1510,9 @@ class TeamLink:
                     return
             elif asked:
                 self.store.write(asked)  # apart from the line below, which writes the same card
-            card_id = entry.get("card") if path == "/api/send" else "note-" + entry["body"]["noteId"] if path in ("/api/reply", "/api/take", "/api/done") else None
+            card_id = entry.get("card") or ("note-" + entry["body"]["noteId"] if path in ("/api/reply", "/api/take", "/api/done") else None)
+            if self.store.get("talk", "reply-" + entry["clientId"]):  # nobody can read it, and it is no last word
+                self.store.write([{"op": "update", "collection": "talk", "doc_id": "reply-" + entry["clientId"], "data": {"notSent": True}}])
             if card_id and self.store.get("streams", card_id):
                 self.store.write([{"op": "update", "collection": "streams", "doc_id": card_id, "data": touched(at)},
                                   talk(card_id, "board", "update", "Not delivered: " + why, at, doc_id="undelivered-" + entry["clientId"])])
@@ -1517,8 +1533,9 @@ class TeamLink:
         self.store.write([{"op": "set", "collection": "items", "doc_id": wait["id"], "data": item}]
                          + ([{"op": "update", "collection": "streams", "doc_id": card["id"], "data": {"state": "you", "archived": False}}] if back else []))
 
-    def queue(self, path, body, card=None, title=None):
-        """Adds a change to the outbox. `card` is the card a refusal is told on, for a note without a tracking card, and `title` that of the discussion a line is for. The link is asked
+    def queue(self, path, body, card=None, title=None, mark=False):
+        """Adds a change to the outbox. `card` is the card a refusal is told on, for a note without a tracking card, and `title` that of the discussion a line is for. `mark`: it only says that
+        the person read something, and a refusal is told nowhere. The link is asked
         about with the outbox held: a leave marks the board as leaving before it empties the outbox (not_sent), so a change is in
         there by then or is refused."""
         client_id = body.get("clientId") or new_id()
@@ -1526,7 +1543,7 @@ class TeamLink:
 
         def added(outbox):
             self.require_link()
-            return outbox + [dict({"clientId": client_id, "path": path, "body": body}, **({"card": card} if card else {}), **({"title": title} if title else {}))]
+            return outbox + [dict({"clientId": client_id, "path": path, "body": body}, **({"card": card} if card else {}), **({"title": title} if title else {}), **({"mark": True} if mark else {}))]
         self.change_outbox(added)
         self.wake.set()
         return client_id
@@ -2437,8 +2454,11 @@ class TeamLink:
         teammate's shared card the note is about: the hub fills in its label and title, and refuses the note when the
         card is not shared), `title` (that of the card a note from no card gets), and `expects`, what ends the wait: "answer", "done", or "read", which
         makes the note an FYI. The wait is an item on `card` (board_notes.new_wait). A note from no card, or from one that takes no
-        answers (takes_answers), gets a small private card for it (ask_card). An answer to an FYI note comes to its `card` (fyi_answer). `clientId` is the page's id of the press: a second one with it
-        changes nothing. `sendAnyway`: see refuse_secret. `with_note` gives further writes for the same batch, from the note's id and time."""
+        answers (takes_answers), gets a small private card for it (ask_card). An answer comes to its `card`. `clientId` is the page's id of the press: a second one with it
+        changes nothing. `sendAnyway`: see refuse_secret. `with_note` gives further writes for the same batch, from the note's id and time.
+
+        When everybody it is for is in a conversation on `card`, the words go on in the newest such one (board_conversations.write_on), whatever was said of waiting. `first`: the page showed
+        that this is a first note, with the choice whether to wait, so it is one."""
         self.require_link()
         text, to, about, expects = body.get("text"), body.get("to"), body.get("about"), body.get("expects")
         if not isinstance(text, str) or not text.strip() or len(text) > TEXT_MAX:
@@ -2456,11 +2476,14 @@ class TeamLink:
         title, source = first_line(str(body.get("title") or "")), body.get("card")
         note_id, at = body["clientId"].lower() if self.is_press(body.get("clientId")) else new_id(), now_text()
         with self.store.lock:
-            if self.store.get("streams", ASK_PREFIX + note_id) or self.store.get("talk", "sent-" + note_id):
+            if self.store.get("streams", ASK_PREFIX + note_id) or self.store.get("talk", "sent-" + note_id) or self.store.get("talk", "reply-" + note_id):
                 return dict(self.sent_answer(note_id), again=True)
             cards = self.store.docs["streams"]
             if source is not None and source not in cards:
                 raise Refused(404, "no card " + str(source))
+            conv = None if source is None or about is not None or body.get("first") is True else self.talks.newest_with(source, self.chosen(to))
+            if conv is not None:
+                return self.talks.write_on(conv, source, self.chosen(to), dict(body, clientId=note_id), with_note)
             out = self.outgoing(source, dict({"clientId": note_id, "to": to, "text": text, "fyi": fyi}, **({"about": {"member": about["member"], "card": about["card"]}} if about else {})), body)
             recipients = [{"id": m, "name": self.names.get(m, m)} for m in to] if to != "all" else []
             writes, waits_on = [], source
@@ -2472,17 +2495,25 @@ class TeamLink:
                 writes.append({"op": "set", "collection": "items", "doc_id": ANSWER_PREFIX + note_id, "data": wait})
             # The words stand in the chat of the card they were sent from, and of the one that waits.
             for card_id in dict.fromkeys(card for card in (source, waits_on) if card is not None):
-                writes.append(self.sent_line(card_id, note_id, text, fyi, recipients, at, again=card_id != (source or waits_on)))
+                line = self.sent_line(card_id, note_id, text, fyi, recipients, at, again=card_id != (source or waits_on))
+                if card_id == waits_on:  # that card holds the conversation which this note begins
+                    line["data"].update(self.talks.marks(note_id, note_id, recipients, first=True))
+                writes.append(line)
             writes += with_note(note_id, at) if with_note else []
             if fyi:
                 self.remember_fyi({"id": note_id, "to": to, "card": source, "title": board_notes.item_title(text), "at": at})
             self.goes_out(source, out, writes)
         return self.sent_answer(note_id)
 
+    def chosen(self, to):
+        """The ids of those a note goes to, also for "all"."""
+        with self.cache_lock:
+            return [member["id"] for member in self.cache["members"] or [] if member["id"] != (self.team() or {}).get("memberId")] if to == "all" else list(dict.fromkeys(to))
+
     def ask_card(self, card_id, note_id, title, source, at):
         """The writes of the card for a note that waits and has no card to wait on: sent from none, or from one that takes no answers
         (`source`, which the page links to). Small, private and on the team's tab, with the wait on it as on any card. It ends with
-        That is all, and it is a card like any other once the person moves it to a board."""
+        Read, and it is a card like any other once the person moves it to a board."""
         cards = self.store.docs["streams"]
         card = dict({"title": first_line(title), "state": "idle", "private": True, "readAt": at, "order": next_order(cards),
                      "team": dict({"noteId": note_id, "role": "asked"}, **({"sentFrom": source} if source else {}))}, **touched(at))
@@ -2503,7 +2534,7 @@ class TeamLink:
     def sent_answer(self, note_id):
         """What a send answers: the note's id, the card that the board made for it, and the item that waits, or None for each."""
         found = lambda collection, doc_id: doc_id if self.store.get(collection, doc_id) else None
-        return {"note": note_id, "tracking": found("streams", ASK_PREFIX + note_id), "waits": found("items", ANSWER_PREFIX + note_id)}
+        return {"note": note_id, "tracking": found("streams", ASK_PREFIX + note_id), "waits": found("items", ANSWER_PREFIX + note_id) if self.wait_of(note_id) else None}
 
     @staticmethod
     def sent_line(card_id, note_id, text, fyi, recipients, at, again=False):
@@ -2586,8 +2617,7 @@ class TeamLink:
         its ticks may be from a team the board has left. `waits` is the choice the page showed: the person waits for an answer, or it is an FYI. A page from before
         0.45.0 sends none, so the draft's own `fyi` and `expects` say it. "board" sends the note from the ask's card, once: a
         second press finds it sent, and changes nothing. "self" only notes that the person sends it another way, to
-        teammates or to anyone else. `answer`: the page showed the draft as the answer to the colleague's note that the card was made from, so it goes out as
-        `reply` and stands at that note. The ask then closes, unless it has options to choose from (only_to_send), another note, or an answer the
+        teammates or to anyone else. In a conversation on the ask's card it goes on there (`goesOn`), and `first` is as in send. The ask then closes, unless it has options to choose from (only_to_send), another note, or an answer the
         person has begun (`keepOpen`). The page alone calls this, at the person's press."""
         how = body.get("how")
         if how not in ("board", "self"):
@@ -2630,8 +2660,9 @@ class TeamLink:
                 who += board_notes.receivers(draft["to"], members, me)[1]
             who = ", ".join(who)
 
-            answers = how == "board" and body.get("answer") is True
-            if answers and to != [self.sender_to_answer(item.get("stream"))]:
+            # A conversation on the card that everybody chosen is in goes on, unless the page showed that this is a first note, with the choice whether to wait.
+            goes_on = how == "board" and body.get("first") is not True and self.talks.newest_with(item.get("stream"), self.chosen(to)) is not None
+            if body.get("answer") is True and how == "board" and not goes_on:  # a page from before 0.62.0
                 raise Refused(409, "the note this answers is closed by now, or is from somebody else. Look at who gets it")
 
             expects, waits = item.get("expects") if item.get("expects") in board_notes.EXPECTS else None, body.get("waits")
@@ -2647,8 +2678,8 @@ class TeamLink:
 
             def noted(note_id, at):
                 sent = {"at": at, "to": who, "by": how, "noteId": note_id}
-                if answers:
-                    sent["answers"] = True
+                if goes_on:
+                    sent["goesOn"] = True
                 elif how == "board":
                     sent["waits"] = waits
                 fields = {"sent": sent, "sentNotes": (item.get("sentNotes") or []) + [dict(sent, draft=present)]}
@@ -2658,13 +2689,10 @@ class TeamLink:
             if how == "board":
                 # The same press after a crash gives the same id, which the hub takes once. A line with that id is of another ask, deleted since: the words
                 # of a press and what this ask says of it are written together.
-                press = hashlib.sha256((doc["id"] + ":" + str(doc["version"]) + ":" + json.dumps(to) + ":" + text + (":answer" if answers else "")).encode("utf-8")).hexdigest()[:24]
+                press = hashlib.sha256((doc["id"] + ":" + str(doc["version"]) + ":" + json.dumps(to) + ":" + text + (":answer" if goes_on else "")).encode("utf-8")).hexdigest()[:24]
                 while self.store.get("talk", "sent-" + press) or self.store.get("talk", "reply-" + press):
                     press = hashlib.sha256(press.encode("utf-8")).hexdigest()[:24]
-                if answers:
-                    self.reply({"card": item["stream"], "text": text, "clientId": press, "sendAnyway": body.get("sendAnyway")}, noted)
-                else:
-                    self.send(dict(kind, clientId=press, to=to, text=text, card=item["stream"], title=item.get("title"), inTeam=key, sendAnyway=body.get("sendAnyway")), noted)
+                self.send(dict(kind, clientId=press, to=to, text=text, card=item["stream"], title=item.get("title"), inTeam=key, first=not goes_on, sendAnyway=body.get("sendAnyway")), noted)
             else:
                 at = now_text()
                 self.store.write(noted(None, at) + [talk(item["stream"], "you", "note", "I send this " + ("to " + who + " " if who else "") + "myself:\n" + text, at)])
@@ -2678,13 +2706,21 @@ class TeamLink:
         return Refused(409, name + " changed this note, look at it again")
 
     def settled_card(self, item, at):
-        """The write that ends the person's move on the ask's card when nothing else there is open for them: back to its own wait, or idle."""
+        """The write that ends the person's move on the ask's card when nothing else there is open for them: back to its own wait, or idle, or to what it was before a colleague's words
+        brought it back (goesBackTo). Then its state alone changes: its time is shared with the whole team, and nothing happened that they should look at."""
         card = self.store.get("streams", item["data"].get("stream"))
         others = [doc for doc in self.store.docs["items"].values() if doc["id"] != item["id"] and doc["data"].get("stream") == item["data"].get("stream")
                   and doc["data"].get("status") == "open" and doc["data"].get("askedBy") != "you"]
         if card is None or card["data"].get("state") != "you" or others:
             return []
-        return [{"op": "update", "collection": "streams", "doc_id": card["id"], "data": dict({"state": self.at_rest(card), "readAt": at}, **touched(at))}]
+        back = self.goes_back(card)
+        return [{"op": "update", "collection": "streams", "doc_id": card["id"], "data": back or dict({"state": self.at_rest(card), "readAt": at}, **touched(at))}]
+
+    def goes_back(self, card):
+        """The fields that make a card again what it was before a colleague's words brought it back, or None: it was at rest, or its agent got something to do meanwhile."""
+        back = card["data"].get("goesBackTo")
+        works = any(doc["data"].get("stream") == card["id"] and doc["data"].get("status") == "answered" for doc in self.store.docs["items"].values())
+        return dict({"state": "idle"}, **back, goesBackTo=None) if isinstance(back, dict) and not works else None
 
     def at_rest(self, card):
         """The state of a card that is the person's no more: the wait it had beside its ask, blocked by a card or parked until a date, else idle.
@@ -2786,7 +2822,7 @@ class TeamLink:
             files = [file for file in body["files"] if isinstance(file, dict)] if isinstance(body.get("files"), list) else []
             sent = {}
             if with_note:
-                sent = self.pass_on({"card": card_id, "item": card_id, "text": text, "files": files, "clientId": press})
+                sent = self.pass_on({"card": card_id, "item": body["item"] if isinstance(body.get("item"), str) else card_id, "seen": body.get("seen"), "text": text, "files": files, "clientId": press})
             else:  # as the page writes a note from a card's box
                 at, more = now_text(), {"files": files} if files else {}
                 note = {"stream": card_id, "kind": "question", "askedBy": "you", "title": text[:90], "reply": text, "status": "answered", "order": board_waits.order_now(), "repliedAt": at}
@@ -2805,23 +2841,10 @@ class TeamLink:
             return {"owner": entry["session"], "area": entry["name"]}
         return {"owner": body["session"]} if isinstance(body.get("session"), str) and body["session"].strip() else {}
 
-    def sender_to_answer(self, card_id):
-        """The id of the colleague whose note this card was made from, while an answer can still go to that note: the card is the person's and in play,
-        and nobody told the sender that it is done. Else None. The page has the same rule (board.html senderToAnswer)."""
-        card = self.store.get("streams", card_id) if card_id else None
-        team = (card["data"].get("team") if card else None) or {}
-        over = card is None or card["data"].get("archived") or card["data"].get("state") in ("incoming", "done") or team.get("doneSent") or team.get("teamLeft")
-        return None if over or team.get("role") != "recipient" else (team.get("from") or {}).get("id")
-
-    def reply(self, body, with_note=None):
-        """A reply to the sender, or with `all` to the sender and the other recipients. The card stays as it is. `clientId`
-        is the page's id of the press: a second one with it changes nothing, here and on the hub. An FYI note is answered
-        with a note of its own, an FYI too, that names it: a board of 0.41 or older drops an answer to its own FYI note. `with_note` gives further
-        writes for the same batch, from the id of the press and the time, as in send."""
-        card_id, text = body.get("card"), body.get("text")
-        client_id = body["clientId"].lower() if self.is_press(body.get("clientId")) else new_id()
-        if not isinstance(text, str) or not text.strip() or len(text) > TEXT_MAX:
-            raise Refused(400, "text is 1 to " + str(TEXT_MAX) + " characters")
+    def reply(self, body):
+        """The person's words on the card of a note they received, to its sender, or to those named in `to` (board_conversations.write_on). The card stays as it is.
+        `clientId` is the page's id of the press: a second one with it changes nothing, here and on the hub."""
+        card_id = body.get("card")
         self.require_link()
         with self.store.lock:
             card, team = self.recipient_card(card_id)
@@ -2829,29 +2852,16 @@ class TeamLink:
                 raise Refused(409, "a reply goes from a note you received")
             if team.get("teamLeft"):
                 raise Refused(409, OF_A_TEAM_LEFT)
-            item = (self.store.get("items", card_id) or {"data": {}})["data"]
-            named = board_notes.answer_text(str(item.get("title") or card["data"].get("title") or "your note"), text)
-            if team.get("fyi") and len(named) > TEXT_MAX:
-                raise Refused(400, "the reply is too long by " + str(len(named) - TEXT_MAX) + " characters")
-            line_doc = "reply-" + client_id
-            if self.store.get("talk", line_doc):
-                return {"replied": card_id, "again": True}
-            self.refuse_secret([named if team.get("fyi") else text], body)
-            to_all = body.get("all") is True and not team.get("fyi") and len(team.get("to") or []) > 1
-            # The outbox first, as in send.
-            if team.get("fyi"):
-                self.remember_fyi({"id": client_id, "to": [team["from"]["id"]], "card": card_id, "title": board_notes.item_title(named), "at": now_text()})
-                # `answers` names the note to a hub that takes it (0.45.0); another hub, and an older board, go by the first line.
-                self.queue("/api/send", {"clientId": client_id, "to": [team["from"]["id"]], "text": named, "fyi": True, "answers": team["noteId"]}, card=card_id)
-            else:
-                self.queue("/api/reply", {"clientId": client_id, "noteId": team["noteId"], "text": text, "all": to_all})
-            at = now_text()
-            try:
-                self.store.write([talk(card_id, "you", "reply", text, at, to="all" if to_all else team["from"]["name"], doc_id=line_doc)] + (with_note(client_id, at) if with_note else []))
-            except Exception:
-                self.unqueue(client_id)
-                raise
-        return {"replied": card_id}
+            conv = self.talks.of(team["noteId"])
+            answer = self.talks.write_on(conv, card_id, self.named_in(body, team), body)
+        return dict({"replied": card_id}, **{key: answer[key] for key in ("again", "left") if key in answer})
+
+    def named_in(self, body, team):
+        """The ids of those the person's words on the card of a note go to: `to`, the names on the button. A page from before 0.62.0 sends none, and with `all` it showed the people of the note."""
+        if isinstance(body.get("to"), list):
+            return list(dict.fromkeys(one for one in body["to"] if isinstance(one, str)))
+        me = (self.team() or {}).get("memberId")
+        return list(dict.fromkeys([team["from"]["id"]] + ([member["id"] for member in team.get("to") or [] if member["id"] != me] if body.get("all") is True else [])))
 
     def done(self, body):
         """Finishes a note at the person's press: the card moves to done, and the sender is told, with the person's text as the
@@ -2881,7 +2891,7 @@ class TeamLink:
                 return self.track_got_it(track)
             if track and isinstance(track["data"].get("blockedBy"), dict) and is_open(self.store.get("items", UNBLOCK_PREFIX + card_id)):
                 return self.keep_waiting(track)
-            answers = self.note_answers(card_id) if not text and body.get("tell") is not True else []
+            answers = self.note_answers(card_id) if not text and body.get("tell") is not True and not (track and track["data"].get("state") == "incoming") else []
             if answers:
                 return self.read_answers(track, answers)
             card, team = self.recipient_card(card_id)
@@ -2891,46 +2901,84 @@ class TeamLink:
                 return self.reply(body)
             if card["data"].get("state") == "done":
                 raise Refused(409, "the card is done already")
-            waiting = self.store.get("items", card_id)
-            if team["role"] == "answers" and is_open(waiting):
-                writes, left = self.read_replies(waiting, body.get("seen"), now_text())
-                if left:
-                    self.store.write(writes + [talk(card_id, "you", "done", "Got it", now_text())])
-                    return {"done": card_id, "left": left}
+            conv = self.talks.of(team["noteId"]) if not team.get("teamLeft") else None
+            further = self.talks.item(conv, card_id) if conv else None  # what came after the first note, or an answer
+            further = further if is_open(further) else None
+            seen = body.get("seen") if isinstance(body.get("seen"), list) or team["role"] == "answers" else []  # a page that says nothing showed none of it
+            unseen = board_notes.not_shown(further["data"], seen) if further else []
+            tells_read = self.talks.told_read([reply for reply in board_notes.replies_of(further["data"]) if reply not in unseen], unseen) if further and not text else []
+            if team["role"] == "answers" and unseen:
+                writes, left = self.read_replies(further, seen, now_text())
+                self.with_marks(tells_read, writes + [talk(card_id, "you", "done", READ + ".", now_text())])
+                return {"done": card_id, "left": left}
             if text:
                 self.require_link()
                 if team.get("teamLeft"):
                     raise Refused(409, OF_A_TEAM_LEFT)
-                if team["role"] == "recipient":
-                    self.refuse_secret([text], body)
-            linked = self.team() is not None and not self.removed() and not self.leaving() and not team.get("teamLeft")
-            tells = team["role"] == "recipient" and linked and bool(text or not team.get("doneSent"))
-            at = now_text()
-            said = talk(card_id, "you", "answer", text, at, doc_id="reply-" + press if press else None) if text else talk(card_id, "you", "done", "Got it" if team.get("fyi") or team["role"] == "answers" else "Done", at)
+            linked = self.on_this_team() and not team.get("teamLeft")
+            at, changes = now_text(), []
+            if team["role"] == "recipient" and linked and text:
+                # The answer to the note ends it in one change. To several people, or once the conversation went on, the words go as anywhere else, and that the note is done apart from them.
+                sender, to, press = team["from"]["id"], self.named_in(body, team), press or new_id()
+                if sender not in to and not team.get("fyi") and not team.get("doneSent") and not self.talks.has_answered(conv, card_id):
+                    return dict(self.talks.write_on(conv, card_id, to, dict(body, clientId=press)), done=None)  # the one who asked still waits: the note stays
+                self.talks.still_fits(conv, card_id, to)
+                path, change = self.talks.way(conv, card_id, to, text, press)
+                if len(change["text"]) > TEXT_MAX:
+                    raise Refused(400, "the note is too long by " + str(len(change["text"]) - TEXT_MAX) + " characters")
+                self.refuse_secret([change["text"]], body)
+                if to == [sender] and (path == "/api/reply" or not self.talks.has_answered(conv, card_id)):
+                    changes, path = [("/api/done", {"noteId": team["noteId"], "text": text, "clientId": press})], "/api/done"
+                else:
+                    changes = [(path, change)] + ([] if team.get("doneSent") else [("/api/done", {"noteId": team["noteId"], "text": None})])
+                said = self.talks.line_out(conv, card_id, to, text, at, press, path, kind="answer")
+            else:
+                changes = [("/api/done", {"noteId": team["noteId"], "text": None})] if team["role"] == "recipient" and linked and not team.get("doneSent") else []
+                said = talk(card_id, "you", "done", READ + "." if further or team.get("fyi") or team["role"] == "answers" else "Done", at)
+            # Words of another conversation on this card that nobody read yet keep it with the person, and it is finished once they have (goes_back).
+            others = [doc for doc in self.note_answers(card_id) if not further or doc["id"] != further["id"]]
+            ends = {"state": card["data"]["state"]} if unseen else {"state": "you", "goesBackTo": {"state": "done"}} if others else {"state": "done"}
             writes = [{"op": "update", "collection": "streams", "doc_id": card_id,
-                       "data": dict({"state": "done", "readAt": at}, **({"team": {"doneSent": True}} if tells else {}), **touched(at))}, said]
-            if is_open(self.store.get("items", card_id)):
+                       "data": dict(ends, readAt=at, **({"team": {"doneSent": True}} if changes else {}), **touched(at))}, said]
+            if is_open(self.store.get("items", card_id)) and not (further and further["id"] == card_id):
                 writes += close_note(card_id, text or "Done", at)
+            if further:
+                writes += self.read_replies(further, seen, at, "Wrote back" if text else READ)[0]
             for doc in self.store.docs["items"].values():  # the session's own Finished on the card
                 if doc["data"].get("stream") == card_id and board_items.is_finish_ask(doc["data"]) and is_open(doc):
                     writes.append({"op": "update", "collection": "items", "doc_id": doc["id"], "data": {"status": "closed", "choice": board_items.READ, "repliedAt": at, "seenAt": at}})
-            if tells:  # the outbox first, as in send
-                self.queue("/api/done", dict({"noteId": team["noteId"], "text": text}, **({"clientId": press} if press else {})))
+            self.with_marks(tells_read, writes, changes)
+        return dict({"done": card_id}, **({"left": len(unseen)} if unseen else {}))
+
+    def with_marks(self, marks, writes, changes=()):
+        """Queues what the person wrote (`changes`), and that they have read a colleague's words (`marks`, board_conversations.told_read), and then writes what the board shows of it: the outbox
+        first, as in send. A mark that the server does not take is nothing the person has to know of."""
+        queued = []
+        try:
+            for path, body in changes:
+                queued.append(self.queue(path, body, card=writes[0]["doc_id"] if writes[0]["collection"] == "streams" else None))
+            for path, body in marks:
+                queued.append(self.queue(path, body, mark=True))
             self.store.write(writes)
-        return {"done": card_id}
+        except Exception:
+            for client_id in queued:
+                self.unqueue(client_id)
+            raise
 
     def note_answers(self, card_id, item_id=None):
         """The open items on a card that hold answers to FYI notes sent from it: the one named, or all of them."""
         return [doc for doc in self.store.docs["items"].values() if doc["data"].get("stream") == card_id and doc["id"] != card_id and doc["id"].startswith(ANSWER_PREFIX)
                 and is_open(doc) and item_id in (None, doc["id"])]
 
-    def read_answers(self, card, answers, seen=None, word=THAT_IS_ALL, say=True):
-        """That is all, on the answers that came to a card: they close, and a wait goes on while others owe an answer. A card they brought to the person goes back to what it was when
-        nothing else there is open for them: done when its session had finished it and the person pressed Read, else at_rest."""
-        at, writes, left = now_text(), [], 0
+    def read_answers(self, card, answers, seen=None, word=READ, say=True):
+        """Read, on the words that came to a card: they close, their writers hear that they were read, and a wait goes on while others owe an answer. A card they brought to the person goes
+        back to what it was when nothing else there is open for them: done when it was finished (goes_back), or when its session had finished it and the person pressed Read, else at_rest."""
+        at, writes, left, marks = now_text(), [], 0, []
         for item in answers:
-            note = item["data"].get("note")
-            if note and board_notes.goes_on(note) and not board_notes.not_shown(item["data"], seen):
+            note, unseen = item["data"].get("note"), board_notes.not_shown(item["data"], seen)
+            if word == READ and self.on_this_team():
+                marks += self.talks.told_read([reply for reply in board_notes.replies_of(item["data"]) if reply not in unseen], unseen)
+            if note and board_notes.goes_on(note) and not unseen:
                 writes.append({"op": "set", "collection": "items", "doc_id": item["id"], "data": board_notes.waiting_item(card["id"], dict(note, quiet=None), note["sentAt"])})
                 continue
             read, more = self.read_replies(item, seen, at, word)
@@ -2941,11 +2989,15 @@ class TeamLink:
             asks = [doc["data"] for doc in mine if not board_items.is_teammates(doc["data"])]
             last = max(asks, key=lambda item: item.get("n") or 0, default={})
             finished = board_items.is_finish_ask(last) and last.get("choice") == board_items.READ
-            writes.append({"op": "update", "collection": "streams", "doc_id": card["id"], "data": dict({"state": "done"}, readAt=at) if finished else {"state": self.at_rest(card)}})
-        if word == THAT_IS_ALL and not left and not any(write["op"] == "set" for write in writes):  # a "set" is a wait that goes on
+            writes.append({"op": "update", "collection": "streams", "doc_id": card["id"], "data": self.goes_back(card) or (dict({"state": "done"}, readAt=at) if finished else {"state": self.at_rest(card)})})
+        if word == READ and not left and not any(write["op"] == "set" for write in writes):  # a "set" is a wait that goes on
             writes = one_update_each(writes + self.ask_is_over(card, ids))
-        self.store.write(writes + ([talk(card["id"], "you", "done", word + ".", at)] if say else []))
+        self.with_marks(marks, writes + ([talk(card["id"], "you", "done", word + ".", at)] if say else []))
         return {"done": card["id"], "left": left}
+
+    def on_this_team(self):
+        """Whether something can go to the team now."""
+        return self.team() is not None and not self.removed() and not self.leaving()
 
     def card_done(self, doc):
         """Called by the store when a card enters done, through any write: the cards the person blocked by it wake. A note
@@ -3304,21 +3356,36 @@ class TeamLink:
         card_id = "note-" + note["id"]
         with self.store.lock:
             if self.store.get("streams", card_id) or self.store.get("talk", line_id(event)):
-                return  # applied before: as a card, or as an answer on another one, which the person may have read since
+                return  # applied before: as a card, or on the card of its conversation, which the person may have read since
             track = self.linked_track(note)
             if track is not None:
                 line = talk(None, "team", "reply", note["text"], note["at"], by=note["from"], doc_id=line_id(event))
                 self.answer_on_track(track, note["from"], "reply", note["text"], line, now_text())
                 return
-            wait = self.linked_wait(note)
-            if wait is not None and self.answer_on_wait(wait, note["from"], "reply", talk(None, "team", "reply", note["text"], note["at"], by=note["from"], doc_id=line_id(event))):
-                return
-            if self.fyi_answered_by(note, event):
-                return
+            wait, conv, source = self.linked_wait(note), note["id"], None
+            earlier = [wait["data"]["note"]["ids"][0]] if wait else self.notes_before(note)
+            words = note["text"] if wait or not earlier else board_notes.further_words(note["text"])
+            line = talk(None, "team", "note", words, note["at"], by=note["from"], doc_id=line_id(event))
+            line["data"]["noteId"] = note["id"]
+            for earlier_id in earlier:
+                track = self.store.get("streams", "track-" + earlier_id)
+                if track is not None:
+                    line["data"].update(kind="reply")
+                    self.answer_on_track(track, note["from"], "reply", words, line, now_text())
+                    return
+                found = self.talks.find(earlier_id)
+                if found and not self.talks.moved_to_team(found[1]):
+                    self.talks.arrive(*found, note["from"], line, others=note["to"])
+                    return
+                if found:
+                    conv, source = found
+                elif conv == note["id"]:
+                    conv = self.talks.of(earlier_id)
+            # The first note of a conversation, or a further one whose card is gone: from now on this card holds it.
             cards = self.store.docs["streams"]
             at = now_text()
-            card = dict({"title": "From " + note["from"]["name"] + ": " + first_line(note["text"]), "state": "incoming",
-                         "team": {"noteId": note["id"], "role": "recipient", "from": note["from"], "to": note["to"], "fyi": note["fyi"], "passedOn": None},
+            card = dict({"title": "From " + note["from"]["name"] + ": " + first_line(words), "state": "incoming",
+                         "team": {"noteId": note["id"], "role": "recipient", "from": note["from"], "to": note["to"], "fyi": note["fyi"], "passedOn": None, **({"sentFrom": source} if source else {})},
                          "order": next_order(cards)}, **touched(at))
             about = note.get("about")
             if isinstance(about, dict):
@@ -3332,60 +3399,26 @@ class TeamLink:
                 card["team"]["area"] = note["area"].strip()[:board_share.AREA_MAX]
             card["team"]["theirs"] = {"title": card["title"]}  # the sender's words on the card, for board_passed.py
             counter = self.number(card, None)
-            item = {"stream": card_id, "kind": "team", "askedBy": "team", "by": note["from"], "title": board_notes.item_title(note["text"]),
-                    "blocks": [{"t": "p", "v": note["text"]}], "status": "open", "order": 1, "fyi": note["fyi"], "at": note["at"], "pushedAt": None, "passedOn": None}
+            item = {"stream": card_id, "kind": "team", "askedBy": "team", "by": note["from"], "title": board_notes.item_title(words),
+                    "blocks": [{"t": "p", "v": words}], "status": "open", "order": 1, "fyi": note["fyi"], "at": note["at"], "pushedAt": None, "passedOn": None}
+            line["data"].update(stream=card_id, **self.talks.marks(conv, note["id"], note["to"], first=conv == note["id"]))
             self.store.write(counter + [{"op": "set", "collection": "streams", "doc_id": card_id, "data": card},
-                                        {"op": "set", "collection": "items", "doc_id": card_id, "data": item},
-                                        talk(card_id, "team", "note", note["text"], note["at"], by=note["from"], doc_id=line_id(event))])
+                                        {"op": "set", "collection": "items", "doc_id": card_id, "data": item}, line])
 
-    def fyi_answered_by(self, note, event):
-        """Whether an FYI note answers one the person sent, and went to where that one's answers belong: its words, without the
-        name they start with. Else the note gets a card of its own."""
-        if note.get("fyi") is not True or note.get("about") is not None:
-            return False
-        note_id, title = self.fyi_answered(note)
-        if note_id is None:
-            return False
-        words = board_notes.answered_words(title, note["text"]) or note["text"]
-        line, at = talk(None, "team", "reply", words, note["at"], by=note["from"], doc_id=line_id(event)), now_text()
-        track = self.store.get("streams", "track-" + note_id)
-        if track is not None:
-            self.answer_on_track(track, note["from"], "reply", words, line, at)
-            return True
-        return self.fyi_answer(note_id, note["from"], line, at)
+    def notes_before(self, note):
+        """The ids of the notes this one goes on from: the first of its conversation, and the one it answers. A hub, or a board, from before says less (fyi_answered)."""
+        if note.get("about") is not None:
+            return []
+        named = [note[field] for field in ("thread", "answers") if isinstance(note.get(field), str)]
+        return named or [found for found in [self.fyi_answered(note)] if found and note.get("fyi") is True]
 
     def fyi_answered(self, note):
-        """(the id of the person's FYI note this one answers, its title), or (None, ""). A hub since 0.45.0 names the note
-        (`answers`). Else it is found by the title the answer starts with, among the notes that went to the writer, and only when
-        all of that title belong to the same card: a guess could put a teammate's words on a card they are not about."""
-        sent = self.fyis_sent()
-        if isinstance(note.get("answers"), str):
-            entry = next((entry for entry in sent if entry.get("id") == note["answers"]), None)
-            line = self.store.get("talk", "sent-" + note["answers"])  # of a note from before 0.45.0
-            return note["answers"], entry["title"] if entry else board_notes.item_title(str(line["data"].get("text")).split(": ", 1)[-1]) if line else ""
+        """The id of the person's FYI note this one answers, for one that does not name it, or None. It is found by the title the answer starts with, among the notes that went
+        to the writer, and only when all of that title belong to the same card: a guess could put a teammate's words on a card they are not about."""
         writer = note["from"]["id"]
-        found = [entry for entry in sent if (entry.get("to") == "all" or writer in (entry.get("to") or [])) and board_notes.answered_words(str(entry.get("title")), note["text"]) is not None]
+        found = [entry for entry in self.fyis_sent() if (entry.get("to") == "all" or writer in (entry.get("to") or [])) and board_notes.answered_words(str(entry.get("title")), note["text"]) is not None]
         homes = {"track-" + entry["id"] if self.store.get("streams", "track-" + entry["id"]) else entry.get("card") for entry in found}
-        if len(homes) != 1 or None in homes:
-            return None, ""
-        return found[-1]["id"], found[-1]["title"]
-
-    def fyi_answer(self, note_id, member, line, at):
-        """An answer to an FYI note comes to the card the note was sent from, as an open item with Got it: an idle card is the
-        person's again, any other keeps its state, since it runs or waits for something else. False when there is no such card any
-        more, or it is done or archived: the answer then gets a card of its own."""
-        sent = self.line_of_sent(note_id)
-        card = self.store.get("streams", sent["data"].get("stream")) if sent else None
-        if card is None or card["data"].get("archived") or card["data"].get("state") in ("done", "incoming") or not board_waits.is_ordinary(card):
-            return False
-        if self.store.get("talk", line["doc_id"]) or self.said_before(card["id"], line["data"], line["doc_id"]):
-            return True
-        line["data"]["stream"] = card["id"]
-        # Nothing on the card itself says so but its state: its news and its time are shared with the whole team.
-        state = [{"op": "update", "collection": "streams", "doc_id": card["id"], "data": {"state": "you"}}] if (card["data"].get("state") or "idle") == "idle" else []
-        self.store.write(state + [
-                          {"op": "set", "collection": "items", "doc_id": ANSWER_PREFIX + note_id, "data": self.answer_item(ANSWER_PREFIX + note_id, card["id"], member, line, fyi=True)}, line])
-        return True
+        return found[-1]["id"] if len(homes) == 1 and None not in homes else None
 
     def line_of_sent(self, note_id):
         """The chat line of a note of the person's, on the card it went out from, or None. Words back on an FYI are a note too (reply)."""
@@ -3395,7 +3428,7 @@ class TeamLink:
         """The open item for a teammate's words on the person's note, with those before it that the person has not read."""
         held = self.store.get("items", item_id)
         said = line["data"]
-        reply = {"id": line["doc_id"], "by": {"id": member["id"], "name": member["name"]}, "at": said["at"], "text": said["text"], "title": title or member["name"] + " replied",
+        reply = {"id": line["doc_id"], "by": {"id": member["id"], "name": member["name"]}, "at": said["at"], "text": said["text"], "title": title or "New from " + member["name"],
                  "passedOn": None}
         return dict({"stream": card_id, "kind": "team", "askedBy": "team", "status": "open", "order": 1, "pushedAt": None, "passedOn": None}, **fields,
                     **board_notes.showing(board_notes.replies_of(held["data"] if held else None) + [reply]))
@@ -3405,8 +3438,11 @@ class TeamLink:
         that came just before the press stays open, alone."""
         left = board_notes.not_shown(item["data"], seen)
         if left:
-            return [{"op": "update", "collection": "items", "doc_id": item["id"], "data": board_notes.showing(left)}], len(left)
-        return close_note(item["id"], word, at), 0
+            return [{"op": "update", "collection": "items", "doc_id": item["id"], "data": dict(board_notes.showing(left), **({"undo": None} if item["data"].get("undo") else {}))}], len(left)
+        writes = close_note(item["id"], word, at)
+        if item["data"].get("undo"):
+            writes[0]["data"]["undo"] = None
+        return writes, 0
 
     def linked_track(self, note):
         """The tracking card an FYI note about one of the person's cards answers, or None: the one tracking card under
@@ -3432,6 +3468,9 @@ class TeamLink:
         """The hub's answer to a send names the recipients: the wait or the tracking card gets their names (and, for "all",
         learns who they are)."""
         with self.store.lock:
+            for line in self.talks.lines(note_id):  # a first note to everyone: now it is known who that is
+                if to and line["data"]["noteId"] == note_id and line["data"]["who"] == "you":
+                    self.store.write([{"op": "update", "collection": "talk", "doc_id": line["id"], "data": {"with": [{"id": member["id"], "name": member["name"]} for member in to]}}])
             wait = self.wait_of(note_id)
             if wait is not None:
                 note = wait["data"]["note"]
@@ -3468,31 +3507,40 @@ class TeamLink:
             self.store.write([{"op": "update", "collection": "streams", "doc_id": card["id"], "data": fields}])
 
     def on_answer(self, event, member, kind, text):
-        """A reply or a status from a teammate: on the tracking card when there is one, on the card that waits for it (answer_on_wait),
-        on the note card of a co-recipient (reply to all), on the card an FYI note was sent from (fyi_answer), else on a small card of
-        answers. A take without a wait, and a done without words on an FYI note, are not shown."""
+        """A reply or a status from a teammate. Words go to the card that holds the conversation (board_conversations.arrive), on the board of whoever wrote the note and of all who got
+        it, or to a card of a note from before 0.55.0 (answer_on_track). When no card here has it, they get a small one (answers_card). Without words, a sign counts for the wait
+        (answer_on_wait), and a done says that they have read a further word. A done on a first FYI note, and a take that nobody waits for, are not shown."""
         note_id, at = event["noteId"], now_text()
-        line_text = {"reply": text, "taken": "Took it", "done": text or "Done", "left": "Left the team"}[kind]
-        line = talk(None, "team", "reply" if kind == "reply" else kind, line_text, event.get("at") or at, by=member, doc_id=line_id(event))
+        words = kind == "reply" or (kind == "done" and bool(text))
+        line = talk(None, "team", "reply" if kind == "reply" else kind, {"reply": text, "taken": "Took it", "done": text or "Done", "left": "Left the team"}[kind], event.get("at") or at, by=member, doc_id=line_id(event))
+        line["data"]["noteId"] = note_id
         with self.store.lock:
             if self.store.get("talk", line["doc_id"]):
                 return  # applied before
             track = self.store.get("streams", "track-" + note_id)
-            mine = self.store.get("streams", "note-" + note_id)
-            wait = self.wait_of(note_id) if track is None and not event.get("fyi") else None
-            if kind == "reply" and self.said_before(wait["data"]["stream"] if wait else (track or mine or {"id": "reply-" + note_id})["id"], line["data"], line["doc_id"]):
-                return
             if track is not None:
-                self.answer_on_track(track, member, kind, text, line, at)
-            elif wait is not None and self.answer_on_wait(wait, member, kind, line, text, note_id):
-                pass
-            elif mine is not None:
-                line["data"]["stream"] = mine["id"]
-                self.store.write([{"op": "update", "collection": "streams", "doc_id": mine["id"], "data": touched(at)}, line])
-            elif event.get("fyi") and kind in ("reply", "done") and text and self.fyi_answer(note_id, member, line, at):
-                pass
-            elif kind in ("reply", "done") and (text or not event.get("fyi")):
-                self.answers_card(note_id, member, line, at)
+                if kind != "reply" or not self.said_before(track["id"], line["data"], line["doc_id"]):
+                    self.answer_on_track(track, member, kind, text, line, at)
+                return
+            found, source = self.talks.find(note_id), None
+            if found and self.talks.moved_to_team(found[1]):
+                found, source = None, found[1]
+            if kind == "reply" and self.said_before(found[1] if found else ANSWER_PREFIX + note_id, line["data"], line["doc_id"]):
+                return
+            if found is None:
+                if words or (kind == "done" and not event.get("fyi")):
+                    self.answers_card(note_id, member, line, at, source)
+                return
+            wait = self.wait_of(note_id)
+            if words:
+                had = [one for one in self.talks.had(*found, note_id) if one["id"] != member["id"]] if kind == "reply" and event.get("all") is True else []
+                self.talks.arrive(*found, member, line, others=had)
+            elif wait is not None:
+                self.answer_on_wait(wait, member, kind, line, note_id)
+            elif kind == "done" and event.get("fyi"):
+                self.talks.note_was_read(found[0], note_id, member, line["data"]["at"])
+            elif kind == "done":  # a session sent the note without a wait, and the person hears how it ended all the same
+                self.talks.arrive(*found, member, line)
 
     def said_before(self, card_id, line, line_doc):
         """Whether the same words of the same person came on this note SAME_REPLY_SECONDS ago at most: a board of 0.42.0 or
@@ -3531,47 +3579,39 @@ class TeamLink:
                  and board_notes.goes_on(doc["data"]["note"]) and any(member["id"] == sender for member in board_notes.still_owe(doc["data"]["note"]))]
         return found[0] if len(found) == 1 else None
 
-    def answer_on_wait(self, wait, member, kind, line, text=None, note_id=None):
-        """A teammate's sign on the card that waits for it. An answer turns the wait into an ask, with every answer the person has not read
-        yet, oldest first. A take is only noted. So is one who ends without a word, but when nobody else owes an answer: then the board
-        asks, in its own words, since the person still waits. The card's own fields stay as they are: its news and its time are shared
-        with the whole team, and it stands under You for its open ask alone. False for an answer that cannot come to the card any more: it gets a card
-        of its own. `note_id`: the note it is a sign on. Once the person wrote again, the wait is for an answer to that later note (`asked`), and one who
-        closes an earlier note without a word ends nothing: only the chat has it."""
-        note, at = wait["data"]["note"], line["data"]["at"]
-        words = kind == "reply" or (kind == "done" and bool(text))
-        here = self.takes_answers(self.store.get("streams", wait["data"]["stream"]))
-        before = note["status"].get(member["id"]) or board_notes.no_sign(member["name"])
-        entry = dict(before, name=member["name"])
-        if kind == "done" and not words and before.get("asked") not in (None, note_id):
-            line["data"]["stream"] = wait["data"]["stream"]
-            self.store.write([line])
-            return True
+    @staticmethod
+    def signed(note, member, kind, words, at):
+        """The note of a wait with a teammate's sign on it: they took it, answered, marked it done, or left."""
+        entry = dict(note["status"].get(member["id"]) or board_notes.no_sign(member["name"]), name=member["name"])
         if kind == "taken":
             entry.update(taken=True, takenAt=entry.get("takenAt") or at)
         elif kind == "left":
             entry["left"] = True
         else:
-            entry.update(answered=entry["answered"] or words, done=entry["done"] or kind == "done")
+            entry.update(answered=entry["answered"] or bool(words), done=entry["done"] or kind == "done")
         known = note["to"] if any(one["id"] == member["id"] for one in note["to"]) else note["to"] + [{"id": member["id"], "name": member["name"]}]
-        note = dict(note, to=known, status=dict(note["status"], **{member["id"]: entry}), lastSign=now_text(), onItsWay=None)
-        if words and not here:  # the card can be opened again, and must not wait for what came
-            waits = wait["data"].get("status") == board_notes.WAITING and not board_notes.goes_on(note)
-            self.write_wait(dict(wait, data=self.closed_wait(wait["data"], note, "The answer has a card of its own", now_text())) if waits else wait, note)
-            return False
+        return dict(note, to=known, status=dict(note["status"], **{member["id"]: entry}), lastSign=now_text(), onItsWay=None)
+
+    def answer_on_wait(self, wait, member, kind, line, note_id):
+        """A teammate's sign without words, on the card that waits for them. It is only noted, but when nobody else owes an answer: then the board asks, in its own words, since the person
+        still waits. The card's own fields stay as they are: its news and its time are shared with the whole team, and it stands under You for its open ask alone. `note_id`: the note
+        it is a sign on. Before 0.62.0 a further word could wait too (`asked`), and one who closes an earlier note without a word then ends nothing: only the chat has it."""
+        note = wait["data"]["note"]
+        here = self.takes_answers(self.store.get("streams", wait["data"]["stream"]))
+        before = note["status"].get(member["id"]) or board_notes.no_sign(member["name"])
         line["data"]["stream"] = wait["data"]["stream"]
-        unread = board_notes.replies_of(wait["data"])
-        if words:
-            item = self.answer_item(wait["id"], wait["data"]["stream"], member, line, title=member["name"] + " answered", note=dict(note, quiet=None, refused=None))
-        elif unread or note.get("stopped") or not here or (board_notes.is_over(note, before) and not board_notes.goes_on(note)):
+        if kind == "done" and before.get("asked") not in (None, note_id):
+            self.store.write([line])
+            return
+        note = self.signed(note, member, kind, None, line["data"]["at"])
+        if board_notes.replies_of(wait["data"]) or note.get("stopped") or not here or (board_notes.is_over(note, before) and not board_notes.goes_on(note)):
             self.write_wait(wait, note, line)  # nothing to show: a Done after the answer, for one, is no news
-            return True
-        elif board_notes.goes_on(note):
+            return
+        if board_notes.goes_on(note):
             item = board_notes.waiting_item(wait["data"]["stream"], dict(note, quiet=None), note["sentAt"])
         else:
-            item = self.boards_ask(wait, note, member["name"] + (" left the team, without an answer" if kind == "left" else " marked it as done" + ("" if entry["answered"] else ", without a reply")))
+            item = self.boards_ask(wait, note, member["name"] + (" left the team, without an answer" if kind == "left" else " marked it as done" + ("" if note["status"][member["id"]]["answered"] else ", without a reply")))
         self.store.write([{"op": "set", "collection": "items", "doc_id": wait["id"], "data": item}, line])
-        return True
 
     @staticmethod
     def boards_ask(wait, note, title, blocks=()):
@@ -3633,68 +3673,47 @@ class TeamLink:
         return dict(data, status="closed", reply=reply, repliedAt=at, note=note)
 
     def writeback(self, body):
-        """Write back on an answer, and Write again on a wait: {card, item, text, waits, to, seen, clientId, sendAnyway}. A note of its own for the hub, which
-        names the first one by its first line. `to` is whom the form named (writes_to), `seen` the answers it stood under. One that came meanwhile stays, unread, and so do those of anybody it does not go to. The same
-        item goes on waiting, for them (`waits`) and for whoever still owes an answer. An answer to an FYI note has no wait yet, and gets one."""
+        """The person's further word in the conversation that `item` (reply-<its id>) names: {card, item, text, to, seen, clientId, sendAnyway}. The item itself is there only when a colleague's words
+        came to the card, or are waited for. `to` is whom the form named (writes_to), `seen` the words it stood under: see board_conversations.write_on. When nobody got the first note, this is it."""
         self.require_link()
-        text, waits = body.get("text"), body.get("waits") is not False
+        text = body.get("text")
         if not isinstance(text, str) or not text.strip():
             raise Refused(400, "text is 1 to " + str(TEXT_MAX) + " characters")
         with self.store.lock:
-            note_id, at = body["clientId"].lower() if self.is_press(body.get("clientId")) else new_id(), now_text()
-            if self.store.get("talk", "sent-" + note_id):
-                return dict(self.sent_answer(note_id), again=True)
-            held = self.store.get("items", body.get("item")) if isinstance(body.get("item"), str) else None
             card = self.store.get("streams", body.get("card")) if isinstance(body.get("card"), str) else None
-            if held is None or held["data"].get("stream") != body.get("card") or held["data"].get("status") not in ("open", board_notes.WAITING) or not board_items.is_teammates(held["data"]) \
-                    or not held["id"].startswith(ANSWER_PREFIX) or not self.takes_answers(card):
-                raise Refused(409, "there is nothing to write back to here any more")
-            data = held["data"]
-            note = data.get("note") or {"ids": [], "to": [], "all": False, "expects": "answer", "title": self.title_of_fyi(held["id"]), "sentAt": at, "status": {}}
-            if note.get("teamLeft"):
+            conv = body["item"][len(ANSWER_PREFIX):] if isinstance(body.get("item"), str) and body["item"].startswith(ANSWER_PREFIX) else None
+            press = body["clientId"].lower() if self.is_press(body.get("clientId")) else new_id()
+            if self.store.get("talk", "sent-" + press) or self.store.get("talk", "reply-" + press):
+                return dict(self.sent_answer(press), again=True)
+            held = self.store.get("items", body["item"]) if conv else None
+            if held and (held["data"].get("note") or {}).get("teamLeft"):
                 raise Refused(409, OF_A_TEAM_LEFT)
-            # Without `seen` the page showed no answer: one that is there came meanwhile, and stays.
-            left = board_notes.not_shown(data, body["seen"] if isinstance(body.get("seen"), list) else [])
-            read = [reply for reply in board_notes.replies_of(data) if reply not in left]
-            to = self.writes_to(body, note, read)
-            # Writing to one of them leaves what the others answered as it is, unread.
-            ids = {member["id"] for member in to}
-            left = [reply for reply in board_notes.replies_of(data) if reply in left or (reply.get("by") or {}).get("id") not in ids]
-            words = board_notes.answer_text(note["title"], text)
-            if len(words) > TEXT_MAX:
-                raise Refused(400, "the note is too long by " + str(len(words) - TEXT_MAX) + " characters")
-            out = self.outgoing(card["id"], {"clientId": note_id, "to": [member["id"] for member in to], "text": words, "fyi": not waits}, body)
-
-            # The wait changes for those it goes to alone, and for them to what the person chose.
-            before = {member["id"]: note["status"].get(member["id"]) for member in to}
-            signs = {member["id"]: dict(board_notes.no_sign(member["name"]), expects="answer", asked=note_id) if waits else dict(before[member["id"]] or board_notes.no_sign(member["name"]), expects="nothing") for member in to}
-            note = dict(note, to=list({member["id"]: member for member in note["to"] + to}.values()), status=dict(note["status"], **signs), quiet=None)
-            if waits:
-                note.update(ids=note["ids"] + [note_id], lastSign=at, onItsWay=True, stopped=None, refused=None, before={"id": note_id, "status": before})
-            else:
-                self.remember_fyi({"id": note_id, "to": [member["id"] for member in to], "card": card["id"], "title": board_notes.item_title(words), "at": at})
-            kept = {"note": note} if waits or data.get("note") else {}  # an FYI answered with an FYI: nobody waits
-            if left:
-                after = dict(data, **kept, **board_notes.showing(left))
-            elif kept and board_notes.goes_on(note):
-                after = board_notes.waiting_item(card["id"], note, note["sentAt"])
-            else:
-                after = dict(data, status="closed", reply="Wrote back", repliedAt=at, **kept)
-            self.goes_out(card["id"], out,
-                          [{"op": "set", "collection": "items", "doc_id": held["id"], "data": after}, self.sent_line(card["id"], note_id, text, not waits, to, at)] + ([] if left else self.settled_card(held, at) + (self.ask_is_over(card, {held["id"]}) if after["status"] == "closed" else [])))
-        return dict(self.sent_answer(note_id), waits=held["id"] if waits else None, left=len(left))
+            if card is None or conv is None:
+                raise Refused(409, "there is nothing to write back to here any more")
+            if self.talks.never_went_out(conv, card["id"]):
+                over = [{"op": "set", "collection": "items", "doc_id": held["id"], "data": self.closed_wait(held["data"], dict(held["data"]["note"], stopped=True), "Wrote again", now_text())}]
+                to = self.writes_to(body, held["data"]["note"], [])
+                return self.send({"card": card["id"], "to": to, "text": text, "expects": "answer", "clientId": press, "first": True, "sendAnyway": body.get("sendAnyway")}, lambda note_id, at: over)
+            if conv not in self.talks.on_card(card["id"]):
+                raise Refused(409, "there is nothing to write back to here any more")
+            item = self.talks.item(conv, card["id"])
+            seen = body["seen"] if isinstance(body.get("seen"), list) else []
+            read = [reply for reply in board_notes.replies_of(item["data"]) if reply not in board_notes.not_shown(item["data"], seen)] if item else []
+            note = (item["data"].get("note") if item else None) or {"to": [], "status": {}}
+            people = [{"id": member, "name": name} for member, name in self.talks.people(conv, card["id"]).items()]
+            to = self.writes_to(body, dict(note, to=people), read)
+            answer = self.talks.write_on(conv, card["id"], to, dict(body, clientId=press))
+        return dict(answer, left=answer.get("left", 0))
 
     @staticmethod
     def writes_to(body, note, read):
-        """Whom a Write back or a Write again goes to: those the form named (`to`, ids), else those whose answers it was written under, else those who owe one."""
+        """The ids of those a further word goes to: those the form named (`to`, ids), and without that the one colleague there is."""
         known = {**{member["id"]: member for member in note["to"]}, **{reply["by"]["id"]: {"id": reply["by"]["id"], "name": reply["by"]["name"]} for reply in read}}
         if isinstance(body.get("to"), list):
-            to = [known[member] for member in dict.fromkeys(member for member in body["to"] if isinstance(member, str)) if member in known]
-        else:
-            to = list({reply["by"]["id"]: known[reply["by"]["id"]] for reply in read}.values()) or board_notes.still_owe(note) or note["to"]
-        if not to:
-            raise Refused(409, "the team's server has not said yet who got the first note" if not known else "none of these people is part of this exchange")
-        return to
+            return list(dict.fromkeys(member for member in body["to"] if isinstance(member, str)))  # whether they are there, board_conversations.still_fits asks
+        if len(known) != 1:
+            raise Refused(409, "the team's server has not said yet who got the first note" if not known else "say who gets it: `to`, a list of member ids")
+        return list(known)
 
     def title_of_fyi(self, item_id):
         """The title of the person's FYI note that this item holds the answers to."""
@@ -3749,6 +3768,12 @@ class TeamLink:
         replies = [reply["id"] for reply in board_notes.replies_of(dict(item["data"], status="open")) if reply.get("id")]
         if item["data"].get("replies"):
             return [key for key in replies if not isinstance(seen, list) or key in seen]
+        # The note a card was made from: by its id, since a further word can have come within the same second.
+        note_id = ((self.store.get("streams", card_id) or {"data": {}})["data"].get("team") or {}).get("noteId")
+        own = [line["id"] for line in self.store.docs["talk"].values() if item["id"] == card_id and line["data"].get("stream") == card_id and line["data"].get("who") == "team" and line["data"].get("noteId") == note_id
+               and line["data"].get("kind") == "note"]
+        if own:
+            return own
         return [line["id"] for line in self.store.docs["talk"].values() if line["data"].get("stream") == card_id and line["data"].get("who") == "team"
                 and line["data"].get("at") == item["data"].get("at") and (line["data"].get("by") or {}).get("id") == (item["data"].get("by") or {}).get("id")]
 
@@ -3815,24 +3840,22 @@ class TeamLink:
         self.store.write(writes + [talk(card["id"], "you", "done", "Got it", at)])
         return {"done": card["id"], "left": left}
 
-    def answers_card(self, note_id, member, line, at):
-        """The small incoming card a reply or an answer lands on when the sender kept no tracking card. A later
-        answer to the same note reopens it with one more line and one more Got it."""
-        card_id = "reply-" + note_id
+    def answers_card(self, note_id, member, line, at, source=None):
+        """The small incoming card that words land on when no card here has their conversation. It holds it from then on. `source`: the card that had it and went to the team's
+        backlog, which the page links to."""
+        conv = self.talks.of(note_id)
+        card_id = "reply-" + conv
         card = self.store.get("streams", card_id)
         writes = []
         fields = dict({"state": "incoming", "archived": False}, **touched(at))
         if card is None:
-            sent = self.wait_of(note_id) or self.line_of_sent(note_id)
-            source = {"sentFrom": sent["data"]["stream"]} if sent and self.store.get("streams", sent["data"].get("stream")) else {}  # the finished card, which the page links to
-            fields.update(title="Answer from " + member["name"], team=dict({"noteId": note_id, "role": "answers", "passedOn": None}, **source), order=next_order(self.store.docs["streams"]))
+            fields.update(title="Answer from " + member["name"], team=dict({"noteId": conv, "role": "answers", "passedOn": None}, **({"sentFrom": source} if source else {})), order=next_order(self.store.docs["streams"]))
             writes += self.number(fields, None)
             writes.append({"op": "set", "collection": "streams", "doc_id": card_id, "data": fields})
         else:
             writes.append({"op": "update", "collection": "streams", "doc_id": card_id, "data": fields})
-        line["data"]["stream"] = card_id
-        writes.append({"op": "set", "collection": "items", "doc_id": card_id,
-                       "data": self.answer_item(card_id, card_id, member, line, title=board_notes.item_title(line["data"]["text"]), fyi=True)})
+        line["data"].update(stream=card_id, **self.talks.marks(conv, line["data"].pop("noteId"), ()))
+        writes.append({"op": "set", "collection": "items", "doc_id": card_id, "data": self.answer_item(card_id, card_id, member, line, inTeam=self.talks.key(), fyi=True)})
         self.store.write(writes + [line])
 
 
