@@ -430,7 +430,13 @@ class PageTest(KeyCase):
         self.addCleanup(lambda: self.browser.close())
 
     def until(self, page, script, seconds=20):
-        look = lambda: self.browser.run(page, "try { return !!(" + script + "); } catch (e) { return false; }")
+        def look():
+            try:
+                return self.browser.run(page, "try { return !!(" + script + "); } catch (e) { return false; }")
+            except AssertionError as error:
+                if "navigated or closed" not in str(error):
+                    raise
+                return False  # the page went on to its next address just then
         self.assertTrue(wait_until(look, seconds), (script, self.browser.run(page, "return location.href + ' ' + (document.body ? document.body.innerText.slice(0, 600) : '')")))
 
     def let_in(self):
