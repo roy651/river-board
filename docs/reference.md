@@ -928,7 +928,7 @@ is archived unfinished or waits on this one. A card that leaves parking for anyt
 ## Finished cards
 
 "Mark as done" in the Actions menu closes a card yourself, whatever its session thinks of it. When something ends with it, the page
-says so first and asks once, Yes, close it or Leave it: questions open on it, replies of yours nobody has read, a turn of Bob's the board
+says so first and asks once, Yes, close it or Cancel: questions open on it, replies of yours nobody has read, a turn of Bob's the board
 runs on it (it is ended, and what it did stays), and cards that wait on this one and now go on. A recurring card stops running, and
 Pause is offered beside; Resume starts it again. Cards under it stay. No session wakes: a session reads of it in `board.py status`, and
 Bob in its next prompt. A turn of a session you run yourself is not ended, nor one of Bob's that is for another card, but no session
@@ -2160,7 +2160,7 @@ team's page. The link may be `http` or `https`.
   why in the form.
 - A reply, take or done the hub refuses for good adds the line "Not delivered: <why>" on the note card.
 - A note you took is finished by you alone. "Mark as done, tell Avery..." in the Actions menu, or Read when a session finished the work, asks "Tell Avery it is done?" with
-  a text box. Your agent's result stands above it, and Take it over puts it in the box: Send and done, or Done without a word. Nothing else goes to the sender, whatever a session wrote on the card.
+  a text box. Your agent's result stands above it, and "Use this text" copies it into the box: "Send and mark as done", or "Mark as done (without reply)". Nothing else goes to the sender, whatever a session wrote on the card.
 - The same words of one person on one note within a minute count as one reply: a board of 0.42.0 or older can send a
   reply once more for each press. The line in the Chat says how often it came. When your own press finds that its note or
   reply had gone out already, the page says so.
@@ -2396,7 +2396,7 @@ older one the page shows no group and no entry for a new one.
 - **New discussion**, in the menu of the plus button and at the head of the group, asks for a title and a first line. Whoever opens one owns it.
 - **Chat**: everybody on the team writes there at any time, also when it is closed. The button says "Post to the team". Your own line has "Withdraw": its words are deleted on every board, and that a message was
   there stays.
-- **Summary**: its owner writes it, and the title. When somebody else changed it while you wrote, the present one stands beside yours, and you put the two together: "Replace it with mine" then
+- **Summary**: its owner writes it, and the title. When somebody else changed it while you wrote, the present one stands beside yours, and you write one text from both: "Replace it with mine" then
   replaces the one you see.
 - **Artifacts**: each web link of the chat, the summary and the outcome. A file goes into the chat (see "Files of the team").
 - **Close...**, in the Actions menu, is the owner's too, and asks for one sentence, what came out. The sentence stands on the card and on top of its Summary. Closed ones are folded under the open ones. Anybody
