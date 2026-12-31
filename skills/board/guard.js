@@ -1,8 +1,9 @@
 // Runs before everything else on the board's page (board_server.py puts it there), so that a page on which nothing gets drawn says so. The page sets
-// `boardDrawn` once it has drawn its cards or a sentence of its own. Until then this looks every second, and after an error, or a longer while
-// without one, it shows a sentence with a Reload button. It never loads the page by itself.
+// `boardScriptEnded` in the last line of its program and `boardDrawn` once its cards are drawn. Until then this looks every second, and shows a sentence with
+// a Reload button: soon when the program stopped before its last line, and late when it runs, since its data can be slow. The page says "Loading the
+// board" meanwhile, and a sentence of its own (#err) after 10 seconds. While that one shows, this waits. It never loads the page by itself.
 (() => {
-  const AFTER_ERROR = 3, AFTER_NONE = 15;   // looks, not seconds: a computer that sleeps counts none
+  const STOPPED = 3, RUNS = 15;   // looks, not seconds: a computer that sleeps counts none
   // Where the person was. Reload forgets it, since it can be what stops the page. What they typed is kept under other names and stays.
   const VIEW = ["board-steps", "board-places", "board-tab", "board-split-selected", "board-answers-open"];
   const errors = [];
@@ -11,7 +12,7 @@
   // A text of the board can stand in double quotes in an error's message, and an address can have a key behind its #.
   const plain = (text) => String(text || "").replace(/".*"/gs, '"..."').replace(/#\S*/g, "").slice(0, 300);
   function noteError(error, message) {
-    if (window.boardDrawn || errors.length >= 3) return;
+    if (window.boardDrawn || errors.length >= 3 || String(message).startsWith("ResizeObserver loop")) return;  // that one is the browser's own, and harmless
     const lines = String(error && error.stack || "").split("\n").filter(line => /:\d+:\d+\)?$/.test(line)).slice(0, 8);
     errors.push({ message: plain(message), stack: lines.map(plain) });
   }
@@ -22,7 +23,7 @@
   function whatIsHere() {
     const kept = {}, body = document.body, streams = document.getElementById("streams");
     try { for (const key of Object.keys(sessionStorage)) kept[key.slice(0, 60)] = sessionStorage.getItem(key).length; } catch (e) {}
-    return { errors, looks, kept, step: !!(history.state && history.state.step), steps: history.length, elements: document.querySelectorAll("*").length,
+    return { errors, looks, runs: !!window.boardScriptEnded, kept, step: !!(history.state && history.state.step), steps: history.length, elements: document.querySelectorAll("*").length,
       cards: streams ? streams.children.length : -1, height: body ? body.scrollHeight : 0, window: [innerWidth, innerHeight], visible: document.visibilityState,
       app: matchMedia("(display-mode: standalone)").matches, worker: !!(navigator.serviceWorker && navigator.serviceWorker.controller) };
   }
@@ -55,7 +56,8 @@
   const timer = setInterval(() => {
     if (window.boardDrawn) { clearInterval(timer); if (notice) notice.remove(); return; }
     if (notice || document.readyState === "loading" || !document.body) return;
-    looks++;
-    if (looks >= (errors.length ? AFTER_ERROR : AFTER_NONE)) show();
+    const said = document.getElementById("err");
+    looks = said && !said.hidden ? 0 : looks + 1;
+    if (looks >= (window.boardScriptEnded ? RUNS : STOPPED)) show();
   }, 1000);
 })();
