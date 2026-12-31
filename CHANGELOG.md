@@ -12,6 +12,9 @@ plugin.json has no heading here.
 - **A card made from a discussion takes along what matters.** "Make a work card..." brings the discussion's summary, or its first message when there is none, the closing sentence, and all links that were posted. The form says so before you press, and the card marks them as your colleagues' words.
 - **The card has a link to its discussion**: "From the discussion <title>, 23 messages, 2 new". A press opens it at the first new one.
 - **"Claude may read the discussion"**, a checkbox in that form and in the card's Actions menu, off at first. While it is on, the card's agent reads the discussion whenever it needs to, also messages that come later, and the card says so. One press ends it. Ticked in the form, your agent writes the card's Summary from the discussion. It never posts there.
+- **Notify somebody in a discussion.** "Type @ to notify somebody" stands under the box, with a button "@" that opens the list of names. "@everyone" names all the others. Naming was there before, and nothing on the page said so.
+- **A message that names you stands in your Inbox**: "Avery named you in <title>", with its first words, Open and Mark as done. It goes when you have seen the message.
+- **A discussion says who follows it** and will notice a new message. Somebody who muted it is not in that line. The team's server needs 0.63.0 for Follow and Mute, and an older one goes by who wrote and who was named.
 
 ## 0.62.0 (2026-12-31)
 

@@ -927,7 +927,7 @@ class ApartTest(SharedTest):
         self.ok("blake", "line", card=self.cards[0], text="Ours")
         self.suggestion = self.ok("blake", "suggest", card=self.cards[0], version=1, blocks=[])["suggestion"]
 
-    ACTS = {"line": {"text": "Hi"}, "withdraw": {"line": 1}, "summary": {"version": 1, "blocks": []}, "suggest": {"version": 1, "blocks": []}, "accept": {"version": 1}, "decline": {}, "state": {"state": "old"}, "erase": {"version": 1}, "unlink": {"link": "link-000001"}, "delete": {},
+    ACTS = {"line": {"text": "Hi"}, "withdraw": {"line": 1}, "summary": {"version": 1, "blocks": []}, "suggest": {"version": 1, "blocks": []}, "accept": {"version": 1}, "decline": {}, "follow": {"on": True}, "state": {"state": "old"}, "erase": {"version": 1}, "unlink": {"link": "link-000001"}, "delete": {},
             "take": {}, "giveback": {}, "done": {}, "link": {"link": "link-000001", "state": "idle", "private": True}, "owner": {"to": "avery"}}
 
     def test_every_act_is_tried_here(self):
@@ -1039,7 +1039,7 @@ class EventTest(SharedTest):
 
     def test_hello_says_what_the_hub_can(self):
         answer = self.hub.call("GET", "/api/hello")[1]
-        self.assertEqual(answer["can"], ["shared", "thread", "ended", "decline"])
+        self.assertEqual(answer["can"], ["shared", "thread", "ended", "decline", "follow"])
         self.assertEqual(answer["fields"], ["deadline", "area", "blockedBy", "work", "history", "decisionIds"])
 
 

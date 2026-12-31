@@ -2000,6 +2000,7 @@ after an erasing. An erased version has `title` null, no `blocks` or `text`, and
 | `/suggest` | the same without `erase`. Answer: `suggestion`, its id |
 | `/accept` | `suggestion`, and `version`, the present one. Answer: `version` |
 | `/decline` | `suggestion`. Since 0.59.0. Who may take it over may say no to it |
+| `/follow` | `on`: true for Follow, false for Mute, null for neither. Since 0.63.0. The card has them as `follows`, `{member id: on}`. Its time and its owner's sign stay |
 | `/erase` | `version`, an older one |
 | `/state` | `state`; `outcome` to close; `version` for the second yes to a rule |
 | `/take`, `/giveback`, `/done` | nothing more. `take` answers with `state` and `taker` |
@@ -2019,7 +2020,7 @@ change. Nothing is kept for a board that is away, so a board reads `GET /api/sha
 for that: after the hub's data was restored from a backup it counts over the same numbers again. For the same reason a board asks for the lines from its own last one on, and reads the whole chat
 when that line's `stamp` is another.
 
-**What a hub can** stands in `GET /api/hello`: `can: ["shared", "thread", "ended", "decline"]`, the last one since 0.59.0. A hub before 0.55.0 sends no `can`.
+**What a hub can** stands in `GET /api/hello`: `can: ["shared", "thread", "ended", "decline", "follow"]`, `decline` since 0.59.0 and `follow` since 0.63.0. A hub before 0.55.0 sends no `can`.
 
 **Two additions to notes.** `POST /api/send` takes `thread`, the id of a note of the same exchange which the sender sent or received. The hub puts the
 exchange's first note there, for the recipients who sent or received that one. The others get the note without it, as does everybody when the hub does not know the id. `POST /api/ended {noteId, to}` is the asking side's "Read" or
@@ -2349,7 +2350,7 @@ answer, and with it `seen`, `[{area or session, cards: [ids]}]`: which card stoo
 A board on a team has a tab "Team: <the team's name>", right after All. It is yours alone: what came from colleagues, and what you asked them. Its groups are kinds, not states:
 
 - **Inbox**: notes to you, answers to a note whose card is done, answers on a card of the group Sent, and a colleague's card you follow while something on it changed.
-  The number on the tab counts these cards, and the discussions in which a line you have not read names you. A note leaves the inbox with a reply, Read, Mark as done (without reply) or Make it a card.
+  A message in a discussion that names you is a line here too, until you have seen it. The number on the tab counts these cards and messages. A note leaves the inbox with a reply, Read, Mark as done (without reply) or Make it a card.
 - **Sent**: the cards of notes you sent from no card and wait for.
 - A card with what you asked, on which nobody is waited for any more, stands with the cards of its state: idle, running and so on.
 - **Discussions**, right under the Inbox, and the closed ones in a folded line of their own (see [Discussions](#discussions)).
@@ -2383,8 +2384,12 @@ older one the page shows no group and no entry for a new one.
   opens one again. After a week without a sign of the owner on it, or once the owner left the team, everybody may edit the summary and close.
 - **Delete...** is for the owner and an admin. It says first how many people wrote there, and who. It goes for everybody. Words you had begun there stay in its place, with who deleted it: copy them, start a new
   discussion with them, or discard them.
-- **Naming somebody**: type "@" and choose the name, or type it whole. Beside the name it says when that person's board is older than 0.58.0 and shows no discussions: they hear nothing of it. The hub does not
+- **Notify somebody**: type "@" and choose the name, or type it whole. A line under the box says so, and the button "@" opens the list of names (since 0.63.0). "@everyone" names all the others on the team. Beside the name it says when that person's board is older than 0.58.0 and shows no discussions: they hear nothing of it. The hub does not
   tell the boards of somebody who joins, so for a name that fits nobody the page has the members read again, also before the line goes out. When it still fits nobody, the line under the box says so.
+- **Named in the Inbox** (since 0.63.0): a message that names you is a line of its own in your [Inbox](#the-teams-tab), "Avery named you in <title>", with its first words, Open and Mark as done. Open goes to that very message. The line is gone
+  once the message was on your screen. No agent sees it.
+- **Who follows it** stands under the box (since 0.63.0): "Blake and Cara follow this and will notice." These are the ones who started it, wrote in it or were named in it, and who pressed Follow, but not who muted it. For Follow
+  and Mute the team's server needs 0.63.0: with an older one the line goes by who wrote and who was named. Somebody whose board shows no discussions is not in it.
 - **What is new**: you follow a discussion you started, wrote in or were named in, and one where you pressed Follow. New lines of others there make a dot on the team's tab and "2 new" on the card, until its Chat
   was on your screen. All others are there without a mark. **Mute** stops the marks. A line that names you counts on the tab all the same, until that very line
   was on your screen. "2 name you" on the card leads to the first one. A folded group says when something in it names you, and a press on the tab's number opens it.
@@ -2414,7 +2419,7 @@ restored from a backup, the read mark goes back to the last line that is the sam
 id of the page's press, which is its id in the chat too. `meta/named` holds who named you and when, for the phone: `{lines: [{id, by, at, told, pushed}]}`, written by the server, marked `told` by the home session's waiter and `pushed` by the command. `board.py
 push-text --named` prints the line for the phone.
 
-On the board's server the page asks with `POST /api/shared/<act>`: `list`, `read`, `mark`, `create`, `line`, `withdraw`, `summary`, `close`, `open`, `delete`, `drop`, `people`, `ask`, `putaway`, `suggest`, `accept`, `decline`, `takeback`, `link`, `unlink`. Each needs `page: true` and the page's address in
+On the board's server the page asks with `POST /api/shared/<act>`: `list`, `read`, `mark`, `create`, `line`, `withdraw`, `summary`, `close`, `open`, `delete`, `drop`, `people`, `ask`, `putaway`, `suggest`, `accept`, `decline`, `takeback`, `link`, `unlink`, `work`, `reads`. Each needs `page: true` and the page's address in
 `Origin`, else 403. Pages hear of a change with the event `shared`, which carries nothing.
 
 The hub's roster, `GET /api/members`, has `shared` per member since 0.58.0: whether their board shows discussions, or null when the hub does not know, as for a board that has not connected since the hub started.

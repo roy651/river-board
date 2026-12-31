@@ -29,7 +29,8 @@ from board_cards import Refused, is_on_ice, label_of, next_number, recurring
 
 LINK, UNLINK = "/api/shared/link", "/api/shared/unlink"  # their paths in the outbox
 FINISH = "/api/shared/done"  # of a backlog card, once the card that came of it is done (board_backlog.tell_done)
-PATHS = (LINK, UNLINK, FINISH, "/api/shared/take")  # the last one may wait there from a board before 0.59.2
+FOLLOW = "/api/shared/follow"  # whether the person follows a discussion (board_shared.tell_follows)
+PATHS = (LINK, UNLINK, FINISH, FOLLOW, "/api/shared/take")  # the last one may wait there from a board before 0.59.2
 UNTIED = "The team backlog does not follow this card any more. It is a card of your board like any other."
 DONE, ON_ICE = "done", "on ice"
 LABEL_MOST, TITLE_MOST = 20, 500  # as the hub has them
@@ -362,6 +363,8 @@ class WorkCards:
         """The hub answered a change from the outbox. One it does not take for good is not tried again: the card or the link is gone there, or this member may not."""
         if status != 200 and entry["path"] == LINK:
             self.refused[entry["body"]["link"]] = {key: value for key, value in entry["body"].items() if key not in ("card", "link", "clientId")}
+        if status != 200 and entry["path"] == FOLLOW:
+            self.shared.not_followed.add((entry["body"]["card"], entry["body"]["on"]))
         self.shared.look_again(entry["body"]["card"])
 
     def deleted(self, doc):

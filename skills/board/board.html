@@ -749,6 +749,10 @@ details.fold > .stack { margin-top: 10px; }
 .knowrow .knowhead { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: baseline; }
 .knowrow b { font-weight: 600; }
 .knowrow .wait { font-size: 13px; }
+.namedrow { border: 1px solid var(--line); border-left: 3px solid var(--pink); border-radius: 4px; }
+.namedrow .namedwords { color: var(--muted); }
+.notifyline, .notifynew .wait { font-size: 13px; }
+.atbutton { min-width: 34px; padding-left: 8px; padding-right: 8px; }
 .knowmark { font-family: var(--mono); font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); }
 .knowword { align-items: center; }
 /* One line of a fixed height, empty most of the time, so that news from elsewhere moves nothing in the dialog. */
@@ -1334,7 +1338,7 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
   <form class="newform" id="discForm" aria-labelledby="discHeading" hidden>
     <label class="sub" for="discTitle" id="discHeading">New discussion</label>
     <input class="line" id="discTitle" type="text" maxlength="200" autocomplete="off" placeholder="What it is about">
-    <textarea id="discText" aria-label="The first line of its chat" placeholder="The first line. @ and a name tells that person"></textarea>
+    <textarea id="discText" aria-label="The first line of its chat" placeholder="The first line"></textarea>
     <select class="line" id="discState" aria-label="Whether it is ready" hidden><option value="idea">Draft: somebody marks it as ready later</option><option value="ready">Ready: anybody can move it to their board</option></select>
     <div class="hint" id="discHint"></div>
     <div class="stack" id="discWrong"></div>
@@ -3978,7 +3982,7 @@ function drawGroups(cards, draw) {
   const onTeam = isTeamKey(shownTab), placeOf = new Map(cards.map(s => [s, groupOf(s, shownTab)])), states = new Set(placeOf.values());
   onlyGroup = states.size === 1 && !onTeam ? [...states][0] : "";
   // The team's discussions, its backlog and its knowledge keep their group while there is none, since a new one starts there. Of new entries the inbox has one line.
-  const entries = onTeam && !state.query ? newEntriesLine() : [];
+  const entries = onTeam && !state.query ? namedRows().concat(newEntriesLine()) : [];
   return (onTeam ? TEAM_GROUPS : GROUPS).filter(([st]) => states.has(st) || ["talks", "backlog", "teamknow"].includes(st) && onTeam && discs.can && !state.query || st === "inbox" && entries.length).map(([st, short, name]) => {
     const members = cards.filter(s => placeOf.get(s) === st), folded = isFolded(st);
     const group = el("section", "stategroup" + (onTeam ? " kind" : "") + " st-" + st + (folded ? " folded" : "")); group.id = "group-" + st;
@@ -10373,7 +10377,7 @@ function drawTabs() {
   row.hidden = !tabs.length;
   if (row.hidden) { row.replaceChildren(); return; }
   const tab = (key, label, tip) => {
-    const need = state.streams.filter(s => !s.archived && inTab(s, key) && facts(s).open.length).length + (isTeamKey(key) ? discCards().filter(discNeeds).length : 0);
+    const need = state.streams.filter(s => !s.archived && inTab(s, key) && facts(s).open.length).length + (isTeamKey(key) ? discCards().reduce((n, s) => n + (discNeeds(s) ? Math.max(1, s.disc.named.length) : 0), 0) : 0);
     const t = el("button", "tab" + (need ? " hot" : ""), label); t.id = "tab-" + (key === null ? "*" : key);
     t.setAttribute("role", "tab"); t.setAttribute("aria-selected", String(chosen === key));
     if (key !== null) t.dataset.place = key;
@@ -11320,7 +11324,7 @@ function drawTeamTop() {
   const link = team.link, parts = [...statusParts(link)];
   if (offTeam(link) && !link.leaving) { const row = el("div", "row"); row.append(leaveButton(link)); parts.push(row); }  // beside the words that say so
   if (link.sharing === "asking") parts.push(consentParts(link));
-  if (!offTeam(link) && !state.query && state.loaded >= COLLECTIONS.length && !state.streams.some(s => !s.archived && onTeamTab(s) && teamPlace(s) === "inbox") && !discCards().some(s => isFresh(s) || isEntry(s) && !s.disc.gone && s.disc.know.inbox)) parts.push(el("div", "empty", "Nothing in the inbox. Notes from colleagues land here, and the answers to yours that have no card to go to."));
+  if (!offTeam(link) && !state.query && state.loaded >= COLLECTIONS.length && !state.streams.some(s => !s.archived && onTeamTab(s) && teamPlace(s) === "inbox") && !discCards().some(s => isFresh(s) || (s.disc.namedLines || []).length || isEntry(s) && !s.disc.gone && s.disc.know.inbox)) parts.push(el("div", "empty", "Nothing in the inbox. Notes from colleagues land here, and the answers to yours that have no card to go to."));
   document.getElementById("teamTop").hidden = !parts.length && !unreachedWhen();
   body.replaceChildren(...parts);
 }
@@ -12643,12 +12647,26 @@ function discRow(s) {
   row.addEventListener("click", (ev) => { if (ev.target.closest(".pill.you")) goToNamed(s.id); else selectCard(s.id); });
   return row;
 }
-// Opens a discussion at the first line that names the person and that they have not seen.
-async function goToNamed(id) {
-  goAsStep(() => { expanded[id] = true; chooseCard(id); tabs[id] = "talk"; render(); }, "named " + id);
+// In the Inbox: a line for each message that names the person and that they have not seen, with its first words. It is gone once that message was on their screen, or with Mark as done. Only the
+// page has these words: no agent sees them, and nothing here hands them on.
+function namedRows() {
+  return discCards().filter(s => !s.disc.gone).flatMap(s => (s.disc.namedLines || []).map(line => ({ s, line }))).sort((a, b) => String(b.line.at).localeCompare(String(a.line.at))).map(({ s, line }) => {
+    const box = wordsOf(el("div", "knowrow namedrow"), "theirs"), row = el("div", "row"), go = el("button", "primary", "Open"), done = el("button", null, "Mark as done"), id = s.disc.id + "-" + line.n;
+    box.id = "named-in-" + id; go.id = "namedopen-" + id; done.id = "nameddone-" + id;
+    go.addEventListener("click", () => goToNamed(s.id, line.n));
+    done.addEventListener("click", () => sendOnce("named:" + id, async () => { try { await window.board.shared("mark", { card: s.disc.id, names: [line.n] }); clearSendFailure(); await readDiscs(); } catch (e) { fail(e); } }));
+    done.disabled = sendingNow.has("named:" + id);
+    const head = el("span", "knowhead"); head.append(el("b", null, line.by + " named you in “" + s.title + "”"), el("span", "wait", showTime(line.at, "stamp")));
+    row.append(go, ...(state.canWrite ? [done] : [])); box.append(head, el("div", "namedwords", line.text), row);
+    return box;
+  });
+}
+// Opens a discussion at the first line that names the person and that they have not seen, or at line `n`.
+async function goToNamed(id, n) {
+  goAsStep(() => { const card = discCard(id); if (card) openedStates.add(discPlace(card)); expanded[id] = true; chooseCard(id); tabs[id] = "talk"; render(); }, "named " + id);
   const s = discCard(id), at = stepNumber; if (!s) return;
   await wholeDisc(s);
-  if (at === stepNumber && s.disc.named.length) goToDiscSource(s, { talk: String(s.disc.named[0]) });
+  const line = n || s.disc.named[0]; if (at === stepNumber && line) goToDiscSource(s, { talk: String(line) });
 }
 // What is left of a discussion that was deleted while the person wrote there.
 function goneDisc(s, inPane) {
@@ -12855,7 +12873,7 @@ function discAskDraft(s, n) { const key = s.id + " " + n; return discAskDrafts[k
 // The box for the team, and the menu with what else one can do here.
 function discBox(s, inTop) {
   const bar = el("div", "notebar toperson" + (inTop ? " intop" : "")), row = el("div", "noterow"), dk = "ask:" + s.id, d = boxOf(s), text = el("textarea"), post = el("button", "primary", "Post to the team"); bar.id = "notebar-" + s.id;
-  text.id = "ask-" + s.id; text.value = d.reply; text.placeholder = "Write to the team. @ and a name tells that person"; text.setAttribute("aria-label", "Write to the team on " + s.title);
+  text.id = "ask-" + s.id; text.value = d.reply; text.placeholder = "Write to the team"; text.setAttribute("aria-label", "Write to the team on " + s.title);
   text.dataset.disc = s.id;
   const said = namesLine(text), press = (anyway) => {
     const words = text.value.trim(); if (!words) return;
@@ -12875,9 +12893,9 @@ function discBox(s, inTop) {
   const asks = !!d.toAgent;
   enterSends(text, () => { if (!asks) press(); else if (ask.length) ask[0].click(); });
   if (asks) { if (ask.length) ask[0].className = "primary"; post.className = ""; text.setAttribute("aria-label", "Your question to your agent on " + s.title); bar.className = bar.className.replace(" toperson", ""); }
-  row.append(text, post, ...ask, actionsMenu(s, discActions(s)));
+  row.append(text, ...(asks ? [] : atButton(text)), post, ...ask, actionsMenu(s, discActions(s)));
   const going = sendingLines(dk);
-  bar.append(...discRefused(s), ...notSentLines(dk, text.id, one => one.shown.ask ? askDisc(s, one) : postDisc(s, one)), ...heldLine(d, (held) => press(held), "Post anyway"), ...along, row, said, ...(going ? [going] : []));
+  bar.append(...discRefused(s), ...notSentLines(dk, text.id, one => one.shown.ask ? askDisc(s, one) : postDisc(s, one)), ...heldLine(d, (held) => press(held), "Post anyway"), ...along, row, said, ...(asks ? [] : [notifyLine(s)]), ...(going ? [going] : []));
   if (!discs.hubOk) bar.append(el("div", "wait", "The team's server does not answer. What you post here goes out when it does."));
   return bar;
 }
@@ -12983,15 +13001,20 @@ function namedIn(text) {
     if (!at.test(rest)) continue;
     rest = rest.replace(at, "$1 "); found.push(...same.map(o => o.id));
   }
+  if (namesAll(rest)) found.push(...teamOthers().map(m => m.id));
   return [...new Set(found)];
 }
+// "@everyone" names all the others on the team, unless somebody on it has that name.
+const EVERYONE = "everyone";
+function hasEveryone() { return teamOthers().length > 0 && !(team.members || []).some(m => m.name.toLowerCase() === EVERYONE); }
+function namesAll(text) { return hasEveryone() && /(^|[^\p{L}\p{N}_@])@everyone(?![\p{L}\p{N}_])/iu.test(text); }
 // The words after an "@" that fit nobody on the team. The one at the caret counts only when no name begins with it, since it is still being typed.
 const NOBODY = "Nobody on the team is called ";
 function strangers(text, caret = -1) {
   let rest = text;
   for (const m of (team && team.members || []).slice().sort((a, b) => b.name.length - a.name.length)) rest = rest.replace(new RegExp("@" + m.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\p{L}\\p{N}_])", "giu"), found => " ".repeat(found.length));
-  const words = [...rest.matchAll(/(^|[^\p{L}\p{N}_@.])@(\p{L}[\p{L}\p{N}_]*)/gu)];
-  return [...new Set(words.filter(found => found.index + found[0].length !== caret || !(team && team.members || []).some(m => searchFold(m.name).startsWith(searchFold(found[2])))).map(found => found[2]))];
+  const words = [...rest.matchAll(/(^|[^\p{L}\p{N}_@.])@(\p{L}[\p{L}\p{N}_]*)/gu)].filter(found => !hasEveryone() || found[2].toLowerCase() !== EVERYONE), names = (team && team.members || []).map(m => m.name).concat(hasEveryone() ? [EVERYONE] : []);
+  return [...new Set(words.filter(found => found.index + found[0].length !== caret || !names.some(name => searchFold(name).startsWith(searchFold(found[2])))).map(found => found[2]))];
 }
 function nobodyWords(text, caret) { const words = strangers(text, caret); return words.length ? NOBODY + (words.length === 1 ? words[0] : words.slice(0, -1).join(", ") + " or " + words[words.length - 1]) + "." : ""; }
 // The hub does not tell a board of somebody who joins, and the board reads its members once a minute. So for a word that fits nobody they are read
@@ -13000,7 +13023,7 @@ const askedFor = new Set();
 async function askPeople() {
   try { const found = await window.board.shared("people"); if (team && Array.isArray(found.members) && found.members.length) team.members = found.members; } catch (e) {}  // then with those the page knows
 }
-async function namesToPost(text) { if (strangers(text).length) await askPeople(); return namedIn(text); }
+async function namesToPost(text) { if (strangers(text).length || namesAll(text)) await askPeople(); return namedIn(text); }
 let askTimer = 0;
 function askSoon(box, show) {
   clearTimeout(askTimer);
@@ -13033,6 +13056,27 @@ function namesLine(box) {
 function onBacklog(box) { const s = box.dataset.disc && discCard(box.dataset.disc); return !!s && isBacklog(s); }
 function onEntry(box) { const s = box.dataset.disc && discCard(box.dataset.disc); return !!s && isEntry(s); }
 function isDeaf(m, box) { return m.shared === false || onBacklog(box) && m.backlog === false || onEntry(box) && m.knowledge === false; }
+// The button beside a box that begins a name: it writes "@" where the caret is, and the list of names opens there.
+function atButton(box) {
+  if (!teamOthers().length) return [];
+  const b = el("button", "atbutton", "@"); b.type = "button"; b.id = "atbtn-" + box.id; b.title = "Notify somebody"; b.setAttribute("aria-label", "Notify somebody: choose a name");
+  b.addEventListener("click", () => {
+    const at = document.getElementById(box.id) || box, start = at.selectionStart, before = at.value.slice(0, start), begun = /(^|\s)@$/.test(before), mark = begun ? "" : (before && !/\s$/.test(before) ? " " : "") + "@";
+    at.focus({ preventScroll: true }); at.value = before + mark + at.value.slice(at.selectionEnd); at.setSelectionRange(start + mark.length, start + mark.length);
+    at.dispatchEvent(new Event("input", { bubbles: true })); if (begun) lookAt(at);
+  });
+  return [b];
+}
+const NOTIFY = "Type @ to notify somebody, or @everyone.";
+// Under the box of a discussion: how to notify somebody, and who follows it and notices a new message without that.
+function notifyLine(s) {
+  const line = el("div", "wait notifyline"), whole = discWhole[s.disc.id], names = whole && whole.followers; line.id = "notify-" + s.id;
+  if (!teamOthers().length) return line;
+  line.append(NOTIFY); if (!names) return line;
+  const most = 4, shown = names.length > most ? names.slice(0, most - 1).concat(names.length - most + 1 + " others") : names, who = el("span", null, names.length ? andWords(shown) + (names.length === 1 ? " follows this and will notice." : " follow this and will notice.") : "Nobody else follows this yet.");
+  who.id = "followers-" + s.id; if (names.length > most) who.title = andWords(names); line.append(" ", who);
+  return line;
+}
 let naming = null;  // the open list: { id: of the box, start: where the "@" stands, found: the members, on: the marked one }
 function closeAt() {
   const box = naming && document.getElementById(naming.id); naming = null; document.getElementById("atRoot").replaceChildren();
@@ -13041,7 +13085,7 @@ function closeAt() {
 // What is typed after an "@" that begins a word, up to the caret, and who fits.
 function lookAt(box) {
   const typed = !box.dataset.nonames && box.selectionStart === box.selectionEnd ? /(?:^|[^\p{L}\p{N}_@])@([^\n@]{0,40})$/u.exec(box.value.slice(0, box.selectionStart)) : null, asked = typed ? searchFold(typed[1]) : "";
-  const found = typed ? teamOthers().filter(m => searchFold(m.name).startsWith(asked) || asked && searchFold(m.name).split(/\s+/).some(part => part.startsWith(asked))) : [];
+  const found = typed ? teamOthers().concat(hasEveryone() ? [{ id: "", name: EVERYONE, all: true }] : []).filter(m => searchFold(m.name).startsWith(asked) || asked && searchFold(m.name).split(/\s+/).some(part => part.startsWith(asked))) : [];
   if (!found.length || found.length === 1 && searchFold(found[0].name) === asked) { if (naming) closeAt(); return; }
   const start = box.selectionStart - typed[1].length - 1;
   naming = { id: box.id, start, found, on: naming && naming.id === box.id && naming.start === start ? Math.min(naming.on, found.length - 1) : 0 };
@@ -13054,7 +13098,7 @@ function drawAt() {
   const list = el("div", "picklist atlist"); list.id = "atlist"; list.setAttribute("role", "listbox"); list.setAttribute("aria-label", "Whom it names");
   naming.found.forEach((m, n) => {
     const b = el("button"); b.type = "button"; b.id = "at-" + n; b.tabIndex = -1; b.setAttribute("role", "option"); b.setAttribute("aria-selected", String(n === naming.on));
-    b.append(m.name); if (isDeaf(m, box)) b.append(el("span", "wait", " an older board, hears nothing"));
+    b.append(m.name); if (m.all) b.append(el("span", "wait", " all " + (teamOthers().length + 1) + " on the team")); else if (isDeaf(m, box)) b.append(el("span", "wait", " an older board, hears nothing"));
     b.addEventListener("mousedown", (ev) => ev.preventDefault());  // the box keeps the focus
     b.addEventListener("click", () => takeAt(n));
     list.append(b);
@@ -13095,7 +13139,7 @@ function watchAt(box) {
   });
 }
 document.addEventListener("focusin", (ev) => { if (naming && ev.target.id !== naming.id) closeAt(); });
-document.addEventListener("pointerdown", (ev) => { if (naming && ev.target.id !== naming.id && !ev.target.closest("#atRoot")) closeAt(); });
+document.addEventListener("pointerdown", (ev) => { if (naming && ev.target.id !== naming.id && !ev.target.closest("#atRoot, .atbutton")) closeAt(); });
 document.addEventListener("scroll", (ev) => { if (naming && !(ev.target.closest && ev.target.closest("#atRoot"))) placeAt(true); }, true);
 window.addEventListener("resize", () => placeAt());
 
@@ -13115,11 +13159,13 @@ function showNewDisc() {
   const backlog = d.kind === "backlog", heading = backlog ? "New backlog card" : "New discussion";
   if (document.getElementById("discHeading").textContent !== heading || !document.getElementById("discHint").textContent) {
     document.getElementById("discHeading").textContent = heading;
-    discText1.placeholder = backlog ? "What it is about, for whoever does it" : "The first line. @ and a name tells that person"; discText1.setAttribute("aria-label", backlog ? "What it is about" : "The first line of its chat");
+    discText1.placeholder = backlog ? "What it is about, for whoever does it" : "The first line"; discText1.setAttribute("aria-label", backlog ? "What it is about" : "The first line of its chat");
     document.getElementById("discHint").textContent = backlog ? "Everybody on the team sees it, can write there and mark it as ready. You keep its summary." : "Everybody on the team sees it and can write there. You keep its summary, and close it with a sentence.";
     if (backlog) discText1.dataset.nonames = "yes"; else delete discText1.dataset.nonames;
     document.getElementById("discPost").textContent = backlog ? "Put it in the team backlog" : "Post to the team"; discStateBox.hidden = !backlog; discText1.dispatchEvent(new Event("input"));
   }
+  if (discNotify.hidden !== (backlog || !teamOthers().length)) discNotify.hidden = backlog || !teamOthers().length;
+  if (!discNotify.children.length && teamOthers().length) discNotify.append(...atButton(discText1), el("span", "wait", NOTIFY));
   if (backlog) discStateBox.value = d.choiceOfState || "idea";
   document.getElementById("discWrong").replaceChildren(...heldLine(d, postNewDisc, "Post anyway"), ...wrongLine(d));
   document.getElementById("discPost").disabled = sendingNow.has(NEW_DISC) || !(d.title || "").trim() || !backlog && !d.reply.trim();
@@ -13158,6 +13204,8 @@ discText1.addEventListener("input", () => { newDisc().reply = discText1.value; s
 discTitle.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); discText1.focus(); } });
 watchAt(discText1); noFilesHere(discText1); enterSends(discText1, () => postNewDisc(), (ev) => newDisc().kind === "backlog" && !ev.repeat);  // a card needs a title alone. An Enter held down in the title does not send
 discText1.after(namesLine(discText1));
+// The same way to notify somebody in the first line of a new discussion. A backlog card's text names nobody.
+const discNotify = el("div", "row notifynew"); discNotify.id = "discNotify"; document.getElementById("names-discText").after(discNotify);
 discForm.addEventListener("submit", (ev) => { ev.preventDefault(); postNewDisc(); });
 document.getElementById("discCancel").addEventListener("click", () => { delete drafts[NEW_DISC]; closeAt(); showNewDisc(); keepDrafts(); addButton.focus(); });
 // The head of the group, with its whole name and the way to a new one.

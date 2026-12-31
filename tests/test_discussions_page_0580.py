@@ -195,7 +195,7 @@ class PressTest(PeopleCase):
                 self.until(lambda: self.rows(self.blake)[card]["read"] == 11)
                 b.until('!discCard("disc-%s").disc.new' % card)
                 self.assertEqual(self.rows(self.blake)[card]["named"], [2, 3])
-                self.assertEqual(b.run('return [document.querySelector("#named-disc-%s").textContent, %s.querySelector(".n").textContent]' % (card, TEAM_TAB)), ["2 name you", "1"])
+                self.assertEqual(b.run('return [document.querySelector("#named-disc-%s").textContent, %s.querySelector(".n").textContent]' % (card, TEAM_TAB)), ["2 name you", "2"])
                 b.click("#named-disc-" + card)
                 b.until('document.querySelector("#line-disc-%s-2.jumpmark")' % card)
                 self.until(lambda: 2 not in self.rows(self.blake)[card]["named"])
