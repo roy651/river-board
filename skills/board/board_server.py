@@ -2661,8 +2661,9 @@ def run_server_cards(store, link, project):
             link.ask_quiet_waits()
         except Exception as error:
             print("The waits for an answer were not looked at: " + repr(error), file=sys.stderr, flush=True)
-        time.sleep(60)
+        time.sleep(60)  # the first snapshot waits for the waiters to have connected again
         count_minute(store)
+        take_snapshot(store, link)
 
 
 def count_minute(store):
@@ -2672,6 +2673,27 @@ def count_minute(store):
         store.count_not_listening()
     except Exception as error:
         print("The usage of this minute was not counted: " + repr(error), file=sys.stderr, flush=True)
+
+
+def take_snapshot(store, link):
+    """How the board stands, counted once a day (board_stats.snapshot)."""
+    board_dir = store.data_dir.parent
+    if not board_stats.snapshot_due(board_dir):
+        return
+    try:
+        on_team = link.team() is not None and not link.removed()
+        members = None
+        if on_team:
+            with link.cache_lock:
+                members = list(link.cache["members"] or [])
+        sessions = [(row["agent"], row.get("listening")) for row in store.session_rows() if row["latest"] and row["name"]]
+        with store.lock:
+            docs = {name: dict(store.docs[name]) for name in ("streams", "items", "talk", "meta")}
+            seen, tabs = dict(store.hooks_seen), len(store.tabs())
+        board_stats.snapshot(board_dir, docs=docs, seen=seen, sessions=sessions, tabs=tabs, boards=board_stats.boards_on_machine(registry_dir()),
+                             meters=bool(read_meters(board_dir, None)), team=on_team, members=members)
+    except Exception as error:
+        print("The daily usage snapshot was not taken: " + repr(error), file=sys.stderr, flush=True)
 
 
 def stop_between_writes(store):

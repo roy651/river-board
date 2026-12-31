@@ -11,10 +11,12 @@ RIVER_BOARD_TELEMETRY=off or DO_NOT_TRACK=1 nothing is counted.
 
 import json
 import os
+import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import board_cards
 import board_items
 import board_platform
 
@@ -64,6 +66,22 @@ SCHEDULE_FIELDS = ("every", "hours", "at", "day", "tz", "push")
 ON_OFF = ("on", "off", "set")
 MEMBERSHIP_ACTIONS = ("join", "leave", "invite", "role", "rename", "pass", "close")
 WAIT_ACTIONS = ("track", "untrack", "stopwaiting", "keepwaiting", "writeback")
+
+# The daily snapshot: how the board stands.
+CARD_STATES = board_cards.STATES + ("archived", "on_ice", "child")
+AGES = ("lt1h", "lt1d", "lt7d", "ge7d")
+AGE_STEPS = (3600, 86400, 7 * 86400)  # seconds
+SIZE_STEPS = {"cards": (10, 50, 200), "items": (10, 50, 200), "talk": (100, 1000, 10000)}
+SIZE_NAMES = {"cards": ("lt10", "lt50", "lt200", "ge200"), "items": ("lt10", "lt50", "lt200", "ge200"), "talk": ("lt100", "lt1k", "lt10k", "ge10k")}
+TAB_SIZES = ("0", "lt3", "lt6", "ge6")
+BOARD_COUNTS = ("lt2", "lt4", "lt8", "ge8")
+ZONE_COUNTS = ("1", "2", "lt6", "ge6")
+FEATURES = ("schedules", "phone", "meters", "team", "digest")
+OS_FAMILIES = ("mac", "windows", "linux", "other")
+PYTHONS = ("3.10", "3.11", "3.12", "3.13", "3.14", "other")
+PRESENCES = ("online", "idle", "away")
+TEAM_ROLES = ("admins", "managers", "members")
+TEAM_MIN = 5  # a smaller team's figures could be read back to its people
 
 # Every stat there is: its attributes and the values each may have. A new stat is one line here.
 STATS = {
@@ -154,6 +172,18 @@ STATS = {
     "rb.use.pages_max": {},
     "rb.use.page_open_minutes_idle": {},
     "rb.use.browser_class": {"browser": ("desktop", "phone")},
+    "rb.snap.cards_by_state": {"state": CARD_STATES},
+    "rb.snap.open_asks": {"age": AGES},
+    "rb.snap.board_size": {"what": tuple(SIZE_STEPS), "size": tuple(dict.fromkeys(name for names in SIZE_NAMES.values() for name in names))},
+    "rb.snap.features_on": {"feature": FEATURES, "value": ("on", "off")},
+    "rb.snap.sessions": {"agent": AGENT_NAMES, "listening": ("yes", "no")},
+    "rb.snap.tabs": {"size": TAB_SIZES},
+    "rb.snap.boards_on_machine": {"which": ("registered", "running"), "size": BOARD_COUNTS},
+    "rb.snap.agents_used": {"agent": AGENT_NAMES},
+    "rb.snap.version": {"os": OS_FAMILIES, "python": PYTHONS},
+    "rb.snap.team_presence": {"presence": PRESENCES},
+    "rb.snap.team_roles": {"role": TEAM_ROLES},
+    "rb.snap.team_timezones": {"size": ZONE_COUNTS},
 }
 
 
@@ -370,6 +400,123 @@ def doctor_run(board_dir, lines):
         count(board_dir, "rb.cli.doctor", check=check)
 
 
+# The daily snapshot.
+
+def bucket(value, steps, names):
+    return names[sum(value >= step for step in steps)]
+
+
+def seconds_since(text, now):
+    try:
+        return (now - datetime.fromisoformat(str(text).replace("Z", "+00:00"))).total_seconds()
+    except (ValueError, TypeError):
+        return None
+
+
+def boards_on_machine(registry):
+    """(boards registered, those with a server that runs). Only the process id of a board's server.json is read."""
+    registered, running = 0, 0
+    for path in Path(registry).glob("*.json"):
+        try:
+            project = Path(json.loads(path.read_text(encoding="utf-8"))["project"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        registered += 1
+        try:
+            pid = json.loads((project / ".claude" / "board" / "server.json").read_text(encoding="utf-8"))["pid"]
+            running += 1 if board_platform.process_alive(pid) else 0
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    return registered, running
+
+
+def card_counts(cards):
+    found = dict.fromkeys(CARD_STATES, 0)
+    for data in cards:
+        if data.get("archived"):
+            found["on_ice" if board_cards.is_on_ice(data) else "archived"] += 1
+            continue
+        found[data.get("state") if data.get("state") in board_cards.STATES else "idle"] += 1
+        found["child"] += 1 if data.get("parent") else 0
+    return [("rb.snap.cards_by_state", n, {"state": state}) for state, n in found.items()]
+
+
+def ask_counts(items, now):
+    found = dict.fromkeys(AGES, 0)
+    for data in items:
+        age = seconds_since(data.get("at"), now)
+        if data.get("status") == "open" and data.get("askedBy") != "you" and age is not None:
+            found[bucket(age, AGE_STEPS, AGES)] += 1
+    return [("rb.snap.open_asks", n, {"age": age}) for age, n in found.items()]
+
+
+def feature_states(cards, meta, meters, team):
+    repeats = [data["repeat"] for data in cards if not data.get("archived") and isinstance(data.get("repeat"), dict) and not data["repeat"].get("paused")]
+    on = {"schedules": any(repeat.get("by") != "server" for repeat in repeats), "digest": any(repeat.get("by") == "server" for repeat in repeats),
+          "phone": ((meta.get("mirror") or {}).get("data") or {}).get("wanted") is True, "meters": meters, "team": team}
+    return [("rb.snap.features_on", 1, {"feature": feature, "value": "on" if on[feature] else "off"}) for feature in FEATURES]
+
+
+def agents_seen(seen, day):
+    """The agents one of whose conversations had a hook that day (hooks_seen.json)."""
+    return sorted({agent_name(entry.get("agent")) for entry in seen.values()
+                   if any(str(entry.get(event) or "").startswith(day) for event in ("start", "stop", "prompt"))})
+
+
+def team_counts(members):
+    """Nothing for a team of fewer than TEAM_MIN members, or with no roster."""
+    if not members or len(members) < TEAM_MIN:
+        return []
+    found = [("rb.snap.team_presence", sum(member.get("presence") == presence for member in members), {"presence": presence}) for presence in PRESENCES]
+    roles = {"admins": sum(bool(member.get("admin")) for member in members), "managers": sum(bool(member.get("manager")) for member in members),
+             "members": sum(not member.get("admin") and not member.get("manager") for member in members)}
+    found += [("rb.snap.team_roles", n, {"role": role}) for role, n in roles.items()]
+    zones = len({member.get("timeZone") for member in members if member.get("timeZone")})
+    if zones:
+        found.append(("rb.snap.team_timezones", 1, {"size": bucket(zones, (2, 3, 6), ZONE_COUNTS)}))
+    return found
+
+
+def version_counts():
+    family = {"darwin": "mac", "win32": "windows"}.get(sys.platform, "linux" if sys.platform.startswith("linux") else "other")
+    python = str(sys.version_info[0]) + "." + str(sys.version_info[1])
+    return [("rb.snap.version", 1, {"os": family, "python": python if python in PYTHONS else "other"})]
+
+
+def snapshot_counts(now, docs, seen, sessions, tabs, boards, meters, team, members):
+    """(stat, n, attrs) of how the board stands. `docs`: the store's streams, items, talk and meta by id; `seen`: the hook sightings;
+    `sessions`: (agent, listening) of each session; `boards`: boards_on_machine; `members`: the team's roster, or None."""
+    cards = [doc["data"] for doc in docs["streams"].values()]
+    found = card_counts(cards) + ask_counts([doc["data"] for doc in docs["items"].values()], now)
+    sizes = {"cards": len(cards), "items": len(docs["items"]), "talk": len(docs["talk"])}
+    found += [("rb.snap.board_size", 1, {"what": what, "size": bucket(n, SIZE_STEPS[what], SIZE_NAMES[what])}) for what, n in sizes.items()]
+    found += feature_states(cards, docs["meta"], meters, team)
+    found += [("rb.snap.sessions", 1, {"agent": agent_name(name), "listening": "yes" if listening else "no"}) for name, listening in sessions]
+    found.append(("rb.snap.tabs", 1, {"size": bucket(tabs, (1, 3, 6), TAB_SIZES)}))
+    found += [("rb.snap.boards_on_machine", 1, {"which": which, "size": bucket(n, (2, 4, 8), BOARD_COUNTS)})
+              for which, n in zip(("registered", "running"), boards)]
+    found += [("rb.snap.agents_used", 1, {"agent": name}) for name in agents_seen(seen, now.strftime("%Y-%m-%d"))]
+    return found + version_counts() + team_counts(members)
+
+
+def snapshot_due(board_dir):
+    return not switched_off() and not (Path(board_dir) / FOLDER / ("snapshot-" + today())).exists()
+
+
+def snapshot(board_dir, **inputs):
+    """Writes how the board stands (snapshot_counts) once per UTC day. The marker is written after the lines, so a snapshot that failed is
+    taken again."""
+    if not snapshot_due(board_dir):
+        return
+    now = datetime.now(timezone.utc)
+    for stat, n, attrs in snapshot_counts(now, **inputs):
+        if n:
+            count(board_dir, stat, n, **attrs)
+    marker = Path(board_dir) / FOLDER / ("snapshot-" + today())
+    marker.parent.mkdir(exist_ok=True)
+    marker.touch()
+
+
 def day_totals(board_dir, day):
     """[{stat, attrs, value}] of one UTC day (YYYY-MM-DD). A line that cannot be read, as after a torn write, is skipped."""
     try:
@@ -394,5 +541,8 @@ def prune(board_dir, keep_days=KEEP_DAYS):
         for path in (Path(board_dir) / FOLDER).glob("????-??-??.jsonl"):
             if path.stem < oldest:
                 path.unlink()
+        for marker in (Path(board_dir) / FOLDER).glob("snapshot-????-??-??"):
+            if marker.name[len("snapshot-"):] < oldest:
+                marker.unlink()
     except OSError:
         pass

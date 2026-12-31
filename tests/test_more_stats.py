@@ -286,6 +286,51 @@ class ListsAndInit(test_stats.Folder):
         self.assertEqual(self.totals("rb.health.upgrades"), {("version_changed",): 1})
 
 
+class Snapshot(Page):
+    def take(self, members=None):
+        link = mock.MagicMock()
+        link.team.return_value = None if members is None else {"name": "t"}
+        link.removed.return_value = False
+        link.cache = {"members": members}
+        with mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.project / "registry")}):
+            board_server.take_snapshot(self.store, link)
+
+    def test_once_a_day_and_again_the_next_day(self):
+        self.card("w1", 1, state="running")
+        self.ask("a", at="2020-01-01T00:00:00Z")
+        self.take()
+        self.take()
+        self.assertEqual(self.totals("rb.snap.cards_by_state"), {("running",): 1})
+        self.assertEqual(self.totals("rb.snap.open_asks"), {("ge7d",): 1})
+        self.assertEqual(self.totals("rb.snap.board_size"), {("lt10", "cards"): 1, ("lt10", "items"): 1, ("lt100", "talk"): 1})
+        self.assertEqual(self.totals("rb.snap.features_on")[("team", "off")], 1)
+        self.assertEqual(sum(self.totals("rb.snap.version").values()), 1)
+        first_day = board_stats.today()
+        with mock.patch.object(board_stats, "today", return_value="2099-01-02"):
+            self.take()
+            self.assertEqual(self.totals("rb.snap.cards_by_state"), {("running",): 1})
+        self.assertNotEqual(first_day, "2099-01-02")
+
+    def test_a_small_team_writes_no_team_lines(self):
+        member = {"presence": "online", "admin": True, "manager": False, "timeZone": "Europe/London"}
+        self.take([member] * 4)
+        for stat in ("rb.snap.team_presence", "rb.snap.team_roles", "rb.snap.team_timezones"):
+            self.assertEqual(self.totals(stat), {}, stat)
+        self.assertEqual(self.totals("rb.snap.features_on")[("team", "on")], 1)
+
+    def test_a_team_of_five(self):
+        member = {"presence": "away", "admin": False, "manager": False, "timeZone": "Europe/London"}
+        self.take([member] * 4 + [dict(member, presence="online", admin=True, timeZone="Asia/Tokyo")])
+        self.assertEqual(self.totals("rb.snap.team_presence"), {("away",): 4, ("online",): 1})
+        self.assertEqual(self.totals("rb.snap.team_roles"), {("admins",): 1, ("members",): 4})
+        self.assertEqual(self.totals("rb.snap.team_timezones"), {("2",): 1})
+
+    def test_a_failed_snapshot_leaves_no_marker(self):
+        with mock.patch.object(board_stats, "snapshot_counts", side_effect=ValueError("no")):
+            self.take()
+        self.assertTrue(board_stats.snapshot_due(self.board_dir))
+
+
 class Privacy(Page):
     def test_no_title_path_or_id_reaches_the_stats_folder(self):
         secret_title, secret_path, sid = "Zebra launch plan", "/home/ada/zebra/notes.txt", "0a1b2c3d-9999-8888-7777-666655554444"
@@ -298,8 +343,13 @@ class Privacy(Page):
         self.post("/api/seen", {"sid": sid, "event": "prompt", "agent": "claude", "folder": secret_path, "session": secret_title})
         self.post("/api/seen", {"sid": sid, "event": "stop", "agent": "claude", "folder": secret_path})
         self.post("/api/areas", {"action": "add", "name": secret_title, "session": secret_title})
+        link = mock.MagicMock()
+        link.team.return_value = None
+        with mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.project / "registry")}):
+            board_server.take_snapshot(self.store, link)
         stored = "".join(path.read_text(encoding="utf-8", errors="replace") for path in (self.board_dir / board_stats.FOLDER).rglob("*") if path.is_file())
         self.assertIn("rb.model.turns", stored)
+        self.assertIn("rb.snap.cards_by_state", stored)
         for secret in (secret_title, secret_path, sid, sid[:8], "zebra", "Zebra"):
             self.assertNotIn(secret, stored)
 
