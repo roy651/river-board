@@ -545,7 +545,7 @@ class PlaceTest(unittest.TestCase):
 
     def test_the_rule_on_the_page(self):
         page = PAGE.read_text(encoding="utf-8")
-        rules = "\n".join(re.search(r"^" + start + r".*$", page, re.MULTILINE).group(0) for start in (r"const STATE_ORDER = ", r"function stateKey\(", r"function movedUp\(", r"function parksItself\(", r"function followsQuietly\(", r"function ownPlace\("))
+        rules = "\n".join(re.search(r"^" + start + r".*$", page, re.MULTILINE).group(0) for start in (r"const STATE_ORDER = ", r"function stateKey\(", r"function nobodysMove\(", r"function movedUp\(", r"function parksItself\(", r"function followsQuietly\(", r"function ownPlace\("))
         rules += "\n" + "\n".join(page_function(name) for name in ("worksOnReply", "unseen", "logTime", "isFinishAsk"))
         script = ("const state = {items: []};\n" + rules + "\nconst facts = (s) => ({ asked: state.items.filter(i => i.stream === s.id && i.askedBy !== 'you') });\n"
                   "const out = JSON.parse(process.argv[1]).map(([card, items]) => { state.items = items; return ownPlace(card); }); console.log(JSON.stringify(out));")

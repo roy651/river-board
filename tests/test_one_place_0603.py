@@ -50,7 +50,7 @@ class RuleTest(unittest.TestCase):
                 cases.append((card, [dict(item, id=name, stream="c") for name, item in ((one, first), (other, second)) if item]))
         page = PAGE.read_text(encoding="utf-8")
         script = ("const state = { items: [] };\n" + re.search(r"^const STATE_ORDER = .*$", page, re.MULTILINE).group(0) + "\n"
-                  + "\n".join(page_function(name) for name in ("stateKey", "movedUp", "parksItself", "followsQuietly", "worksOnReply", "ownPlace", "unseen", "logTime", "isFinishAsk"))
+                  + "\n".join(page_function(name) for name in ("stateKey", "nobodysMove", "movedUp", "parksItself", "followsQuietly", "worksOnReply", "ownPlace", "unseen", "logTime", "isFinishAsk"))
                   + "\nconst facts = (s) => ({ asked: state.items.filter(i => i.stream === s.id && i.askedBy !== 'you') });\n"
                   "const cases = JSON.parse(require('fs').readFileSync(0, 'utf8')); console.log(JSON.stringify(cases.map(([card, items]) => { state.items = items; return ownPlace(card); })));")
         done = subprocess.run(["node", "-e", script], input=json.dumps(cases), capture_output=True, text=True, timeout=60)

@@ -298,7 +298,7 @@ class DefectTest(BoardTest):
         digest = board_digest.build({"meta": [], "streams": cards, "items": [], "reads": [], "talk": talk}, datetime(2026, 12, 23, 7, tzinfo=timezone.utc), datetime(2026, 12, 22, 7, tzinfo=timezone.utc))
         said = {item["card"]: item["reason"] for item in next(section for section in digest["sections"] if section["key"] == "unread")["entries"]}
         self.assertEqual(said, {"W1": "Shipped it.", "W2": "The gate is green.", "W3": "now running: the suite", "W4": "now blocked: Waiting on Iris", "W5": "now parked, waiting on a run", "W6": "now idle: next, ship it",
-                                "W7": "now idle", "W8": "has a state the board does not know, claude", "W9": "now needs you", "W10": "now done"})
+                                "W7": "now idle", "W8": "has a state the board does not know, claude", "W9": "now idle", "W10": "now done"})
         # A line of a chat never goes to the phone page, in the digest neither.
         own = json.dumps(board_digest.own_part(digest))
         self.assertNotIn("The gate is green", own)

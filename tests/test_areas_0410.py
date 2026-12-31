@@ -263,7 +263,7 @@ finish(result);
         self.assertEqual(result["tabs"], [["tab-*", "All1", "true"], ["tab-s:", "home", "false"], ["tab-a:ops", "Ops", "false"], ["tab-s:beta", "beta", "false"], ["tab-a:lab", "Lab1", "false"]])
         self.assertEqual(result["run"], ["Run by session home, listening", "Run by session beta, listening"])
         # A card in an area is on that tab only; a name no area has leaves it on its owner's own tab.
-        self.assertEqual(result["shownOn"], {"tab-*": ["l", "a", "o", "b", "tag"], "tab-s:": ["a", "tag"], "tab-a:ops": ["o"], "tab-s:beta": ["b"], "tab-a:lab": ["l"]})
+        self.assertEqual(result["shownOn"], {"tab-*": ["l", "o", "a", "b", "tag"], "tab-s:": ["a", "tag"], "tab-a:ops": ["o"], "tab-s:beta": ["b"], "tab-a:lab": ["l"]})
         # The chosen tab is kept by the area, not by its name.
         self.assertEqual((result["kept"], result["renamed"]), ("a:lab", [["tab-a:lab", "Laboratory1", "true"]]))
 

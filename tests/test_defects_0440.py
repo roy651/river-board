@@ -144,7 +144,7 @@ byId("nsSend").click(); await wait(100); finish({ said, first, then: calls.filte
         self.assertEqual((result["said"], result["first"], result["then"]), ("The board you chose is gone. Look at the board, then send again.", 0, True))
 
     def test_a_new_card_is_in_sight_in_the_idle_group(self):
-        fixture = dict(self.board([card("w1", 1, "you"), card("w2", 2, "idle")]), folds="default")
+        fixture = dict(self.board([card("w1", 1, "running"), card("w2", 2, "idle")]), folds="default")
         look = "const folded = () => byId('group-idle').className.includes('folded');"
         result = self.probe(fixture, look + """
 const before = folded(); byId("newStream").click(); byId("addCard").click(); type(byId("nsTitle"), "First"); type(byId("nsText"), "Do it"); byId("nsSend").click(); await wait(100); render();
