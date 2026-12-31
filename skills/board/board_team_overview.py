@@ -349,15 +349,18 @@ class TeamOverview:
         self.end_turn("team")
         with self.sending:  # lines that were on their way when the press came are there now, or never go out
             pass
+        self.accepted()  # an older pause does not hold up a press
         with self.telling:
             self.tell_off()
 
     def tell_off(self):
-        """A later look tells it when the server does not take it now."""
+        """A later look tells it when the server does not take it now: with the next roster when it did not answer, after a pause when it refused."""
         try:
             self.tell("allow", on=False)
             self.change(untold=False)
-        except Refused:  # HubDown is one
+        except self.files.HubDown:
+            pass
+        except Refused:
             self.refused()
 
     def set_only(self, body):

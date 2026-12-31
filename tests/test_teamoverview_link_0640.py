@@ -516,6 +516,25 @@ class LimitTest(unittest.TestCase):
                 clock[0] += 1
             self.assertEqual(overview.link.asked, ["allow", "allow"])
 
+    def test_a_yes_taken_back_is_told_with_the_next_roster_after_a_server_that_was_down(self):
+        down = [True]
+
+        def answer(act):
+            if down[0]:
+                raise board_team.HubDown("refused")
+            return {"overview": dict(self.VIEW)}
+        overview = self.overview(answer)
+        clock = [1000.0]
+        with mock.patch.object(board_team_overview, "time", SimpleNamespace(monotonic=lambda: clock[0])):
+            for _ in range(5):
+                overview.refused()  # refusals of before, whose pause is long by now
+            overview.set_write({"on": False})
+            self.hear(overview)
+            self.assertEqual((overview.link.asked, overview.kept()["untold"]), (["allow", "allow"], True))
+            down[0] = False
+            self.hear(overview)
+            self.assertEqual((overview.link.asked, overview.kept()["untold"]), (["allow"] * 3, False))
+
     def test_the_agent_is_asked_three_times_a_day_at_most(self):
         overview = self.overview(lambda act: {"overview": dict(self.VIEW), "input": {"day": "2027-01-08", "cards": [], "leftOut": 0}})
         with mock.patch.object(turn, "team_lines", side_effect=board_team_overview.Failed(502, "No answer.")) as asked:
