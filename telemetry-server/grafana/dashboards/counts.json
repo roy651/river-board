@@ -1,0 +1,225 @@
+{
+  "uid": "rb-counts",
+  "title": "Counts",
+  "schemaVersion": 41,
+  "timezone": "utc",
+  "editable": false,
+  "tags": [
+    "river-board"
+  ],
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "stat",
+        "label": "Stat",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "riverboard-clickhouse"
+        },
+        "query": "SELECT DISTINCT stat FROM riverboard.rb_usage WHERE NOT (startsWith(stat, 'rb.snap.') OR stat = 'rb.use.pages_max') ORDER BY stat",
+        "definition": "SELECT DISTINCT stat FROM riverboard.rb_usage WHERE NOT (startsWith(stat, 'rb.snap.') OR stat = 'rb.use.pages_max') ORDER BY stat",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false,
+        "current": {},
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Total per day, by attribute value",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "riverboard-clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "riverboard-clickhouse"
+          },
+          "editorType": "sql",
+          "rawSql": "SELECT toDateTime(day) AS time, if(empty(attributes), 'all', arrayStringConcat(arrayMap((k, v) -> concat(k, '=', v), mapKeys(attributes), mapValues(attributes)), ', ')) AS attribute_value, total FROM riverboard.rb_stat_day WHERE stat = ${stat:singlequote} AND $__dateFilter(day) ORDER BY time, attribute_value",
+          "queryType": "timeseries",
+          "format": 0
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 1
+    },
+    {
+      "type": "timeseries",
+      "title": "Installs that sent it per day",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "riverboard-clickhouse"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "riverboard-clickhouse"
+          },
+          "editorType": "sql",
+          "rawSql": "SELECT toDateTime(day) AS time, uniqExact(install) AS installs FROM riverboard.rb_usage WHERE stat = ${stat:singlequote} AND $__dateFilter(day) GROUP BY day ORDER BY day",
+          "queryType": "timeseries",
+          "format": 0
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 2
+    },
+    {
+      "type": "table",
+      "title": "By attribute value over the range",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "riverboard-clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "riverboard-clickhouse"
+          },
+          "editorType": "sql",
+          "rawSql": "SELECT if(empty(attributes), 'all', arrayStringConcat(arrayMap((k, v) -> concat(k, '=', v), mapKeys(attributes), mapValues(attributes)), ', ')) AS attribute_value, sum(value) AS total, uniqExact(install) AS installs FROM riverboard.rb_usage WHERE stat = ${stat:singlequote} AND $__dateFilter(day) GROUP BY attributes ORDER BY total DESC, attribute_value",
+          "queryType": "table",
+          "format": 1
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {}
+        },
+        "overrides": []
+      },
+      "options": {},
+      "id": 3
+    },
+    {
+      "type": "barchart",
+      "title": "Total by attribute value over the range",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "riverboard-clickhouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "riverboard-clickhouse"
+          },
+          "editorType": "sql",
+          "rawSql": "SELECT if(empty(attributes), 'all', arrayStringConcat(arrayMap((k, v) -> concat(k, '=', v), mapKeys(attributes), mapValues(attributes)), ', ')) AS attribute_value, sum(value) AS total FROM riverboard.rb_usage WHERE stat = ${stat:singlequote} AND $__dateFilter(day) GROUP BY attributes ORDER BY total DESC, attribute_value",
+          "queryType": "table",
+          "format": 1
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {}
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "attribute_value",
+        "showValue": "auto",
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "id": 4
+    }
+  ],
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "river-board"
+      ],
+      "title": "River Board",
+      "asDropdown": false,
+      "keepTime": true
+    }
+  ]
+}

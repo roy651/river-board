@@ -34,9 +34,13 @@ SELECT day, team, uniqExact(install) AS installs
 FROM riverboard.rb_install_day
 GROUP BY day, team;
 
--- Use of each feature per day: total count and how many installs used it.
-CREATE OR REPLACE VIEW riverboard.rb_feature AS
-SELECT day, attributes['feature'] AS feature, sum(value) AS uses, uniqExact(install) AS installs
+-- Each stat per day and set of attributes: the sum over installs, and how many installs sent it.
+-- The rb.snap.* stats and rb.use.pages_max are levels: divide their total by the installs that sent the stat,
+-- and do not add up days.
+CREATE OR REPLACE VIEW riverboard.rb_stat_day AS
+SELECT day, stat, attributes, sum(value) AS total, uniqExact(install) AS installs
 FROM riverboard.rb_usage
-WHERE stat = 'rb.feature.used'
-GROUP BY day, feature;
+GROUP BY day, stat, attributes;
+
+-- Earlier versions had a view for one feature stat that no board sends.
+DROP VIEW IF EXISTS riverboard.rb_feature;

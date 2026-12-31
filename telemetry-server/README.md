@@ -63,9 +63,27 @@ replaces a count. A failed send (any answer but 200) is the board's to retry: th
 | `rb_usage` | newest value per install, day, stat and attributes, with the team and version of that send |
 | `rb_install_day` | installs that sent anything on a day, with their version |
 | `rb_team_day` | active installs per team per day |
-| `rb_feature` | uses and installs per feature per day |
+| `rb_stat_day` | total and installs per day, stat and attributes |
 
 A new stat needs no change here: it appears in `rb_usage` under its metric name.
+
+## Dashboards
+
+Grafana loads them from `grafana/dashboards/` into the folder "River Board"; they cannot be edited in the UI.
+They show counts and averages, never a single install. The default range is the last 30 days (UTC).
+
+| Dashboard | Shows |
+|---|---|
+| Overview | active installs, sends and versions per day; installs per team code; every count stat with its total and installs |
+| Counts | one chosen count stat: total and installs per day, and totals by attribute value over the range |
+| Board shape | one chosen level stat (`rb.snap.*` or `rb.use.pages_max`): average per install and number of installs per day, by attribute value |
+
+The level stats are averaged and never added up: the `rb.snap.*` stats say how a board stands on a day, and
+`rb.use.pages_max` is the most pages one install had open on a day.
+A new stat needs no dashboard change: it appears in the stat list under its metric name.
+
+A server that already runs takes them up with `chmod -R a+rX grafana clickhouse`, then `docker compose up -d`,
+then the views command under Start.
 
 ## Restore
 

@@ -1,0 +1,229 @@
+{
+  "uid": "rb-shape",
+  "title": "Board shape",
+  "schemaVersion": 41,
+  "timezone": "utc",
+  "editable": false,
+  "tags": [
+    "river-board"
+  ],
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "stat",
+        "label": "Stat",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "riverboard-clickhouse"
+        },
+        "query": "SELECT DISTINCT stat FROM riverboard.rb_usage WHERE (startsWith(stat, 'rb.snap.') OR stat = 'rb.use.pages_max') ORDER BY stat",
+        "definition": "SELECT DISTINCT stat FROM riverboard.rb_usage WHERE (startsWith(stat, 'rb.snap.') OR stat = 'rb.use.pages_max') ORDER BY stat",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false,
+        "current": {},
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Average per install per day, by attribute value",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "riverboard-clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "riverboard-clickhouse"
+          },
+          "editorType": "sql",
+          "rawSql": "SELECT toDateTime(day) AS time, if(empty(attributes), 'all', arrayStringConcat(arrayMap((k, v) -> concat(k, '=', v), mapKeys(attributes), mapValues(attributes)), ', ')) AS attribute_value, average FROM (SELECT day, attributes, total / senders AS average FROM riverboard.rb_stat_day INNER JOIN (SELECT day, uniqExact(install) AS senders FROM riverboard.rb_usage WHERE stat = ${stat:singlequote} AND $__dateFilter(day) GROUP BY day) AS sent USING (day) WHERE stat = ${stat:singlequote} AND $__dateFilter(day)) ORDER BY time, attribute_value",
+          "queryType": "timeseries",
+          "format": 0
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "showPoints": "always",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 1
+    },
+    {
+      "type": "timeseries",
+      "title": "Installs with each attribute value per day",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "riverboard-clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 16,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "riverboard-clickhouse"
+          },
+          "editorType": "sql",
+          "rawSql": "SELECT toDateTime(day) AS time, if(empty(attributes), 'all', arrayStringConcat(arrayMap((k, v) -> concat(k, '=', v), mapKeys(attributes), mapValues(attributes)), ', ')) AS attribute_value, installs FROM riverboard.rb_stat_day WHERE stat = ${stat:singlequote} AND $__dateFilter(day) ORDER BY time, attribute_value",
+          "queryType": "timeseries",
+          "format": 0
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "showPoints": "always",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 2
+    },
+    {
+      "type": "timeseries",
+      "title": "Installs that sent it per day",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "riverboard-clickhouse"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 9,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "riverboard-clickhouse"
+          },
+          "editorType": "sql",
+          "rawSql": "SELECT toDateTime(day) AS time, senders AS installs FROM (SELECT day, uniqExact(install) AS senders FROM riverboard.rb_usage WHERE stat = ${stat:singlequote} AND $__dateFilter(day) GROUP BY day) ORDER BY time",
+          "queryType": "timeseries",
+          "format": 0
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 3
+    },
+    {
+      "type": "table",
+      "title": "Average of the daily values over the range",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "riverboard-clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 24,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "riverboard-clickhouse"
+          },
+          "editorType": "sql",
+          "rawSql": "WITH (SELECT uniqExact(day) FROM riverboard.rb_usage WHERE stat = ${stat:singlequote} AND $__dateFilter(day)) AS days SELECT if(empty(attributes), 'all', arrayStringConcat(arrayMap((k, v) -> concat(k, '=', v), mapKeys(attributes), mapValues(attributes)), ', ')) AS attribute_value, sum(average) / days AS average_per_install FROM (SELECT day, attributes, total / senders AS average FROM riverboard.rb_stat_day INNER JOIN (SELECT day, uniqExact(install) AS senders FROM riverboard.rb_usage WHERE stat = ${stat:singlequote} AND $__dateFilter(day) GROUP BY day) AS sent USING (day) WHERE stat = ${stat:singlequote} AND $__dateFilter(day)) GROUP BY attributes ORDER BY average_per_install DESC, attribute_value",
+          "queryType": "table",
+          "format": 1
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {}
+        },
+        "overrides": []
+      },
+      "options": {},
+      "id": 4
+    }
+  ],
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "river-board"
+      ],
+      "title": "River Board",
+      "asDropdown": false,
+      "keepTime": true
+    }
+  ]
+}
