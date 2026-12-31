@@ -133,7 +133,7 @@ await open("w1"); const out = { shared: facts_("w1") }; state.streams[0].private
 class QuietTest(TalkPage):
     def test_the_small_lines_stand_under_full_alone_and_all_replied_goes_where_the_last_word_is_named(self):
         lines = [said("w1", "c1", 1, None, "Sent to Alice and Cara: Hall 2?", [ALICE, CARA]), said("w1", "c1", 2, ALICE, "Yes", [CARA]), said("w1", "c1", 3, CARA, "Yes", [ALICE])]
-        small = [{"id": "s" + str(n), "stream": "w1", "item": "", "at": TODAY % (15, n), **line} for n, line in enumerate(({"who": "team", "by": ALICE, "kind": "taken", "text": "Took it"}, {"who": "you", "kind": "click", "text": "Made it a card under W2"},
+        small = [{"id": "s" + str(n), "stream": "w1", "item": "", "at": TODAY % (15, n), **line} for n, line in enumerate(({"who": "team", "by": ALICE, "kind": "taken", "text": "Took it"}, {"who": "team", "by": ALICE, "kind": "done", "text": "Done"}, {"who": "team", "by": ALICE, "kind": "done", "text": "Done, with words"}, {"who": "you", "kind": "click", "text": "Made it a card under W2"},
                  {"who": "you", "kind": "done", "text": "Read."}, {"who": "you", "kind": "click", "text": "Keep waiting."}))]
         status = {one["id"]: {"name": one["name"], "answered": True, "taken": True, "done": False} for one in (ALICE, CARA)}
         item = came("w1", "c1", *lines[1:], note={"ids": ["c1"], "to": [ALICE, CARA], "title": "Hall 2?", "expects": "answer", "status": status})
@@ -142,8 +142,8 @@ const out = {}, texts = () => [...document.querySelectorAll("#talk-w1 .said .txt
 out.closed = lines("w1"); await open("w1"); out.open = [lines("w1"), facts_("w1")]; byId("tab-talk-w1").click(); for (const view of ["short", "full"]) { chatView = view; chatOf("w1").first = "all"; render(); await wait(30); out[view] = [texts(), count()]; } finish(out);
 """)
         self.assertEqual((result["closed"], result["open"]), (["All replied."], [[], ["Cara wrote last, 12-01 14:03."]]))
-        self.assertEqual(result["short"], [["Keep waiting.", "Yes", "Yes", "Sent to Alice and Cara: Hall 2?"], "Chat4"])
-        self.assertEqual(result["full"], [["Keep waiting.", "Read.", "Made it a card under W2", "Took it", "Yes", "Yes", "Sent to Alice and Cara: Hall 2?"], "Chat7"])
+        self.assertEqual(result["short"], [["Keep waiting.", "Done, with words", "Yes", "Yes", "Sent to Alice and Cara: Hall 2?"], "Chat5"])
+        self.assertEqual(result["full"], [["Keep waiting.", "Read.", "Made it a card under W2", "Done, with words", "Done", "Took it", "Yes", "Yes", "Sent to Alice and Cara: Hall 2?"], "Chat9"])
 
 
 class InboxTest(TalkPage):
@@ -202,18 +202,35 @@ byId("addto-" + id).click(); await wait(30); out.said = byId("movedText").textCo
         self.assertEqual(self.look(self.board([note] + self.CARDS, items, talk=lines), look)["buttons"], ["Add to a card..."])
         self.assertEqual(self.look(self.board([note], items, talk=lines), look)["buttons"], [])
 
-    def test_where_a_note_goes_is_asked_after_the_press_on_make_it_a_card(self):
+    def test_a_plain_card_with_one_press_and_the_lists_with_their_ticks(self):
         note, items, lines = self.inbox()
-        result = self.look(self.board([note] + self.CARDS, items, talk=lines), """
-const id = "note-n1"; window.board.team.take = async (body) => { calls2.push(["take", body]); return { area: "", session: "home", label: "W80" }; }; await open(id);
-const out = { before: !!byId("under-" + id) }; byId("inboxtake-" + id).click(); await wait(20); out.asked = [!!byId("under-" + id), document.activeElement.id, calls2.length]; byId("inboxstay-" + id).click(); await wait(20); out.shut = [!!byId("under-" + id), document.activeElement.id];
-byId("inboxtake-" + id).click(); await wait(20); byId("under-" + id).value = "w9"; byId("under-" + id).dispatchEvent(new Event("change")); await wait(20); byId("inboxtake-" + id).click(); await wait(30); finish(Object.assign(out, { sent: sent() }));
+        fixture = lambda: self.board([note] + self.CARDS, items, talk=lines, meta=[{"id": "areas", "areas": [{"id": "lab", "name": "Lab", "session": "home"}]}])
+        take = 'window.board.team.take = async (body) => { calls2.push(["take", body]); return { area: "", session: "home", label: "W80" }; }; const id = "note-n1", has = () => ["underon", "under", "boardon", "takearea"].map(k => !!byId(k + "-" + id)), set = async (e, v) => { e.value = v; e.dispatchEvent(new Event("change")); await wait(20); }; await open(id); '
+        plain = self.look(fixture(), take + 'const out = { has: has(), ticks: [byId("underon-" + id).checked, byId("boardon-" + id).checked] }; byId("inboxtake-" + id).click(); await wait(30); finish(Object.assign(out, { sent: sent() }));')
+        self.assertEqual((plain["has"], plain["ticks"], plain["sent"]), ([True, False, True, False], [False, False], [["take", {"card": "note-n1", "session": "home"}]]))
+        under = self.look(fixture(), take + """
+byId("underon-" + id).click(); await wait(20); const out = { has: has(), first: byId("under-" + id).options[0].textContent, off: byId("inboxtake-" + id).disabled }; await set(byId("under-" + id), "w9"); out.on = byId("inboxtake-" + id).disabled;
+byId("inboxtake-" + id).click(); await wait(30); finish(Object.assign(out, { sent: sent() }));""")
+        self.assertEqual((under["has"], under["first"], under["off"], under["on"], under["sent"]), ([True, True, False, False], "Choose a card", True, False, [["take", {"card": "note-n1", "under": "w9"}]]))
+        # A tick taken off again leaves nothing behind.
+        back = self.look(fixture(), take + 'byId("underon-" + id).click(); await wait(20); await set(byId("under-" + id), "w9"); byId("underon-" + id).click(); await wait(20); byId("boardon-" + id).click(); await wait(20); await set(byId("takearea-" + id), "a:lab"); const moved = has(); byId("boardon-" + id).click(); await wait(20); byId("inboxtake-" + id).click(); await wait(30); finish({ moved, sent: sent() });')
+        self.assertEqual((back["moved"], back["sent"]), ([True, False, True, True], [["take", {"card": "note-n1", "session": "home"}]]))
+
+    def test_a_card_made_from_a_note_is_marked_as_done_in_the_same_words_and_place(self):
+        cases = {"waits": ({}, []), "answered": ({}, ["reply"]), "told": ({"doneSent": True}, []), "fyi": ({"fyi": True}, [])}
+        for name, (team, said_kinds) in cases.items():
+            with self.subTest(name):
+                note, first = team_note("note-n1", "idle", **dict({"noteId": "c1", "from": ALICE}, **team))
+                lines = [dict(said("note-n1", "c1", 1, ALICE, "Hello", []), noteId="c1")] + [said("note-n1", "c1", 2, None, "Yes", [ALICE], kind=kind) for kind in said_kinds]
+                result = self.look(self.board([note, card("w1", 1, "idle")], [first], talk=lines), """
+window.board.closeCard = async () => ({}); render(); await open("note-n1"); await open("w1"); const menu = (id) => buttons(byId("actionsmenu-" + id)), out = { note: menu("note-n1"), own: menu("w1") };
+byId("actions-note-n1").click(); [...byId("actionsmenu-note-n1").querySelectorAll("button")].find(b => b.textContent.startsWith("Mark as done")).click(); await wait(40); out.asks = !!byId("tell-note-n1"); finish(Object.assign(out, { sent: sent() }));
 """)
-        self.assertEqual((result["before"], result["asked"], result["shut"]), (False, [True, "under-note-n1", 0], [False, "inboxtake-note-n1"]))
-        self.assertEqual(result["sent"], [["take", {"card": "note-n1", "under": "w9"}]])
-        # With nothing to choose from the press alone does it.
-        alone = self.look(self.board([note], items, talk=lines), 'window.board.team.take = async (body) => { calls2.push(["take", body]); return { label: "W80" }; }; await open("note-n1"); byId("inboxtake-note-n1").click(); await wait(30); finish({ sent: sent().length });')
-        self.assertEqual(alone["sent"], 1)
+                label = "Mark as done, tell Alice..." if name == "waits" else "Mark as done"
+                before = lambda menu, word: [entry for entry in menu[:menu.index(word)] if entry != "Blocked by..."]  # which a note's card has not
+                self.assertIn(label, result["note"])
+                self.assertEqual(before(result["note"], label), before(result["own"], "Mark as done"))
+                self.assertEqual((result["asks"], result["sent"]), (True, []) if name == "waits" else (False, [["done", {"card": "note-n1", "tell": True, "seen": []}]]))
 
     def test_an_added_note_has_undo_on_the_card(self):
         line = dict(said("w9", "c1", 1, ALICE, "About the release", []), noteId="c1")

@@ -1869,7 +1869,7 @@ class Handler(BaseHTTPRequestHandler):
             # Open again on the page, or board.py reopen (`by` "session").
             self.send_json(200, board_waits.reopen(self.server.store, body, page=body.get("by") != "session"))
         elif url.path == "/api/close":
-            # Mark this card done, on the page. A session has board.py finish, which asks the person.
+            # Mark as done, on the page. A session has board.py finish, which asks the person.
             if body.get("page") is not True:
                 raise Refused(403, "only the person marks a card done, on the page. A session runs board.py finish")
             self.send_json(200, board_close.close(self.server.store, body))

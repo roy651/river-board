@@ -69,7 +69,7 @@ byId("actions-" + id).click(); result.menu = buttons(byId("actionsmenu-" + id));
         self.assertEqual((result["back"][3:], result["after"]), (["On it", False], result["first"]))  # the choice goes back to the agent
         self.assertEqual(result["sent"], [["reply", {"card": "note-n1", "text": "On it", "to": ["alice"], "seen": []}], ["reply", {"card": "note-n1", "text": "For both", "to": ["alice", "cara"], "seen": []}]])
         self.assertEqual(result["empty"], [True, "ask-note-n1"])
-        self.assertIn("Done, tell Alice...", result["menu"])
+        self.assertIn("Mark as done, tell Alice...", result["menu"])
         self.assertEqual([entry for entry in result["menu"] + result["bar"] if entry in ("Reply to all", "Done...", "Send the note to Claude", "Answer")], [])
 
     def test_the_note_goes_along_with_a_tick_and_never_without_one(self):
@@ -141,12 +141,12 @@ button(bar("note-n1"), "Send again").click(); await wait(30); result.went = call
         note, first = made()
         fyi, second = made("note-n2", fyi=True)
         result = self.look(self.board([note, fyi], [first, second]), """
-const id = "note-n1"; await open(id); choose(id, "Alice"); type(box(id), "It is out"); byId("actions-" + id).click(); button(byId("actionsmenu-" + id), "Done, tell Alice...").click(); await wait(30);
+const id = "note-n1"; await open(id); choose(id, "Alice"); type(box(id), "It is out"); byId("actions-" + id).click(); button(byId("actionsmenu-" + id), "Mark as done, tell Alice...").click(); await wait(30);
 const result = { form: [byId("panel-" + id).contains(byId("tell-" + id)), byId("telltext-" + id).value, document.activeElement.id] }; button(byId("tell-" + id), "Send and done").click(); await wait(30); result.after = [!!byId("tell-" + id), look(id)[3]];
-await open("note-n2"); result.fyi = names("note-n2"); byId("actions-note-n2").click(); button(byId("actionsmenu-note-n2"), "Got it").click(); await wait(30); finish(Object.assign(result, { sent: sent() }));
+await open("note-n2"); result.fyi = names("note-n2"); byId("actions-note-n2").click(); button(byId("actionsmenu-note-n2"), "Mark as done").click(); await wait(30); finish(Object.assign(result, { sent: sent() }));
 """)
         self.assertEqual((result["form"], result["after"]), ([True, "It is out", "telltext-note-n1"], [False, ""]))
-        self.assertEqual((result["fyi"], result["sent"]), (["Claude", "Alice", "Cara"] + ALL, [["done", {"card": "note-n1", "text": "It is out", "tell": True, "seen": []}], ["done", {"card": "note-n2"}]]))
+        self.assertEqual((result["fyi"], result["sent"]), (["Claude", "Alice", "Cara"] + ALL, [["done", {"card": "note-n1", "text": "It is out", "tell": True, "seen": []}], ["done", {"card": "note-n2", "tell": True, "seen": []}]]))
 
 
 class KeptTest(BoxCase):
@@ -233,7 +233,7 @@ finish(Object.assign(result, { sent: calls2.map(([name, body]) => [name, body.te
 const id = "note-n1", panel_ = () => byId("tell-" + id), text = () => byId("telltext-" + id).value, result = {}; await open(id); byId("read-fin").click(); await wait(50);
 result.first = [text(), panel_().querySelector(".resultline").textContent, button(panel_(), "Send and done").disabled]; document.body.click(); await wait(20); result.shut = [!!panel_(), Object.keys(drafts).includes("tell:" + id)];
 state.items[1].title = "Finished: all right after the fix"; render(); type(box(id), "for the agent"); byId("read-fin").click(); await wait(50); result.second = panel_().querySelector(".resultline").textContent; type(byId("telltext-" + id), "In my words"); button(panel_(), "Cancel").click(); await wait(20);
-result.box = look(id)[3]; byId("actions-" + id).click(); button(byId("actionsmenu-" + id), "Done, tell Alice...").click(); await wait(30); result.again = text(); byId("telltake-" + id).click(); await wait(20); result.taken = [text(), !!panel_().querySelector(".resultline")]; button(panel_(), "Send and done").click(); await wait(30);
+result.box = look(id)[3]; byId("actions-" + id).click(); button(byId("actionsmenu-" + id), "Mark as done, tell Alice...").click(); await wait(30); result.again = text(); byId("telltake-" + id).click(); await wait(20); result.taken = [text(), !!panel_().querySelector(".resultline")]; button(panel_(), "Send and done").click(); await wait(30);
 finish(Object.assign(result, { sent: sent(), left: look(id)[3] }));
 """)
         self.assertEqual((result["first"], result["shut"]), (["", "Claude's result: the numbers are wrongTake it over", True], [False, False]))

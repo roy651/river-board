@@ -212,15 +212,15 @@ finish(result);
         result = self.probe(fixture, """
 window.board.team.take = record("take", { taken: "note-n1", label: "W80", area: "Lab", session: "beta" });
 goToTab("a:lab"); goToTab("t:team"); byId("head-note-n1").click(); await wait(50);
-byId("inboxtake-note-n1").click(); await wait(20); const result = { choice: byId("takearea-note-n1").value };
+byId("boardon-note-n1").click(); await wait(20); const result = { choice: byId("takearea-note-n1").value };
 delete drafts["team:note-n1"]; goToTab(null); byId("head-note-n1").click(); await wait(50); result.inAll = byId("takearea-note-n1").value;
 byId("takearea-note-n1").value = "a:lab"; byId("takearea-note-n1").dispatchEvent(new Event("change"));
 button(byId("src-note-n1-inote-n1"), "Make it a card").click(); await wait(80);
 result.said = byId("movedText").textContent; result.open = !!byId("head-note-n1") && expanded["note-n1"];
-byId("head-note-n2").click(); await wait(50); byId("inboxtake-note-n2").click(); await wait(20); result.about = [!!byId("takearea-note-n2"), byId("under-note-n2").value];
+byId("head-note-n2").click(); await wait(50); result.about = [!!byId("boardon-note-n2"), !!byId("under-note-n2")]; byId("underon-note-n2").click(); await wait(20); result.about.push(byId("under-note-n2").value);
 finish(result);
 """)
-        self.assertEqual((result["choice"], result["inAll"], result["said"], result["open"], result["about"]), ("s:", "s:", "It is W80 now, on Lab.", True, [False, "w1"]))
+        self.assertEqual((result["choice"], result["inAll"], result["said"], result["open"], result["about"]), ("s:", "s:", "It is W80 now, on Lab.", True, [False, False, "w1"]))
         self.assertEqual([body for name, body in result["calls"] if name == "take"], [{"card": "note-n1", "area": "lab"}])
 
     def test_a_tracking_card_shows_a_line_for_each_person(self):

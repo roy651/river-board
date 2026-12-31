@@ -766,7 +766,7 @@ their first line, so when a turn touched several cards, write its last message w
 
 You never set a card to `done`: the person does.
 
-- The person can also press "Mark this card done" in a card's Actions menu. It closes what is open on the card, stops a recurring one,
+- The person can also press "Mark as done" in a card's Actions menu. It closes what is open on the card, stops a recurring one,
   and writes `doneBy` "you" and `doneAt`. You are not woken for it: `status` names such cards of yours for a week. Leave them: a
   write that gives one another state is refused, with everything else in that batch, so write again without that state. When
   the person writes on the card again you may take it up, and `board.py reopen` is for when they said so in the chat. The end of a

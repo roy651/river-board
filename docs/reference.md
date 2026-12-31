@@ -852,7 +852,7 @@ then "Claude is working on this", and nothing once it is closed.
 
 **The Actions menu** beside the note box's Send button holds the card's other actions: Remind me, Pause or Resume, Run now and Edit schedule
 on a recurring card, Move under..., Move to board..., Blocked by... or Unblock, Deadline...,
-Mark this card done, Move to my backlog or Take it out of the backlog, Move to the team backlog..., and Move to archive or Bring back to the board. The menu opens upward near the bottom of the window. Esc or a click
+Mark as done, Move to my backlog or Take it out of the backlog, Move to the team backlog..., and Move to archive or Bring back to the board. The menu opens upward near the bottom of the window. Esc or a click
 outside closes it, and Arrow Up and Arrow Down move through it, Arrow Down also from the button.
 
 **The note box** sits at the bottom of the card, on the Chat side above the lines, and keeps what you typed when you switch sides. Drag
@@ -927,7 +927,7 @@ is archived unfinished or waits on this one. A card that leaves parking for anyt
 
 ## Finished cards
 
-"Mark this card done" in the Actions menu closes a card yourself, whatever its session thinks of it. When something ends with it, the page
+"Mark as done" in the Actions menu closes a card yourself, whatever its session thinks of it. When something ends with it, the page
 says so first and asks once, Yes, close it or Leave it: questions open on it, replies of yours nobody has read, a turn of Bob's the board
 runs on it (it is ended, and what it did stays), and cards that wait on this one and now go on. A recurring card stops running, and
 Pause is offered beside; Resume starts it again. Cards under it stay. No session wakes: a session reads of it in `board.py status`, and
@@ -935,7 +935,7 @@ Bob in its next prompt. A turn of a session you run yourself is not ended, nor o
 can open the card again by itself. When you write on it, it may. A question of the board's that holds Bob back for other cards too, such as "Bob could
 not finish", moves to the next of them.
 
-The button is not on every card. A card its session finished has Read. A teammate's note has "Done, tell Avery...", which asks what to tell them, or
+The button is not on every card. A card its session finished has Read. A card made from a teammate's note has "Mark as done, tell Avery..." while they wait for your answer, which asks what to tell them, or
 its buttons on Needs you while nobody took it. A card that follows a teammate's card ends with Stop tracking, or by itself.
 A card that waits for the answers to a note you sent ends with Stop waiting, or by itself: it is done, the others are told nothing, and an
 answer that still comes brings it back to you. A done or archived card has
@@ -2142,7 +2142,7 @@ team's page. The link may be `http` or `https`.
     of the one who wrote, and the note leaves your inbox. On a note for information it counts as read.
   - With your agent chosen in it, one press makes the note a card, on the place chosen, and gives your words to the agent there. The colleague's words go along only with the tick "With Avery's note". A line above
     the box says where the card will be.
-  - **Make it a card** asks where it goes, when there is a choice, and puts it on your board, under one of your cards (it is numbered under that card and goes to
+  - **Make it a card** puts it on your board at once. Tick "Under a card" or "On another board" beside it to choose where: it goes under one of your cards (it is numbered under that card and goes to
     that card's session), else on the board of your card it is about, or the board you choose. The page opens the card and says where it is, and the one who asked sees
     that you work on it. You answer from the card's own box then (see [One box](#one-box)), which leaves the card where it is.
   - **Add to W149** puts the note on a card you have already: the one it is about, else the open card with the newest word to or from its sender. **Add to another card...** opens a list with a search, first the cards that have to do with
@@ -2158,7 +2158,7 @@ team's page. The link may be `http` or `https`.
 - Move under... lists every open numbered card but the one the card is under already; a move the board refuses says
   why in the form.
 - A reply, take or done the hub refuses for good adds the line "Not delivered: <why>" on the note card.
-- A note you took is finished by you alone. "Done, tell Avery..." in the Actions menu, or Read when a session finished the work, asks "Tell Avery it is done?" with
+- A note you took is finished by you alone. "Mark as done, tell Avery..." in the Actions menu, or Read when a session finished the work, asks "Tell Avery it is done?" with
   a text box. Your agent's result stands above it, and Take it over puts it in the box: Send and done, or Done without a word. Nothing else goes to the sender, whatever a session wrote on the card.
 - The same words of one person on one note within a minute count as one reply: a board of 0.42.0 or older can send a
   reply once more for each press. The line in the Chat says how often it came. When your own press finds that its note or

@@ -190,7 +190,7 @@ class TeamChangeTest(test_teams_board.BoardsTest):
         self.ok(self.alice, "POST", "/api/team/share", {"answer": "new-only"})
         self.assertEqual((self.alice.card("p1")["private"], self.alice.card("p1")["archived"]), (True, False))
 
-    # "Mark this card done" (board_close.py) on cards that have to do with a team.
+    # "Mark as done" (board_close.py) on cards that have to do with a team.
 
     def close(self, card_id, **body):
         return self.alice.call("POST", "/api/close", dict({"card": card_id, "page": True}, **body))

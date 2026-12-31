@@ -47,7 +47,7 @@ for (const tab of ["updates", "talk"]) { byId("tab-" + tab + "-" + id).click(); 
 byId("tab-needs-" + id).click(); await wait(30); go(id).click(); await wait(30); result.empty = bar(id).textContent.includes("Write the answer first"); type(box(id), "Thank you"); go(id).click(); await wait(30); result.after = look(id);
 finish(Object.assign(result, { sent: sent(), said: byId("movedText").textContent }));
 """)
-                self.assertEqual(result["row"], buttons)  # where the card goes is asked after the press
+                self.assertEqual(result["row"], buttons + [" Under a card", " On another board"])
                 self.assertEqual(result["look"], ["Alice", "Reply to Alice", "Reply to Alice...", "", True])
                 self.assertEqual((result["names"], result["boxes"], result["menu"], result["updates"], result["talk"]), (["Claude", "Alice", "Cara"] + ALL, 1, False, True, True))
                 self.assertEqual((result["empty"], result["said"], result["after"]), (True, "Your answer went to Alice.", result["look"]))
@@ -69,7 +69,7 @@ type(box(id), ""); const read = button(ask(), "Read"); read.click(); read.click(
         result = self.look(self.fixture(True), """
 await open(id); choose(id, "Claude"); const result = { look: look(id), tick: [tick(id).checked, bar(id).querySelector(".check").textContent], hint: hint() };
 go(id).click(); await wait(30); result.empty = [calls2.length, bar(id).textContent.includes("Write the note first")];
-byId("inboxtake-" + id).click(); await wait(20); byId("takearea-" + id).value = "a:lab"; byId("takearea-" + id).dispatchEvent(new Event("change")); await wait(20); result.moved = hint();
+byId("boardon-" + id).click(); await wait(20); byId("takearea-" + id).value = "a:lab"; byId("takearea-" + id).dispatchEvent(new Event("change")); await wait(20); result.moved = hint();
 type(box(id), "Put it on the shop"); go(id).click(); await wait(80); result.said = byId("movedText").textContent; result.state = note().state; result.first = look(id); result.open = expanded[id];
 finish(Object.assign(result, { sent: sent() }));
 """)
@@ -79,7 +79,7 @@ finish(Object.assign(result, { sent: sent() }));
         self.assertEqual(result["first"][0], "Claude")  # a card like any other now
         self.assertEqual(result["sent"], [["takeAndSend", {"card": "note-n1", "text": "Put it on the shop", "area": "lab"}]])
         result = self.look(self.fixture(False), """
-await open(id); choose(id, "Claude"); tick(id).click(); await wait(20); byId("inboxtake-" + id).click(); await wait(20); byId("under-" + id).value = "w1"; byId("under-" + id).dispatchEvent(new Event("change")); await wait(20); const where = hint();
+await open(id); choose(id, "Claude"); tick(id).click(); await wait(20); byId("underon-" + id).click(); await wait(20); byId("under-" + id).value = "w1"; byId("under-" + id).dispatchEvent(new Event("change")); await wait(20); const where = hint();
 go(id).click(); await wait(80); finish({ where, sent: sent() });
 """)
         self.assertEqual((result["where"], result["sent"]), (["The note becomes a card first, under W1."], [["takeAndSend", {"card": "note-n1", "text": "", "under": "w1", "withNote": True}]]))

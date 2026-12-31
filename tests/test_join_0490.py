@@ -124,7 +124,7 @@ class PageTest(test_answers_stay.KeptAnswersTest):
         result = self.chrome(self.board(cards, [came]), """
 window.board.team.stopWaiting = record("stopWaiting", {}); window.board.closeCard = record("close", {}); for (const s of state.streams) expanded[s.id] = true; render();
 const has = state.streams.filter(s => byId("actionsmenu-" + s.id) && buttons(byId("actionsmenu-" + s.id)).includes("Stop waiting")).map(s => s.id);
-const done = state.streams.filter(s => byId("actionsmenu-" + s.id) && buttons(byId("actionsmenu-" + s.id)).includes("Mark this card done")).map(s => s.id);
+const done = state.streams.filter(s => byId("actionsmenu-" + s.id) && buttons(byId("actionsmenu-" + s.id)).includes("Mark as done")).map(s => s.id);
 byId("actions-track-n1").click(); await wait(20); button(byId("actionsmenu-track-n1"), "Stop waiting").click(); await wait(50);
 finish({ has, done, calls });
 """)
