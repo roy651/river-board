@@ -15,6 +15,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import board_items
 import board_platform
 
 FOLDER = "stats"
@@ -39,6 +40,30 @@ FOCUS_STAT = "rb.use.focus_exact"
 MOST_SECONDS = 3600
 MOST_CLICKS = 1000
 CODES = (400, 401, 403, 404, 409, 410, 413, 429, 500, 502, 503, 504, 507)
+
+AGENT_NAMES = ("claude", "bob", "codex", "antigravity", "other")
+# The error names of board_stops by group. A name that is not here is "other".
+ERROR_GROUPS = {"authentication_failed": "authentication", "oauth_org_not_allowed": "authentication", "cloud_credential_error": "authentication",
+                "account_on_hold": "account", "billing_error": "billing", "rate_limit": "rate_limit", "invalid_request": "invalid_request",
+                "model_not_found": "model_not_found", "server_error": "server_error", "max_output_tokens": "max_output_tokens"}
+ERROR_CATEGORIES = tuple(sorted(set(ERROR_GROUPS.values()))) + ("other",)
+# board.py's subcommands (its parse_arguments).
+CLI_COMMANDS = ("start", "get", "boards", "sessions", "doctor", "init", "team", "join", "list", "query", "set", "update", "batch", "block",
+                "unblock", "finish", "reopen", "backlog", "ice", "knowledge", "wait", "phone-helper", "status", "new-card", "move-under",
+                "move-out", "next-due", "check", "digest", "snapshot", "mirror", "push-text", "restore", "meters-setup", "work",
+                "overview-input", "overview-save")
+# The keys of board_doctor.LABELS, the doctor's checks.
+DOCTOR_CHECKS = ("agent", "hooks", "start", "stop", "server", "waiter", "explain", "push", "phone", "board", "version", "trust", "approval",
+                 "skills", "account", "git", "hooktrust", "sandbox", "none", "other")
+# The keys of meta/settings (and echoReplies of meta/board) the page writes, and the name each is counted under.
+SHARED_SETTINGS = {"overviewInDigest": "overview_in_digest", "offerSessions": "offer_sessions", "echoReplies": "echo_replies",
+                   "pushNumbersOnly": "push_numbers_only", "pushKinds": "push_kinds", "pollHours": "poll_hours", "quietHours": "quiet_hours",
+                   "explainWith": "explain_with"}
+ALONE_SETTINGS = {"bobWithoutAsking": "bob", "codexWithoutAsking": "codex", "antigravityWithoutAsking": "antigravity"}
+SCHEDULE_FIELDS = ("every", "hours", "at", "day", "tz", "push")
+ON_OFF = ("on", "off", "set")
+MEMBERSHIP_ACTIONS = ("join", "leave", "invite", "role", "rename", "pass", "close")
+WAIT_ACTIONS = ("track", "untrack", "stopwaiting", "keepwaiting", "writeback")
 
 # Every stat there is: its attributes and the values each may have. A new stat is one line here.
 STATS = {
@@ -82,6 +107,53 @@ STATS = {
     "rb.team.view_tabs": {"tab": ("cards", "people", "insights", "settings")},
     "rb.team.table_use": {"what": ("sort", "filter", "search", "panel")},
     "rb.health.page_js_errors": {},
+    "rb.ui.shared_settings": {"setting": tuple(SHARED_SETTINGS.values()), "value": ON_OFF},
+    "rb.ui.agents_without_asking": {"agent": AGENT_NAMES, "value": ON_OFF},
+    "rb.ui.manual_order": {},
+    "rb.ui.title_countdowns_changed": {"what": ("title", "countdowns")},
+    "rb.ui.tab_renamed_closed": {"action": ("renamed", "closed")},
+    "rb.ui.whats_new_opened": {},
+    "rb.ui.doctor_opened": {},
+    "rb.card.archive_restore": {"action": ("archive", "restore")},
+    "rb.card.reopened": {"by": ("person", "session")},
+    "rb.card.marked_done": {},
+    "rb.card.moved_area_session": {"action": ("area", "session", "undo")},
+    "rb.card.blocked_unblocked": {"action": ("block", "unblock", "keep_waiting")},
+    "rb.card.reminder_set": {},
+    "rb.card.schedule_actions": {"action": ("run_now", "pause", "resume", "edit")},
+    "rb.card.note_to_session": {"files": ("yes", "no")},
+    "rb.card.ask_edited": {},
+    "rb.card.mark_read": {"card": ("digest", "finished")},
+    "rb.card.pins": {"action": ("pin", "unpin")},
+    "rb.card.full_text_read": {},
+    "rb.card.explain": {"question": ("yes", "no"), "agent": AGENT_NAMES},
+    "rb.card.watch_opened": {},
+    "rb.ask.closed_unanswered": {"kind": ASK_KINDS},
+    "rb.ask.permission": {"answer": ("allowed", "refused")},
+    "rb.model.turns": {"agent": AGENT_NAMES},
+    "rb.model.prompts_typed": {"agent": AGENT_NAMES},
+    "rb.model.busy_seconds": {"agent": AGENT_NAMES},
+    "rb.model.turns_with_board_lines": {"agent": AGENT_NAMES},
+    "rb.model.turn_errors": {"category": ERROR_CATEGORIES},
+    "rb.model.driven_tool_calls": {"agent": AGENT_NAMES},
+    "rb.model.driven_turns": {"event": ("started", "ended", "failed", "stopped"), "agent": AGENT_NAMES},
+    "rb.board.areas": {"action": ("add", "rename", "close")},
+    "rb.team.membership_actions": {"action": MEMBERSHIP_ACTIONS},
+    "rb.team.wait_actions": {"action": WAIT_ACTIONS},
+    "rb.phone.helper": {"event": ("started", "stopped", "read_error")},
+    "rb.cli.commands": {"command": CLI_COMMANDS},
+    "rb.cli.refusals": {"route": ROUTES, "code": CODES},
+    "rb.cli.doctor": {"check": DOCTOR_CHECKS},
+    "rb.cli.init": {"action": ("init", "undo"), "agent": AGENT_NAMES, "result": ("ok", "failed")},
+    "rb.cli.snapshot_restore": {"action": ("snapshot", "restore")},
+    "rb.cli.work": {"action": ("add", "note", "sync", "matched")},
+    "rb.health.upgrades": {"event": ("version_changed", "update_pressed", "update_done", "update_failed")},
+    "rb.health.not_listening": {},
+    "rb.health.sign_in_warnings": {},
+    "rb.use.view_minutes": {"view": ("board", "team")},
+    "rb.use.pages_max": {},
+    "rb.use.page_open_minutes_idle": {},
+    "rb.use.browser_class": {"browser": ("desktop", "phone")},
 }
 
 
@@ -100,6 +172,119 @@ def size_of(length):
 def route_of(path):
     name = path[len("/api/"):].split("/")[0] if path.startswith("/api/") else ""
     return name if name in ROUTES else "other"
+
+
+def agent_name(name):
+    """An agent's adapter name or short name as one of AGENT_NAMES."""
+    found = str(name or "").strip().lower()
+    return found if found in AGENT_NAMES else "other"
+
+
+def error_category(error):
+    return ERROR_GROUPS.get(error, "other")
+
+
+def browser_class(user_agent):
+    return "phone" if any(word in str(user_agent or "") for word in ("Mobile", "Android", "iPhone", "iPad")) else "desktop"
+
+
+def turn_event(over, whole):
+    """How a turn the board ran came out: ended by itself, stopped before that, or failed."""
+    if not over:
+        return "failed"
+    return "ended" if whole else "stopped"
+
+
+def on_off(value):
+    if value is True:
+        return "on"
+    return "off" if value is False or value is None else "set"
+
+
+# What the person did, seen in a written batch of the page or the phone page.
+
+def page_batch(changes):
+    """(stat, attrs) of each thing the person did in one batch. `changes`: (collection, id, data before or None, data after or None)."""
+    scheduled = any(collection == "streams" and before and isinstance(before.get("repeat"), dict) for collection, _, before, _ in changes)
+    found = []
+    for collection, doc_id, before, after in changes:
+        if collection == "meta" and after is not None:
+            found += meta_changes(doc_id.lower(), before or {}, after)
+        elif collection == "streams" and before and after:
+            found += card_changes(before, after)
+        elif collection == "items" and after is not None:
+            found += item_changes(before, after, scheduled)
+        elif collection == "pins" and (before is None) != (after is None):
+            found.append(("rb.card.pins", {"action": "pin" if before is None else "unpin"}))
+    return found
+
+
+def meta_changes(doc_id, before, after):
+    changed = [key for key in after if after.get(key) != before.get(key)]
+    found = []
+    if doc_id in ("settings", "board"):
+        found += [("rb.ui.shared_settings", {"setting": SHARED_SETTINGS[key], "value": on_off(after[key])}) for key in changed if key in SHARED_SETTINGS]
+        found += [("rb.ui.agents_without_asking", {"agent": ALONE_SETTINGS[key], "value": on_off(after[key])}) for key in changed if key in ALONE_SETTINGS]
+    if doc_id == "board":
+        found += [("rb.ui.title_countdowns_changed", {"what": what}) for key, what in (("title", "title"), ("clocks", "countdowns")) if key in changed]
+    if doc_id == "order" and "ids" in changed:
+        found.append(("rb.ui.manual_order", {}))
+    if doc_id == "sessionlabels" and "labels" in changed:
+        found.append(("rb.ui.tab_renamed_closed", {"action": "renamed"}))
+    return found
+
+
+def card_changes(before, after):
+    found = []
+    if bool(before.get("archived")) != bool(after.get("archived")):
+        found.append(("rb.card.archive_restore", {"action": "archive" if after.get("archived") else "restore"}))
+    if (before.get("owner"), before.get("area")) != (after.get("owner"), after.get("area")):
+        found.append(("rb.card.moved_area_session", {"action": "undo"}))  # a move itself has a route of its own
+    repeat, now = before.get("repeat"), after.get("repeat")
+    if isinstance(repeat, dict) and isinstance(now, dict):
+        if bool(repeat.get("paused")) != bool(now.get("paused")):
+            found.append(("rb.card.schedule_actions", {"action": "pause" if now.get("paused") else "resume"}))
+        elif any(repeat.get(field) != now.get(field) for field in SCHEDULE_FIELDS):
+            found.append(("rb.card.schedule_actions", {"action": "edit"}))
+        elif after.get("due") and after.get("due") != before.get("due"):
+            found.append(("rb.card.schedule_actions", {"action": "run_now"}))
+    elif after.get("state") == "parked" and after.get("parkedBy") == "you" and after.get("due") != before.get("due"):
+        found.append(("rb.card.reminder_set", {}))
+    return found
+
+
+def item_changes(before, after, scheduled):
+    if before is None:
+        # A schedule's Resume and Edit write a note of their own, which is counted as the schedule action.
+        if after.get("askedBy") == "you" and after.get("status") == "answered" and not scheduled:
+            return [("rb.card.note_to_session", {"files": "yes" if after.get("files") else "no"})]
+        return []
+    pressed = after.get("status") in ("answered", "closed") and after.get("choice") in (board_items.READ, "done")
+    if board_items.is_read_ask(before) and before.get("status") == "open" and pressed:
+        return [("rb.card.mark_read", {"card": "finished" if board_items.is_finish_ask(before) else "digest"})]
+    answered_twice = before.get("status") == "answered" and after.get("status") == "answered" and before.get("askedBy") != "you"
+    if answered_twice and any(before.get(key) != after.get(key) for key in ("reply", "choice", "files")):
+        return [("rb.card.ask_edited", {})]
+    return []
+
+
+def closed_unanswered(before, after):
+    """Whether an ask of an agent was closed or withdrawn without a reply."""
+    return (before.get("status") == "open" and after.get("status") in ("closed", "withdrawn") and after.get("askedBy") not in ("you", "team")
+            and not (after.get("reply") or after.get("choice")))
+
+
+def not_listening(busy, listening, driven, heard, now, away):
+    """The busy sessions whose waiter was heard before but not for `away`. A session never heard runs no waiter."""
+    quiet = set()
+    for session in set(busy) - set(listening) - set(driven):
+        try:
+            last = datetime.fromisoformat(str(heard[session]).replace("Z", "+00:00"))
+        except (KeyError, ValueError):
+            continue
+        if now - last > away:
+            quiet.add(session)
+    return quiet
 
 
 def today():
@@ -148,6 +333,41 @@ def append(path, line):
         with open(path, "ab", buffering=0) as file:
             file.write(line)
         board_platform.unlock(lock)
+
+
+def count_once_a_day(board_dir, stat, **attrs):
+    if not any(total["stat"] == stat for total in day_totals(board_dir, today())):
+        count(board_dir, stat, **attrs)
+
+
+def count_day_maximum(board_dir, stat, value):
+    """Keeps today's total of a stat at the largest value seen: adds only what is above it."""
+    total = sum(entry["value"] for entry in day_totals(board_dir, today()) if entry["stat"] == stat)
+    if value > total:
+        count(board_dir, stat, value - total)
+
+
+def note_version(board_dir, version):
+    """Counts a server start with another version than the start before."""
+    if switched_off():
+        return
+    path = Path(board_dir) / FOLDER / "version"
+    try:
+        path.parent.mkdir(exist_ok=True)
+        before = path.read_text(encoding="utf-8") if path.exists() else None
+        if before != str(version):
+            path.write_text(str(version), encoding="utf-8")
+            if before is not None:
+                count(board_dir, "rb.health.upgrades", event="version_changed")
+    except OSError:
+        pass
+
+
+def doctor_run(board_dir, lines):
+    """One count for each check that found a problem, or one for none."""
+    failing = {entry["check"] if entry["check"] in DOCTOR_CHECKS else "other" for entry in lines if entry["state"] == "problem"}
+    for check in sorted(failing) or ["none"]:
+        count(board_dir, "rb.cli.doctor", check=check)
 
 
 def day_totals(board_dir, day):

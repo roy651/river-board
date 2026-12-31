@@ -37,6 +37,7 @@ import board_doctor
 import board_init_antigravity
 import board_platform
 import board_skills
+import board_stats
 
 AGENTS = agent.AGENTS
 agent_claude, agent_codex, agent_bob = AGENTS["claude"], AGENTS["codex"], AGENTS["bob"]
@@ -391,10 +392,16 @@ def undo(given, yes, project):
         return 1
     names = [given] if given in undoers else [name for name in undoers if name == "antigravity" or has_undo(name)] or list(undoers)
     done = [undoers[name](yes) for name in names]
+    for name, worked in zip(names, done):
+        count_init(project, "undo", name, worked)
     stay = board_skills.stay_line()
     if stay and yes:
         print(stay)
     return 0 if all(done) else 1
+
+
+def count_init(project, action, name, worked):
+    board_stats.count(project / ".claude" / "board", "rb.cli.init", action=action, agent=board_stats.agent_name(name), result="ok" if worked else "failed")
 
 
 def init(project, given, yes, undo_asked, doctor):
@@ -404,6 +411,7 @@ def init(project, given, yes, undo_asked, doctor):
         return undo(given, yes, project)
     found = installed()
     if not found:
+        count_init(project, "init", given, False)
         print("No coding agent found on PATH: neither claude (Claude Code), codex (Codex), bob (IBM Bob) nor agy (Antigravity).")
         print(agent_claude.INSTALL_HINT)
         print(agent_codex.INSTALL_HINT)
@@ -413,6 +421,7 @@ def init(project, given, yes, undo_asked, doctor):
     print("Found: " + ", ".join(AGENTS[name].DISPLAY_NAME + " (" + AGENTS[name].cli_executable() + ")" for name in found) + ".")
     names = chosen(found, given)
     if not names:
+        count_init(project, "init", given, False)
         if given and given != "all":
             print(AGENTS[given].DISPLAY_NAME + " is not installed here: its command is not on PATH.")
         return 1
@@ -420,6 +429,7 @@ def init(project, given, yes, undo_asked, doctor):
         print("")
         connected = {"claude": lambda: connect_claude(project), "codex": lambda: connect_codex(yes), "bob": lambda: connect_bob(yes),
                      "antigravity": lambda: board_init_antigravity.connect(project, yes)}[name]()
+        count_init(project, "init", name, name == "claude" or connected)
         if name == "claude" or connected:
             print("")
             print("doctor for " + AGENTS[name].DISPLAY_NAME + ":")

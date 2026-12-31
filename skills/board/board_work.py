@@ -111,6 +111,7 @@ def add(store, body):
         else:
             record["commits"].append(new_commit(repo, subject, now))
         save(store, body["card"], record)
+    store.tally("rb.cli.work", action="add")
     return {"card": body["card"], "added": same is None}
 
 
@@ -124,6 +125,7 @@ def note(store, body):
         at = iso(datetime.now(timezone.utc))
         record["notes"] += [{"kind": kind, "text": " ".join(text.split()), "at": at} for kind, text in given]
         save(store, body["card"], record)
+    store.tally("rb.cli.work", action="note")
     return {"card": body["card"], "noted": [kind for kind, _ in given]}
 
 
@@ -285,6 +287,8 @@ def sync(store, now=None):
             else:
                 still += 1
         fill(store, changes)
+        if matched:
+            store.tally("rb.cli.work", matched, action="matched")
         return {"matched": matched, "notFound": not_found, "open": still, "failed": failed}
 
 

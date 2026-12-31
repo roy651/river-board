@@ -2319,6 +2319,7 @@ def read_page(project, slug, session, replies, paste, read_mode, off, poll_error
     now = utc_now()
     if poll_error is not None:
         update_mirror_meta(server, {"pollError": {"reason": poll_error, "at": board_phone.iso_ms(now)}})
+        board_stats.count(board_dir(project), "rb.phone.helper", event="read_error")
         print("Noted the failed read of the phone page: " + poll_error + ". The next read comes at the next slot.")
         return
     if not slug:
@@ -3142,6 +3143,8 @@ def doctor(given, session, adapter, by_agent=False):
     print("river-board doctor: " + adapter.DISPLAY_NAME + ", " + (str(folder) + (" (joined from " + str(found) + ")" if folder != found else "") if found else "no board found from " + str(start)))
     lines = board_doctor.report(adapter, found or start, found is not None, answer, seen, session or default_session,
                                 adapter.session_id(), plugin_version(), by_agent=by_agent)
+    if found:
+        board_stats.doctor_run(board_dir(folder), lines)
     recorded = recorded_boards(adapter.session_id()) if given is None else []
     on_this_board = found and (any(same_folder(folder, entry["project"]) for entry in recorded)
                                or recorded_names(board_dir(folder), adapter.session_id()) is not None)
@@ -3310,9 +3313,20 @@ def session_line(row):
     return " · ".join(parts)
 
 
+def count_command(args):
+    """Counts which subcommand ran, on the board this folder works on. Never ends the command: a folder without a board counts nothing."""
+    with contextlib.suppress(OSError, ValueError):
+        found = Path(args.project).resolve() if args.project else find_project(Path.cwd())
+        if found:
+            here = pointer(found)
+            folder = Path(here["board"]) if here.get("mode") == "joined" and isinstance(here.get("board"), str) else found
+            board_stats.count(board_dir(folder), "rb.cli.commands", command=args.command)
+
+
 def main():
     board_platform.utf8_console()
     args = parse_arguments()
+    count_command(args)
     # boards, join and meters-setup need no board: they work on the folder itself.
     project = Path(args.project or ".").resolve()
     if args.command == "meters-setup" and args.hook:
@@ -3492,10 +3506,12 @@ def main():
         board_stats.count(board_dir(project), "rb.cli.digest_overview", action="overview")
     elif args.command == "snapshot":
         write_snapshot(server, project)
+        board_stats.count(board_dir(project), "rb.cli.snapshot_restore", action="snapshot")
     elif args.command == "sessions":
         print_sessions(server, home)
     elif args.command == "restore":
         restore(server, Path(args.file))
+        board_stats.count(board_dir(project), "rb.cli.snapshot_restore", action="restore")
 
 
 if __name__ == "__main__":

@@ -718,6 +718,8 @@ class Store:
         self.connect = None
         self.usage = None           # what the usage panel shows (board_usage.py)
         self.minute_counted = {}    # page id -> time.monotonic() when its last minute of use was counted
+        self.prompted = {}          # conversation id -> time.monotonic() of its last typed prompt, until it stops (tally_hook)
+        self.quiet_sessions = set()  # the busy sessions counted as not listening (count_not_listening)
         # True while the team link waits on the hub for something that must not be dropped (a removal, a leave): the
         # server does not exit idle then.
         self.busy = None
@@ -1025,6 +1027,8 @@ class Store:
             data, old = doc["data"], before["data"] if before else {}
             if collection == "items" and before is None and data.get("askedBy") != "you":
                 self.tally("rb.ask.created", kind=board_stats.ask_kind(data.get("kind")))
+            elif collection == "items" and before and board_stats.closed_unanswered(old, data):
+                self.tally("rb.ask.closed_unanswered", kind=board_stats.ask_kind(data.get("kind")))
             elif collection == "streams" and before:
                 if old.get("onIce") and not data.get("onIce"):
                     self.tally("rb.card.ice", action="off")
@@ -1034,6 +1038,54 @@ class Store:
                 for field, step in (("request", "asked"), ("handled", "handled")):
                     if whole(data.get(field)) and data[field] > (old[field] if whole(old.get(field)) else 0):
                         self.tally("rb.model.compacts", step=step)
+
+    def held(self, writes):
+        """{(collection, id): data} of the documents these writes name, as they are before the write."""
+        with self.lock:
+            return {(w.get("collection"), w.get("doc_id")): self.docs[w["collection"]][w["doc_id"]]["data"] for w in writes
+                    if w.get("collection") in COLLECTIONS and w.get("doc_id") in self.docs[w["collection"]]}
+
+    def tally_page(self, writes, results, held):
+        """Counts what the person did in a batch of the page (board_stats.page_batch). `held`: self.held, from before the write."""
+        with self.lock:
+            changes = [(w["collection"], r["id"], held.get((w["collection"], w.get("doc_id"))), (self.docs[w["collection"]].get(r["id"]) or {}).get("data"))
+                       for w, r in zip(writes, results) if not r.get("again")]
+        for stat, attrs in board_stats.page_batch(changes):
+            self.tally(stat, **attrs)
+
+    def tally_hook(self, sid, event):
+        """The turns and typed prompts that the hooks of the conversations tell of, and the seconds from a prompt to its stop."""
+        with self.lock:
+            name = board_stats.agent_name((self.hooks_seen.get(sid) or {}).get("agent"))
+            if event == "prompt" and not (self.driver and self.driver.turns_now(sid)):  # the board's own turn was not typed
+                self.tally("rb.model.prompts_typed", agent=name)
+                self.prompted[sid] = time.monotonic()
+            elif event == "stop":
+                self.tally("rb.model.turns", agent=name)
+                began = self.prompted.pop(sid, None)
+                if began is not None:
+                    self.tally("rb.model.busy_seconds", round(time.monotonic() - began), agent=name)
+
+    def count_idle_pages(self):
+        """Once a minute: a minute for each page that is open but hidden or untouched."""
+        with self.lock:
+            now = time.monotonic()
+            idle = self.count("page") - sum(1 for until in self.presence.values() if until > now)
+        if idle > 0:
+            self.tally("rb.use.page_open_minutes_idle", idle)
+        self.count_pages()
+
+    def count_pages(self):
+        with self.lock:
+            board_stats.count_day_maximum(self.data_dir.parent, "rb.use.pages_max", self.count("page"))
+
+    def count_not_listening(self):
+        """Once a minute: a busy session whose waiter is gone, counted once until it listens or is done."""
+        quiet = board_stats.not_listening(self.busy_sessions(), self.waiting_sessions(), self.driver.driven_names() if self.driver else [],
+                                          self.heard(), datetime.now(timezone.utc), board_doctor.BUSY_AWAY)
+        for _ in quiet - self.quiet_sessions:
+            self.tally("rb.health.not_listening")
+        self.quiet_sessions = quiet
 
     def not_answered(self, item_ids):
         """{id: status} of those of these items that stand on the board and are not answered."""
@@ -1058,6 +1110,7 @@ class Store:
             if page not in self.minute_counted or now - self.minute_counted[page] >= 55:  # 55: the page's minute, less the way here
                 self.minute_counted[page] = now
                 self.tally("rb.use.minutes")
+                self.tally("rb.use.view_minutes", view=self.presence_tabs.get(page) or "board")
 
     def commit(self, planned, restore, tabs=(), boards=None, opened=None):
         """Writes the planned documents, all of them or none, and tells the open streams and the team link. `tabs`: sessions
@@ -1303,6 +1356,7 @@ class Store:
                 if entry is None:
                     continue
                 board_stops.note(entry, stop)
+                self.tally("rb.model.turn_errors", category=board_stats.error_category(stop.get("error")))
                 changed = True
                 if any(board_stops.is_after(at, entry["stopped"]) for at in self.heard_times(stop["sid"], entry)):
                     entry.pop("stopped")
@@ -1440,6 +1494,8 @@ class Store:
             self.streams.append((role, session, stream))
             self.announce_listening()
             self.note_phone_helper()
+            if role == "page":
+                self.count_pages()
         return stream
 
     def close_stream(self, stream):
@@ -1624,6 +1680,7 @@ class Store:
 TEAM_NOTES = {"send": "sent", "send-item": "sent", "reply": "replied", "take": "taken", "takeandsend": "taken", "done": "done", "passon": "passed"}
 DISCUSSION_ACTS = {"create": "opened", "line": "replied", "read": "read", "withdraw": "taken_back", "delete": "deleted"}
 JOIN_ANSWERS = {"connect": "accepted", "no": "refused"}
+TEAM_MEMBERSHIP = {"closeown": "close"}
 
 
 def count_team_action(store, action, body):
@@ -1637,6 +1694,15 @@ def count_team_action(store, action, body):
         store.tally("rb.team.sharing_actions", action="private_new" if body.get("answer") == "new-only" else "share")
     elif action == "visibility":
         store.tally("rb.team.sharing_actions", action="private" if body.get("visibility") == "private" else "share")
+    elif action in ("blockedby", "unblock"):
+        store.tally("rb.card.blocked_unblocked", action="block" if action == "blockedby" else "unblock")
+    member, wait = TEAM_MEMBERSHIP.get(action, action), action
+    if member in board_stats.MEMBERSHIP_ACTIONS:
+        store.tally("rb.team.membership_actions", action=member)
+    if wait in board_stats.WAIT_ACTIONS:
+        store.tally("rb.team.wait_actions", action=wait)
+    if action == "keepwaiting":
+        store.tally("rb.card.blocked_unblocked", action="keep_waiting")
 
 
 def keep_turn(store, body):
@@ -1654,6 +1720,7 @@ def keep_turn(store, body):
                  if doc["data"].get("sid") == sid and begun <= (iso_utc(doc["data"].get("sidAt")) or datetime.min.replace(tzinfo=timezone.utc)) <= now]
         if not lines:
             return {"kept": False}
+        store.tally("rb.model.turns_with_board_lines", agent=board_stats.agent_name((store.hooks_seen.get(sid) or {}).get("agent")))
         doc_id = "turn-" + "".join(c for c in start if c.isdigit())[:14] + "-" + sid[:8]
         others = sorted(other for other in store.docs["turns"] if other != doc_id)
         oldest = others[:max(0, len(others) + 1 - TURNS_KEPT)]
@@ -1710,6 +1777,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_refusal(self, status, payload):
         self.count_error(status)
+        store = getattr(self.server, "store", None)
+        if store and "Origin" not in self.headers and not board_door.is_older_page(self.headers):  # not a browser: board.py or an agent
+            store.tally("rb.cli.refusals", route=board_stats.route_of(urlparse(self.path).path), code=status)
         self.send_json(status, payload)
 
     def check_caller(self):
@@ -1778,10 +1848,11 @@ class Handler(BaseHTTPRequestHandler):
                                  "version": self.server.version, "board": str(PAGE.resolve().with_name("board.py")),
                                  "installed": install[1]["version"] if install else None,
                                  "published": published["version"] if published else None, "clone": clone, "team": self.server.team.info_for_ping(),
-                                 "explain": board_explain.for_page(store), "signIn": board_sign_in.reminder() if store.count("page") else None,
+                                 "explain": board_explain.for_page(store), "signIn": self.sign_in_reminder(store),
                                  "phone": store.phone_view(), "shut": self.server.door.was_shut},
                            self.cookie_for_older_page())
         elif url.path == "/api/changelog":
+            store.tally("rb.ui.whats_new_opened")
             self.send_json(200, {"entries": changelog(self.server.project, published_and_clone(self.server.project)[0])})
         elif url.path == "/api/update":
             self.send_json(200, self.update_offer())
@@ -1814,6 +1885,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/statistics":
             self.send_json(200, board_send.status(store.data_dir.parent))
         elif url.path == "/api/doctor":
+            store.tally("rb.ui.doctor_opened")
             self.send_json(200, self.server.store.doctor(self.server.project, self.server.version))
         elif url.path == "/api/sessions":
             # board.py sessions: the session rows, and the record as the page reads it.
@@ -1828,6 +1900,7 @@ class Handler(BaseHTTPRequestHandler):
         elif len(parts) == 3 and parts[:2] == ["api", "attachments"]:
             self.send_attachment(unquote(parts[2]))
         elif url.path == "/api/turns":
+            store.tally("rb.card.full_text_read")
             self.send_json(200, {"turns": card_turns(store, parse_qs(url.query).get("stream", [""])[0])})
         elif len(parts) == 3 and parts[:2] == ["api", "docs"] and parts[2] in SNAPSHOT_COLLECTIONS:
             self.send_json(200, {"docs": store.listing(parts[2]) if wants_all(url) else store.for_agents(parts[2])})
@@ -1839,6 +1912,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, doc if wants_all(url) else store.seen_by_agents(board_passed.View(store.docs), parts[2], doc))
         else:
             raise Refused(404, "no such address")
+
+    def sign_in_reminder(self, store):
+        reminder = board_sign_in.reminder() if store.count("page") else None
+        if reminder:
+            board_stats.count_once_a_day(store.data_dir.parent, "rb.health.sign_in_warnings")
+        return reminder
 
     def route_post(self, url):
         if url.path == "/open":
@@ -1882,8 +1961,11 @@ class Handler(BaseHTTPRequestHandler):
                 by_page = person and not restore and body.get("phone") is not True  # what came from the phone page is not from a press on this one
                 notes += [] if by_page or restore else store.not_opened(writes)
                 waiting = {} if restore else store.not_answered([w.get("doc_id") for w in writes if w.get("collection") == "items"])
+                held = store.held(writes)
                 results = store.write(writes, restore=restore, by_session=not person and not restore, by_page=by_page)
                 store.tally_answered(waiting, "phone" if body.get("phone") is True else "page" if person else "session")
+                if person and not restore:
+                    store.tally_page(writes, results, held)
                 if body.get("phone") is True:
                     store.tally("rb.phone.replies_pushes", event="reply")
                 if store.driver:
@@ -1922,15 +2004,24 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, self.server.store.driver.sign_ins.press(body.get("agent"), body.get("again") is True))
         elif url.path in ("/api/block", "/api/unblock", "/api/finish"):
             # board.py's commands of the same names, for sessions.
-            self.send_json(200, getattr(board_waits, url.path[len("/api/"):])(self.server.store, body))
+            name = url.path[len("/api/"):]
+            answer = getattr(board_waits, name)(self.server.store, body)
+            if name != "finish":
+                self.server.store.tally("rb.card.blocked_unblocked", action=name)
+            self.send_json(200, answer)
         elif url.path == "/api/reopen":
             # Open again on the page, or board.py reopen (`by` "session").
-            self.send_json(200, board_waits.reopen(self.server.store, body, page=body.get("by") != "session"))
+            answer = board_waits.reopen(self.server.store, body, page=body.get("by") != "session")
+            self.server.store.tally("rb.card.reopened", by="session" if body.get("by") == "session" else "person")
+            self.send_json(200, answer)
         elif url.path == "/api/close":
             # Mark this card done, on the page. A session has board.py finish, which asks the person.
             if body.get("page") is not True:
                 raise Refused(403, "only the person marks a card done, on the page. A session runs board.py finish")
-            self.send_json(200, board_close.close(self.server.store, body))
+            answer = board_close.close(self.server.store, body)
+            if "stay" in answer:  # else it asks first, and nothing is done yet
+                self.server.store.tally("rb.card.marked_done")
+            self.send_json(200, answer)
         elif url.path == "/api/ice":
             # Move to my backlog and the drawer's line for an idea, or board.py backlog (`by` "session").
             answer = board_ice.act(self.server.store, body, page=body.get("by") != "session")
@@ -1955,12 +2046,15 @@ class Handler(BaseHTTPRequestHandler):
             # A hook of the plugin ran (board_hooks.py start, prompt, or stop), from `folder`, whose
             # session name is `session`.
             self.server.store.note_hook(body.get("sid"), body.get("event"), body.get("agent"), body.get("folder"), body.get("session"))
+            self.server.store.tally_hook(body.get("sid"), body.get("event"))
             self.send_json(200, {"noted": True})
         elif url.path == "/api/explain":
             # Runs on this request's own thread for as long as the agent takes; the server answers other
             # requests meanwhile.
             try:
-                self.send_json(200, board_explain.explain(self.server.store, body, self.server.explaining, body.get("page") is True or self.headers.get("Origin") is not None))
+                answer = board_explain.explain(self.server.store, body, self.server.explaining, body.get("page") is True or self.headers.get("Origin") is not None)
+                self.server.store.tally("rb.card.explain", question="yes" if body.get("question") else "no", agent=board_stats.agent_name(answer.get("by") or "claude"))
+                self.send_json(200, answer)
             except board_explain.Failed as failure:
                 raise Refused(failure.status, str(failure))
         elif url.path == "/api/move-under":
@@ -1977,6 +2071,7 @@ class Handler(BaseHTTPRequestHandler):
             with store.lock:
                 store.write(move_session_writes(store.docs["streams"], str(body.get("card")), body.get("session"), store.home_session(),
                                                 datetime.now(timezone.utc)))
+            store.tally("rb.card.moved_area_session", action="session")
             self.send_json(200, {"moved": str(body.get("card"))})
         elif url.path == "/api/move-area":
             # The page's "Move to area..." and a drop on a tab: {card, area: an entry's id, or session for that
@@ -1991,6 +2086,7 @@ class Handler(BaseHTTPRequestHandler):
                 if opens:
                     board_private.check_seen(board_private.ask_move(store, link, writes, people), {"seen": body["open"]})
                 results = store.write(writes, opened=board_private.opening_by_move(store, link, writes) if opens else None)
+            store.tally("rb.card.moved_area_session", action="area")
             woken = next((result["id"] for write, result in zip(writes, results) if write["collection"] == "items"), None)
             self.send_json(200, {"moved": [write["doc_id"] for write in writes if write["collection"] == "streams"], "item": woken})
         elif url.path == "/api/areas":
@@ -2002,6 +2098,7 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get("action") == "add" and isinstance(body.get("private"), bool) and not board_areas.areas_problem({"areas": areas}):
                     boards = self.person_says(body, board_private.with_board, store.private_boards, {"area": areas[-1]["id"]}, areas, store.home_session(), body["private"])
                 store.write(writes, boards=boards)
+            store.tally("rb.board.areas", action=body.get("action"))
             self.send_json(200, {"areas": areas})
         elif url.path in ("/api/who-sees/ask", "/api/who-sees/set", "/api/who-sees/go-on"):
             self.send_json(200, self.person_says(body, self.who_sees, url.path.rsplit("/", 1)[1], body))
@@ -2036,6 +2133,7 @@ class Handler(BaseHTTPRequestHandler):
                 board_update_now.start(self.server.project, self.update_offer(), body.get("version"))
             except board_update_now.NotNow as reason:
                 raise Refused(409, str(reason))
+            self.server.store.tally("rb.health.upgrades", event="update_pressed")
             self.send_json(200, self.update_offer())
         elif url.path == "/api/presence":
             # The board page: {page, active, tab}. `page` is a random id per page load; `tab` (optional) is the view
@@ -2065,7 +2163,9 @@ class Handler(BaseHTTPRequestHandler):
             # The page asks this after the person closed a session's tab.
             if not isinstance(body.get("session"), str):
                 raise Refused(400, "session must be a string")
-            self.send_json(200, {"ended": self.server.store.end_waiter(body["session"])})
+            ended = self.server.store.end_waiter(body["session"])
+            self.server.store.tally("rb.ui.tab_renamed_closed", action="closed")
+            self.send_json(200, {"ended": ended})
         elif url.path == "/api/statistics":
             board_dir = self.server.store.data_dir.parent
             if "choice" in body or "line" in body:  # the yes and where the counts go: by a press on the page alone
@@ -2137,6 +2237,7 @@ class Handler(BaseHTTPRequestHandler):
         if action == "note":
             return board_work.note(store, body)
         if action == "sync":
+            store.tally("rb.cli.work", action="sync")
             return board_work.sync(store)
         if action == "backfill":
             return board_work.backfill(store, str(self.server.project))
@@ -2317,7 +2418,13 @@ class Handler(BaseHTTPRequestHandler):
         key = self.server.door.lets_in(body["keys"] + [self.server.door.cookie_key(self.headers)]) if isinstance(body.get("keys"), list) else ""
         if not key:
             raise Refused(403, "no key")
-        self.send_html(board_watch.page(key) if body.get("path") == board_watch.PAGE_PATH else self.page(key), {"X-Page-Key": key})
+        watching = body.get("path") == board_watch.PAGE_PATH
+        store = getattr(self.server, "store", None)  # the start page's server has none
+        if store:
+            store.tally("rb.use.browser_class", browser=board_stats.browser_class(self.headers.get("User-Agent")))
+            if watching:
+                store.tally("rb.card.watch_opened")
+        self.send_html(board_watch.page(key) if watching else self.page(key), {"X-Page-Key": key})
 
     def page(self, key):
         # A full document, as claude.ai served it, so the browser does not fall back to quirks mode.
@@ -2555,6 +2662,16 @@ def run_server_cards(store, link, project):
         except Exception as error:
             print("The waits for an answer were not looked at: " + repr(error), file=sys.stderr, flush=True)
         time.sleep(60)
+        count_minute(store)
+
+
+def count_minute(store):
+    """The usage counters that are looked for once a minute."""
+    try:
+        store.count_idle_pages()
+        store.count_not_listening()
+    except Exception as error:
+        print("The usage of this minute was not counted: " + repr(error), file=sys.stderr, flush=True)
 
 
 def stop_between_writes(store):
@@ -2624,6 +2741,7 @@ def main():
     server.door.folder = registry_dir().parent if sys.platform == "darwin" else board_dir
     server.door.clear_files()
     server.version = plugin_version()
+    board_stats.note_version(board_dir, server.version)
     server.project = project
     server.explaining = threading.Lock()  # one Explain call at a time on this board
     server.store.driver = board_driver.Driver(server.store, board_dir, project)

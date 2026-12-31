@@ -1,0 +1,308 @@
+"""Tests of the further usage counters (board_stats.py): one or more for each kind of place that counts.
+
+Run from the plugin folder:
+  python3 -m unittest discover -s tests -p test_more_stats.py
+"""
+
+import http.client
+import json
+import os
+import sys
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_stats  # noqa: E402  (it puts the skill folder on the path; its classes are reached through the module, so none runs twice)
+from test_board import BoardTest  # noqa: E402
+
+import board  # noqa: E402
+import board_driver  # noqa: E402
+import board_init  # noqa: E402
+import board_items  # noqa: E402
+import board_server  # noqa: E402
+import board_stats  # noqa: E402
+
+COUNTING_ON = test_stats.COUNTING_ON
+
+
+class Page(test_stats.Served):
+    """The in-process server, and writes and routes as the board's page sends them."""
+
+    def own(self):
+        return {"Origin": "http://127.0.0.1:" + str(self.server.server_port)}
+
+    def update(self, collection, doc_id, **data):
+        self.write({"op": "update", "collection": collection, "doc_id": doc_id, "data": data})
+
+    def put(self, collection, doc_id, **data):
+        self.write({"op": "set", "collection": collection, "doc_id": doc_id, "data": data})
+
+
+class BatchCounters(Page):
+    def setUp(self):
+        super().setUp()
+        self.card("w1", 1)
+
+    def test_settings_title_order_and_labels(self):
+        self.put("meta", "settings", bobQuota=None)
+        self.update("meta", "settings", offerSessions=False, bobWithoutAsking=True)
+        self.put("meta", "board", title="Old")
+        self.update("meta", "board", title="New", clocks=[{"label": "a", "utcHour": 1}])
+        self.put("meta", "order", ids=["w1"])
+        self.put("meta", "sessionLabels", labels={"x": "y"})
+        self.assertEqual(self.totals("rb.ui.shared_settings"), {("offer_sessions", "off"): 1})
+        self.assertEqual(self.totals("rb.ui.agents_without_asking"), {("bob", "on"): 1})
+        self.assertEqual(self.totals("rb.ui.title_countdowns_changed"), {("title",): 2, ("countdowns",): 1})
+        self.assertEqual(self.totals("rb.ui.manual_order"), {(): 1})
+        self.assertEqual(self.totals("rb.ui.tab_renamed_closed"), {("renamed",): 1})
+
+    def test_archive_and_bring_back(self):
+        self.update("streams", "w1", archived=True)
+        self.update("streams", "w1", archived=False)
+        self.assertEqual(self.totals("rb.card.archive_restore"), {("archive",): 1, ("restore",): 1})
+
+    def test_a_reminder_and_a_note_and_a_pin(self):
+        self.update("streams", "w1", state="parked", waitingOn="a run", due="2099-01-01T09:00:00Z", atDue="ask", parkedBy="you")
+        self.put("items", "n1", stream="w1", kind="question", askedBy="you", status="answered", reply="hello", title="hello")
+        self.put("pins", "p1", stream="w1", text="t")
+        self.write({"op": "delete", "collection": "pins", "doc_id": "p1"})
+        self.assertEqual(self.totals("rb.card.reminder_set"), {(): 1})
+        self.assertEqual(self.totals("rb.card.note_to_session"), {("no",): 1})
+        self.assertEqual(self.totals("rb.card.pins"), {("pin",): 1, ("unpin",): 1})
+
+    def test_a_schedule_paused_edited_and_run_now(self):
+        self.put("streams", "r1", no=2, title="r", state="idle", repeat={"every": "daily", "at": "09:00", "tz": "UTC"})
+        self.update("streams", "r1", repeat={"paused": True})
+        self.update("streams", "r1", repeat={"paused": False})
+        self.update("streams", "r1", repeat={"at": "10:00"})
+        self.update("streams", "r1", state="parked", waitingOn="the next run", atDue="check", due="2099-01-01T09:00:00Z")
+        self.assertEqual(self.totals("rb.card.schedule_actions"), {("pause",): 1, ("resume",): 1, ("edit",): 1, ("run_now",): 1})
+
+    def test_a_changed_answer_and_a_press_of_read(self):
+        self.ask("a")
+        self.answered("a")
+        self.update("items", "a", reply="No")
+        self.update("streams", "w1", state="you")
+        self.write({"op": "set", "collection": "items", "doc_id": "f", "data": board_items.finish_ask("w1", "Done", 1)})
+        self.update("items", "f", status="answered", choice=board_items.READ)
+        self.assertEqual(self.totals("rb.card.ask_edited"), {(): 1})
+        self.assertEqual(self.totals("rb.card.mark_read"), {("finished",): 1})
+        self.assertEqual(self.totals("rb.ask.closed_unanswered"), {})
+
+    def test_an_ask_closed_without_a_reply(self):
+        self.ask("a", kind="decision")
+        self.write({"op": "update", "collection": "items", "doc_id": "a", "data": {"status": "closed"}}, page=False)
+        self.assertEqual(self.totals("rb.ask.closed_unanswered"), {("decision",): 1})
+
+    def test_a_session_write_is_no_press_of_the_person(self):
+        self.write({"op": "update", "collection": "streams", "doc_id": "w1", "data": {"archived": True}}, page=False)
+        self.assertEqual(self.totals("rb.card.archive_restore"), {})
+
+
+class RouteCounters(Page):
+    def test_block_reopen_close_and_areas(self):
+        self.card("w1", 1)
+        self.card("w2", 2)
+        self.assertEqual(self.post("/api/block", {"card": "w2", "by": "w1"})[0], 200)
+        self.assertEqual(self.post("/api/unblock", {"card": "w2"})[0], 200)
+        self.assertEqual(self.post("/api/close", {"page": True, "card": "w1"}, self.own())[0], 200)
+        self.assertEqual(self.post("/api/reopen", {"card": "w1", "text": "", "by": "session"})[0], 200)
+        self.assertEqual(self.post("/api/areas", {"action": "add", "name": "Secret plan", "session": "home"})[0], 200)
+        self.assertEqual(self.totals("rb.card.blocked_unblocked"), {("block",): 1, ("unblock",): 1})
+        self.assertEqual(self.totals("rb.card.marked_done"), {(): 1})
+        self.assertEqual(self.totals("rb.card.reopened"), {("session",): 1})
+        self.assertEqual(self.totals("rb.board.areas"), {("add",): 1})
+
+    def test_reads_and_page_loads(self):
+        self.server.door = mock.Mock()
+        self.server.door.lets_in.return_value = "key"
+        self.server.version = "1"
+        self.assertEqual(self.request("GET", "/api/turns?stream=w1"), 200)
+        phone = {"User-Agent": "Mozilla/5.0 (iPhone) Mobile", "Content-Type": "application/json"}
+        self.assertEqual(self.request("POST", "/api/page", json.dumps({"path": "/watch", "keys": []}), phone), 200)
+        self.assertEqual(self.totals("rb.card.full_text_read"), {(): 1})
+        self.assertEqual(self.totals("rb.use.browser_class"), {("phone",): 1})
+        self.assertEqual(self.totals("rb.card.watch_opened"), {(): 1})
+
+    def request(self, method, path, body=None, headers={}):
+        """The status of a request whose answer need not be JSON."""
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)
+        connection.request(method, path, body=body, headers=dict({"X-Board-Token": "test-token"}, **headers))
+        response = connection.getresponse()
+        response.read()
+        connection.close()
+        return response.status
+
+    def test_a_refusal_of_a_command_but_not_of_the_page(self):
+        self.assertEqual(self.post("/api/ice", {"action": "x"})[0], 400)
+        self.assertEqual(self.post("/api/ice", {"action": "x"}, self.own())[0], 400)
+        self.assertEqual(self.totals("rb.cli.refusals"), {(400, "ice"): 1})
+
+    def test_the_view_minutes_follow_the_tab(self):
+        self.post("/api/presence", {"page": "page-one", "active": True, "tab": "team"})
+        self.assertEqual(self.totals("rb.use.view_minutes"), {("team",): 1})
+
+
+class TeamCounters(Page):
+    def test_membership_waits_and_blocks(self):
+        for name in ("leave", "set_role", "track", "keepwaiting", "blockedby"):
+            getattr(self.server.team, name).return_value = {}
+        for action in ("leave", "role", "track", "keepwaiting", "blockedby"):
+            self.assertEqual(self.post("/api/team/" + action, {"page": True}, self.own())[0], 200, action)
+        self.assertEqual(self.totals("rb.team.membership_actions"), {("leave",): 1, ("role",): 1})
+        self.assertEqual(self.totals("rb.team.wait_actions"), {("track",): 1, ("keepwaiting",): 1})
+        self.assertEqual(self.totals("rb.card.blocked_unblocked"), {("block",): 1, ("keep_waiting",): 1})
+
+
+class HookCounters(Page):
+    SID = "0a1b2c3d-1111-2222-3333-444455556666"
+
+    def seen(self, event):
+        self.assertEqual(self.post("/api/seen", {"sid": self.SID, "event": event, "agent": "bob"})[0], 200)
+
+    def test_a_prompt_and_its_stop(self):
+        self.seen("prompt")
+        self.store.prompted[self.SID] -= 7
+        self.seen("stop")
+        self.assertEqual(self.totals("rb.model.prompts_typed"), {("bob",): 1})
+        self.assertEqual(self.totals("rb.model.turns"), {("bob",): 1})
+        self.assertEqual(self.totals("rb.model.busy_seconds"), {("bob",): 7})
+
+    def test_the_prompt_of_a_turn_the_board_runs_was_not_typed(self):
+        with mock.patch.object(self.store, "driver") as driver:
+            driver.turns_now.return_value = True
+            self.store.tally_hook(self.SID, "prompt")
+        self.assertEqual(self.totals("rb.model.prompts_typed"), {})
+
+    def test_a_turn_with_lines_and_a_stop_by_an_error(self):
+        self.seen("start")
+        self.card("w1", 1)
+        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        self.put("talk", "t1", stream="w1", who="claude", kind="update", text="x", at=now, sid=self.SID, sidAt=now)
+        self.assertTrue(board_server.keep_turn(self.store, {"sid": self.SID, "start": "2020-01-01T00:00:00Z", "text": "words"})["kept"])
+        with mock.patch.object(board_server.board_stops, "take_in", return_value=[{"sid": self.SID, "agent": "claude", "error": "rate_limit", "at": now}]):
+            self.store.take_stops()
+        self.assertEqual(self.totals("rb.model.turns_with_board_lines"), {("bob",): 1})
+        self.assertEqual(self.totals("rb.model.turn_errors"), {("rate_limit",): 1})
+
+    def test_pages_idle_pages_and_the_day_maximum(self):
+        for _ in range(3):
+            self.store.open_stream("page", "")
+        self.store.set_presence("page-one", True)
+        board_server.count_minute(self.store)
+        self.store.streams.clear()
+        board_server.count_minute(self.store)
+        self.assertEqual(self.totals("rb.use.pages_max"), {(): 3})
+        self.assertEqual(self.totals("rb.use.page_open_minutes_idle"), {(): 2})
+
+    def test_a_busy_session_whose_waiter_is_gone_counts_once(self):
+        self.card("w1", 1, state="running", owner="other")
+        self.store.waiter_heard["other"] = "2020-01-01T00:00:00Z"
+        board_server.count_minute(self.store)
+        board_server.count_minute(self.store)
+        self.assertEqual(self.totals("rb.health.not_listening"), {(): 1})
+
+
+class DriverCounters(Page):
+    def session(self):
+        session = mock.Mock(store=self.store)
+        session.adapter.NAME = "bob"
+        return session
+
+    def test_tool_calls_and_permission_answers(self):
+        session, turn = self.session(), board_driver.Turn("sid", [({"id": "w1"}, {"id": "x"})])
+        call = {"toolCallId": "c1", "title": "rm -rf /secret"}
+        board_driver.Session.tool_started(session, turn, call)
+        turn.started.clear()
+        board_driver.Session.tool_started(session, turn, call)
+        for item_id, choice in (("yes", "Allow"), ("no", "Deny")):
+            self.ask(item_id, options=["Allow", "Deny"])
+            self.update("items", item_id, status="answered", choice=choice)
+            turn.asks[item_id] = mock.Mock(runs=("Allow",), request={"method": "session/request_permission"}, call=call)
+        with mock.patch("board_allow.note_yes"), mock.patch("board_allow.note_no"):
+            board_driver.Session.pass_answers(session, turn)
+        self.assertEqual(self.totals("rb.model.driven_tool_calls"), {("bob",): 1})
+        self.assertEqual(self.totals("rb.ask.permission"), {("allowed",): 1, ("refused",): 1})
+
+    def test_how_a_turn_came_out(self):
+        self.assertEqual([board_stats.turn_event(over, whole) for over, whole in ((True, True), (True, False), (False, False))], ["ended", "stopped", "failed"])
+
+
+class CommandCounters(BoardTest):
+    """board.py run as a process, with counting on."""
+
+    def setUp(self):
+        super().setUp()
+        environment = mock.patch.dict(os.environ, COUNTING_ON)
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.board_dir = self.project / ".claude" / "board"
+
+    def totals(self, stat):
+        return {tuple(value for _, value in sorted(total["attrs"].items())): total["value"]
+                for total in board_stats.day_totals(self.board_dir, board_stats.today()) if total["stat"] == stat}
+
+    def test_commands_snapshot_and_work(self):
+        self.start_server()
+        self.write({"op": "set", "collection": "streams", "doc_id": "w1", "data": {"no": 1, "title": "t", "state": "idle"}})
+        self.assertEqual(self.cli("snapshot").returncode, 0)
+        noted = self.cli("work", "note", "w1", "--tests", "all passed")
+        self.assertEqual(noted.returncode, 0, noted.stderr)
+        self.assertEqual(self.totals("rb.cli.commands"), {("snapshot",): 1, ("work",): 1})
+        self.assertEqual(self.totals("rb.cli.snapshot_restore"), {("snapshot",): 1})
+        self.assertEqual(self.totals("rb.cli.work"), {("note",): 1})
+
+    def test_the_doctor(self):
+        self.board_dir.mkdir()
+        self.cli("doctor")
+        self.assertIn(("server",), self.totals("rb.cli.doctor"))
+
+    def test_nothing_is_written_when_switched_off(self):
+        with mock.patch.dict(os.environ, {"RIVER_BOARD_TELEMETRY": "off"}):
+            self.start_server()
+            self.write({"op": "set", "collection": "pins", "doc_id": "p", "data": {"stream": "w1"}})
+            self.assertEqual(self.cli("snapshot").returncode, 0)
+        self.assertFalse((self.board_dir / board_stats.FOLDER).exists())
+
+
+class ListsAndInit(test_stats.Folder):
+    def test_the_command_list_is_the_parsers(self):
+        with mock.patch.object(sys, "argv", ["board.py", "--help"]), self.assertRaises(SystemExit), \
+                mock.patch("argparse.ArgumentParser.print_help", lambda parser, file=None: self.commands.update(*[action.choices for action in parser._actions if isinstance(action.choices, dict)])):
+            self.commands = {}
+            board.parse_arguments()
+        self.assertEqual(set(self.commands), set(board_stats.CLI_COMMANDS))
+
+    def test_the_team_actions_of_an_undo_and_an_init_without_agents(self):
+        with mock.patch.object(board_init, "installed", return_value=[]):
+            board_init.init(self.project, None, False, False, None)
+        self.assertEqual(self.totals("rb.cli.init"), {("init", "other", "failed"): 1})
+
+    def test_a_new_version_counts_once(self):
+        for version in ("1.0", "1.0", "1.1"):
+            board_stats.note_version(self.board_dir, version)
+        self.assertEqual(self.totals("rb.health.upgrades"), {("version_changed",): 1})
+
+
+class Privacy(Page):
+    def test_no_title_path_or_id_reaches_the_stats_folder(self):
+        secret_title, secret_path, sid = "Zebra launch plan", "/home/ada/zebra/notes.txt", "0a1b2c3d-9999-8888-7777-666655554444"
+        self.card("w1", 1, title=secret_title)
+        self.ask("a", title=secret_title, blocks=[{"t": "code", "v": secret_path}])
+        self.update("streams", "w1", archived=True, title=secret_title + " 2")
+        self.put("meta", "board", title=secret_title)
+        self.put("meta", "settings", explainWith=secret_path, quietHours={"zone": secret_path})
+        self.put("pins", "p1", stream="w1", text=secret_path)
+        self.post("/api/seen", {"sid": sid, "event": "prompt", "agent": "claude", "folder": secret_path, "session": secret_title})
+        self.post("/api/seen", {"sid": sid, "event": "stop", "agent": "claude", "folder": secret_path})
+        self.post("/api/areas", {"action": "add", "name": secret_title, "session": secret_title})
+        stored = "".join(path.read_text(encoding="utf-8", errors="replace") for path in (self.board_dir / board_stats.FOLDER).rglob("*") if path.is_file())
+        self.assertIn("rb.model.turns", stored)
+        for secret in (secret_title, secret_path, sid, sid[:8], "zebra", "Zebra"):
+            self.assertNotIn(secret, stored)
+
+
+if __name__ == "__main__":
+    unittest.main()
