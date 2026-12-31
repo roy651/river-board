@@ -20,10 +20,20 @@ esac
 """
 
 
+PROGRAMS = ("open", "xdg-open", "osascript", "zenity")
+
+
+def only_stand_ins():
+    """Fails when a board that a test starts now would find one of the computer's own programs: a real window for choosing a folder would open on somebody's screen."""
+    for name in PROGRAMS:
+        found = shutil.which(name)
+        assert found and Path(found).parent.name.startswith("board-programs-"), name + " is not a stand-in: " + str(found) + ". Call stand_ins first."
+
+
 def stand_ins(test):
     folder = Path(tempfile.mkdtemp(prefix="board-programs-"))
     test.addCleanup(shutil.rmtree, folder, ignore_errors=True)
-    for name in ("open", "xdg-open", "osascript", "zenity"):
+    for name in PROGRAMS:
         (folder / name).write_text(STAND_IN)
         (folder / name).chmod(0o755)
     changed = mock.patch.dict(os.environ, {"PATH": str(folder) + os.pathsep + os.environ["PATH"], "RIVER_BOARD_FOLDER_PLACES": "~/Box"})
@@ -58,6 +68,7 @@ def opened(member):
 
 def press(member, act, status=200, origin=True, **body):
     """What the page of this board gets for an act on the team's files."""
+    only_stand_ins()
     connection = http.client.HTTPConnection("127.0.0.1", member.info["port"], timeout=60)
     headers = {"Content-Type": "application/json", "X-Board-Token": member.info["token"]}
     if origin:

@@ -5,14 +5,17 @@ Run from the plugin folder:
 """
 
 import json
+import os
 import re
 import secrets
+import shutil
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from unittest import mock
 
 from test_hub import wait_until
 from test_notes_clear_0550 import SECRET, NotesCase
-from teamfiles_people import LINK, attach, files_for, in_folder, lines_of, make_place, opened, place, press, set_folder, show_folder, stand_ins, sync
+from teamfiles_people import LINK, attach, files_for, in_folder, lines_of, make_place, only_stand_ins, opened, place, press, set_folder, show_folder, stand_ins, sync
 import board_teamfiles
 import river_hub
 
@@ -22,6 +25,7 @@ PDF = b"%PDF-1.4\nprices"
 class FilesCase(NotesCase):
     def setUp(self):
         stand_ins(self)
+        only_stand_ins()  # the boards take over this PATH
         super().setUp()
         self.blake = self.joined("Blake")
         self.assertEqual(self.hub.command("role", "--name", "Alice", "--admin", "on").returncode, 0)
@@ -49,6 +53,17 @@ class FilesCase(NotesCase):
         found = lambda: next(((card, item["blocks"][0]["v"]) for card, item in self.docs(member, "items").items() if card.startswith("note-") and item["blocks"][0]["v"].startswith(text)), None)
         self.assertTrue(wait_until(found, 10))
         return found()
+
+
+class StandInTest(unittest.TestCase):
+    def test_no_test_of_the_files_can_open_a_real_window(self):
+        with self.assertRaises(AssertionError):
+            press(None, "choose", new=True)  # before any board hears of it
+        stand_ins(self)
+        only_stand_ins()
+        with mock.patch.dict(os.environ, {"PATH": "/usr/bin" + os.pathsep + os.environ["PATH"]}):
+            if shutil.which("open") == "/usr/bin/open":
+                self.assertRaises(AssertionError, only_stand_ins)
 
 
 class NoteTest(FilesCase):

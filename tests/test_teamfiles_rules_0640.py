@@ -104,6 +104,7 @@ class FolderCase(unittest.TestCase):
         for changed in (mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(self.base / "kept"), "RIVER_BOARD_FOLDER_PLACES": str(self.home / "Box"), "HOME": str(self.home), "USERPROFILE": str(self.home)}),
                         mock.patch.object(teamfiles, "start", side_effect=lambda path: self.started.append(Path(path))),
                         mock.patch.object(board_files, "show", side_effect=lambda found: self.showed.append(Path(found.real)) or {"shown": True}),
+                        mock.patch.object(teamfiles.Folders, "ask_window", side_effect=AssertionError("a test opens no window of this computer")),
                         mock.patch.object(teamfiles, "this_month", return_value="2026-12")):
             changed.start()
             self.addCleanup(changed.stop)
@@ -576,6 +577,13 @@ class SendTest(FolderCase):
             with self.assertRaises(Refused, msg=str(files)[:60]):
                 self.folders.put(files, {"text": text, "filesFor": FILES_FOR})
         self.assertEqual(self.everything(), before)
+
+    def test_the_page_hears_why_a_file_cannot_go_before_it_is_sent(self):
+        files = {name: self.chosen(name, data) for name, data in (("good.pdf", PDF), ("run.sh", b"echo"), ("letter", b"#!/bin/sh"), ("id_rsa", b"x"))}
+        whys = self.folders.act("fits", {"files": [*files.values(), {"id": "../outside/private.pdf", "name": "a"}, {"id": "z" * 20, "name": "gone.pdf"}, 7]})["whys"]
+        self.assertEqual(whys, {files["run.sh"]["id"]: "run.sh is a program, a script or a shortcut, and those cannot be sent.", files["letter"]["id"]: "letter is a program, a script or a shortcut, and those cannot be sent.",
+                                files["id_rsa"]["id"]: "The name id_rsa says that the file may hold a secret.", "z" * 20: "gone.pdf is not on the board any more. Add it again."})
+        self.assertFalse((self.shared / "2026-12").exists())
 
     def test_a_secret_in_the_note_is_found_before_a_copy(self):
         self.folders.link.refuse_secret = mock.Mock(side_effect=Refused(409, "held"))

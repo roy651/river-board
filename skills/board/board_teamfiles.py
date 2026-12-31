@@ -619,7 +619,7 @@ class Folders:
 
     def act(self, action, body):
         acts = {"where": self.say_where, "find": self.search, "choose": self.choose, "yes": self.say_yes, "set": self.set_folder, "look": self.look, "open": self.open, "show": self.show, "folder": self.show_folder,
-                "going": self.is_going, "remove": self.remove_folder}
+                "going": self.is_going, "fits": self.fits, "remove": self.remove_folder}
         if action not in acts:
             raise Refused(404, "no such address")
         return acts[action](body)
@@ -970,25 +970,37 @@ class Folders:
         """[(the path of the person's file, the name it gets)], or Refused."""
         if not isinstance(files, list) or len(files) > FILES_MAX:
             raise Refused(400, "A note takes at most " + str(FILES_MAX) + " files.")
-        chosen = []
-        for file in files:
-            if not isinstance(file, dict) or not isinstance(file.get("id"), str) or not re.fullmatch(r"[a-z0-9]{20}(\.[a-z0-9]{1,8})?", file["id"]) or not isinstance(file.get("name"), str):
-                raise Refused(400, "teamFiles is a list of {id, name}")
-            path, name = self.attachments / file["id"], safe_name(file["name"])
+        return [self.one_chosen(file) for file in files]
+
+    def one_chosen(self, file):
+        if not isinstance(file, dict) or not isinstance(file.get("id"), str) or not re.fullmatch(r"[a-z0-9]{20}(\.[a-z0-9]{1,8})?", file["id"]) or not isinstance(file.get("name"), str):
+            raise Refused(400, "teamFiles is a list of {id, name}")
+        path, name = self.attachments / file["id"], safe_name(file["name"])
+        try:
+            info = os.lstat(path)
+            with open(path, "rb") as source:
+                start = source.read(16)
+        except OSError:
+            raise Refused(409, "Not sent: " + file["name"][:100] + " is not on the board any more. Add it again.")
+        if not stat.S_ISREG(info.st_mode) or info.st_size > FILE_MAX:
+            raise Refused(413, "Not sent: " + name + " is larger than 100 MB. Put it into the folder yourself, and write its name in the note.")
+        if is_program(name) or start.startswith(board_documents.PROGRAM_BYTES):
+            raise Refused(409, "Not sent: " + name + " is a program, a script or a shortcut, and those cannot be sent.")
+        if holds_secret(file["name"]) or holds_secret(name):
+            raise Refused(409, "Not sent: the name " + name + " says that the file may hold a secret.")
+        return path, name
+
+    def fits(self, body):
+        """For the files in a box that goes to colleagues, {files: [{id, name}]}: why one cannot be sent, {whys: {id: sentence}}. The page asks as soon as they are chosen."""
+        whys = {}
+        for file in body["files"][:LINES_MAX] if isinstance(body.get("files"), list) else []:
             try:
-                info = os.lstat(path)
-                with open(path, "rb") as source:
-                    start = source.read(16)
-            except OSError:
-                raise Refused(409, file["name"][:100] + " is not on the board any more. Add it again.")
-            if not stat.S_ISREG(info.st_mode) or info.st_size > FILE_MAX:
-                raise Refused(413, name + " is larger than 100 MB. Put it into the folder yourself, and write its name in the note.")
-            if is_program(name) or start.startswith(board_documents.PROGRAM_BYTES):
-                raise Refused(409, "Not sent: " + name + " is a program, a script or a shortcut, and River Board sends none.")
-            if holds_secret(file["name"]) or holds_secret(name):
-                raise Refused(409, "Not sent: the name " + name + " says that the file may hold a secret.")
-            chosen.append((path, name))
-        return chosen
+                self.one_chosen(file)
+            except Refused as refusal:
+                if refusal.status != 400:
+                    why = str(refusal).replace("Not sent: ", "", 1)
+                    whys[file["id"]] = why[0].upper() + why[1:] if why.startswith("the name ") else why
+        return {"whys": whys}
 
     @staticmethod
     def copy_all(path, folder, chosen):
