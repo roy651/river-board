@@ -65,11 +65,11 @@ byId("actions-" + id).click(); result.menu = buttons(byId("actionsmenu-" + id));
         self.assertEqual((result["names"], result["boxes"]), (["Claude", "Alice", "Cara", "Alice and Cara"] + ALL, 1))
         self.assertEqual(result["first"], ["Claude", "Send to Claude", "Write to Claude about this stream: a question, a decision, a correction", "", False])
         self.assertEqual(result["alice"], ["Alice", "Reply to Alice", "Reply to Alice...", "On it", True])
-        self.assertEqual(result["all"], ["Alice and Cara", "Send to Alice and Cara", "Your note to Alice and Cara", "On it", True])
+        self.assertEqual(result["all"], ["Alice and Cara", "Reply to Alice and Cara", "Reply to Alice and Cara...", "On it", True])
         self.assertEqual((result["back"][3:], result["after"]), (["On it", False], result["first"]))  # the choice goes back to the agent
-        self.assertEqual(result["sent"], [["reply", {"card": "note-n1", "text": "On it"}], ["reply", {"card": "note-n1", "text": "For both", "all": True}]])
+        self.assertEqual(result["sent"], [["reply", {"card": "note-n1", "text": "On it", "to": ["alice"], "seen": []}], ["reply", {"card": "note-n1", "text": "For both", "to": ["alice", "cara"], "seen": []}]])
         self.assertEqual(result["empty"], [True, "ask-note-n1"])
-        self.assertIn("Done, tell Alice...", result["menu"])
+        self.assertIn("Mark as done, tell Alice...", result["menu"])
         self.assertEqual([entry for entry in result["menu"] + result["bar"] if entry in ("Reply to all", "Done...", "Send the note to Claude", "Answer")], [])
 
     def test_the_note_goes_along_with_a_tick_and_never_without_one(self):
@@ -88,26 +88,26 @@ state.streams[0].team.passedOn = "2026-12-27T10:00:00Z"; render(); result.passed
     def test_an_answer_keeps_three_buttons_and_sets_the_box(self):
         result = self.look(self.board([card("w1", 1, "running")], [answer("w1", ALICE, ALICE, CARA)], talk=[LINE]), """
 await open("w1"); const ask = () => byId("src-w1-ireply-n-w1"), result = { buttons: buttons(ask()).slice(-3), boxes: ask().querySelectorAll("textarea").length, names: names("w1") };
-type(box("w1"), "Which version?"); button(ask(), "Write back").click(); await wait(20); result.back = look("w1"); result.focus = document.activeElement.id; result.choice = [...bar("w1").querySelectorAll('.waitchoice [type="radio"]')].map(r => r.checked);
-bar("w1").querySelectorAll('.waitchoice [type="radio"]')[1].click(); await wait(20); go("w1").click(); await wait(30); result.then = [look("w1")[0], !!bar("w1").querySelector(".waitchoice")];
+type(box("w1"), "Which version?"); button(ask(), "Reply").click(); await wait(20); choose("w1", "Alice"); result.back = look("w1"); result.focus = document.activeElement.id.replace("to-w1", "ask-w1"); result.choice = !!bar("w1").querySelector(".waitchoice");
+go("w1").click(); await wait(30); result.then = [look("w1")[0], !!bar("w1").querySelector(".waitchoice")];
 button(ask(), "Send to Claude").click(); await wait(20); result.aimed = [tick("w1").checked, document.activeElement.id, calls2.length]; button(ask(), "Send to Claude").click(); await wait(30);
 choose("w1", "Cara"); type(box("w1"), "And you?"); go("w1").click(); await wait(30); finish(Object.assign(result, { sent: sent() }));
 """)
-        self.assertEqual((result["buttons"], result["boxes"], result["names"]), (["That is all", "Write back", "Send to Claude"], 0, ["Claude", "Alice", "Cara", "Alice and Cara"] + ALL))
-        self.assertEqual((result["back"], result["focus"], result["choice"]), (["Alice", "Send to Alice", "Your note to Alice", "Which version?", True], "ask-w1", [True, False]))
+        self.assertEqual((result["buttons"], result["boxes"], result["names"]), (["Read", "Reply", "Send to Claude"], 0, ["Claude", "Alice", "Cara", "Alice and Cara"] + ALL))
+        self.assertEqual((result["back"], result["focus"], result["choice"]), (["Alice", "Reply to Alice", "Reply to Alice...", "Which version?", True], "ask-w1", False))
         self.assertEqual((result["then"], result["aimed"]), (["Claude", False], [True, "ask-w1", 1]))
         seen, base = ["hub-l-w1"], {"card": "w1", "item": "reply-n-w1"}
-        self.assertEqual(result["sent"], [["writeBack", dict(base, text="Which version?", waits=False, to=["alice"], seen=seen)], ["passOn", dict(base, text="", seen=seen)],
-                                          ["writeBack", dict(base, text="And you?", waits=True, to=["cara"], seen=[])]])  # Alice's answer is not read by a word to Cara
+        self.assertEqual(result["sent"], [["writeBack", dict(base, text="Which version?", to=["alice"], seen=seen)], ["passOn", dict(base, text="", seen=seen)],
+                                          ["writeBack", dict(base, text="And you?", to=["cara"], seen=[])]])  # Alice's answer is not read by a word to Cara
 
     def test_whom_a_note_goes_to_stays_while_answers_come(self):
         """The person writes to both again, and one of them answers meanwhile. The words still go to both, and nobody's answer counts as read."""
         both = json.dumps(answer("w1", ALICE, ALICE, CARA))
         result = self.look(self.board([card("w1", 1, "idle")], [wait("w1", ALICE, CARA)]), """
-await open("w1"); button(byId("head-w1"), "Write again").click(); await wait(20); type(box("w1"), "Did you see this?"); state.items = [""" + both + """]; render(); const result = { look: look("w1"), names: names("w1") };
+await open("w1"); choose("w1", "Alice and Cara"); await wait(20); type(box("w1"), "Did you see this?"); state.items = [""" + both + """]; render(); const result = { look: look("w1"), names: names("w1") };
 go("w1").click(); await wait(30); finish(Object.assign(result, { sent: sent() }));
 """)
-        self.assertEqual((result["look"][:2], result["names"]), (["Alice and Cara", "Send to Alice and Cara"], ["Claude", "Alice", "Cara", "Alice and Cara"] + ALL))
+        self.assertEqual((result["look"][:2], result["names"]), (["Alice and Cara", "Reply to Alice and Cara"], ["Claude", "Alice", "Cara", "Alice and Cara"] + ALL))
         self.assertEqual([(body["to"], body["seen"]) for _, body in result["sent"]], [(["alice", "cara"], [])])  # the answer that came while she was written to stays unread
 
     def test_what_did_not_go_out_comes_back_for_the_one_it_was_for(self):
@@ -123,7 +123,7 @@ finish(Object.assign(result, { sent: calls2.map(([name, body]) => [name, body.te
         self.assertEqual(result["held"], [["Alice", "Reply to Alice", "Reply to Alice...", "The token is x", True], "Not sent: the text looks like it holds a GitHub token. Take it out, or send it as it is.Send anyway"])
         self.assertEqual((result["out"], result["apart"][:2]), ("Claude", ["Claude", "for the agent"]))
         self.assertTrue(result["apart"][2].startswith("You, not sent to AliceLost"), result["apart"])
-        self.assertEqual((result["kept"], result["files"]), ({"reply": True, "name": "Alice"}, True))
+        self.assertEqual((result["kept"], result["files"]), ({"reply": True, "name": "Alice", "to": ["alice"], "seen": []}, True))
         self.assertEqual(result["sent"], [["reply", "The token is x", None], ["reply", "The token is x", ["f1"]], ["reply", "Lost", None], ["reply", "Lost", None]])
         self.assertEqual((result["presses"][0] == result["presses"][1], result["presses"][2] == result["presses"][3]), (True, True))
 
@@ -134,25 +134,25 @@ drafts["team:note-n1"] = { reply: "Begun on the note", under: "" }; drafts["writ
 const result = { note: look("note-n1").slice(0, 4), answer: look("w1").slice(0, 4) }; forAgent("note-n1", "And the door?"); render(); result.apart = [look("note-n1")[3], bar("note-n1").querySelector('[id^="notsent-"] .txt').textContent];
 button(bar("note-n1"), "Send again").click(); await wait(30); result.went = calls.filter(c => c[0] === "batch").map(c => c[1][0].data.reply); finish(result);
 """)
-        self.assertEqual((result["note"], result["answer"]), (["Alice", "Reply to Alice", "Reply to Alice...", "Begun on the note"], ["Alice", "Send to Alice", "Your note to Alice", "Begun under the answer"]))
+        self.assertEqual((result["note"], result["answer"]), (["Alice", "Reply to Alice", "Reply to Alice...", "Begun on the note"], ["Alice", "Reply to Alice", "Reply to Alice...", "Begun under the answer"]))
         self.assertEqual((result["apart"], result["went"]), (["Begun on the note", "And the door?"], ["And the door?"]))  # a colleague never gets what was meant for the agent
 
     def test_done_tells_the_sender_from_a_form_of_the_menu(self):
         note, first = made()
         fyi, second = made("note-n2", fyi=True)
         result = self.look(self.board([note, fyi], [first, second]), """
-const id = "note-n1"; await open(id); choose(id, "Alice"); type(box(id), "It is out"); byId("actions-" + id).click(); button(byId("actionsmenu-" + id), "Done, tell Alice...").click(); await wait(30);
+const id = "note-n1"; await open(id); choose(id, "Alice"); type(box(id), "It is out"); byId("actions-" + id).click(); button(byId("actionsmenu-" + id), "Mark as done, tell Alice...").click(); await wait(30);
 const result = { form: [byId("panel-" + id).contains(byId("tell-" + id)), byId("telltext-" + id).value, document.activeElement.id] }; button(byId("tell-" + id), "Send and done").click(); await wait(30); result.after = [!!byId("tell-" + id), look(id)[3]];
-await open("note-n2"); result.fyi = names("note-n2"); byId("actions-note-n2").click(); button(byId("actionsmenu-note-n2"), "Got it").click(); await wait(30); finish(Object.assign(result, { sent: sent() }));
+await open("note-n2"); result.fyi = names("note-n2"); byId("actions-note-n2").click(); button(byId("actionsmenu-note-n2"), "Mark as done").click(); await wait(30); finish(Object.assign(result, { sent: sent() }));
 """)
         self.assertEqual((result["form"], result["after"]), ([True, "It is out", "telltext-note-n1"], [False, ""]))
-        self.assertEqual((result["fyi"], result["sent"]), (["Claude", "Alice", "Cara"] + ALL, [["done", {"card": "note-n1", "text": "It is out", "tell": True}], ["done", {"card": "note-n2"}]]))
+        self.assertEqual((result["fyi"], result["sent"]), (["Claude", "Alice", "Cara"] + ALL, [["done", {"card": "note-n1", "text": "It is out", "tell": True, "seen": []}], ["done", {"card": "note-n2", "tell": True, "seen": []}]]))
 
 
 class KeptTest(BoxCase):
     """Words in the box belong to whom they were written for, and the page never changes that by itself."""
 
-    OVER = "This exchange is over. Your words are kept. Choose who gets them."
+    OVER = "This conversation is over. Your words are kept. Choose who gets them."
     AGAIN = """
 const id = "note-n1", phase = JSON.parse(sessionStorage.getItem("phase") || "null"), again = async (kept) => { sessionStorage.setItem("phase", JSON.stringify(kept)); location.reload(); await wait(9000); };
 """
@@ -162,7 +162,7 @@ const id = "note-n1", phase = JSON.parse(sessionStorage.getItem("phase") || "nul
         fixture = self.board([note, card("w1", 1, "idle")], [first, answer("w1", ALICE, ALICE)])
         # After the reload the board's server answers the first read of the team late, and the page is looked at before.
         script = self.AGAIN + """
-if (!phase) { await open(id); await open("w1"); choose(id, "Alice"); type(box(id), "for Alice only"); byId("writeback-reply-n-w1").click(); type(box("w1"), "and this"); bar("w1").querySelectorAll('.waitchoice [type="radio"]')[1].click(); keepDrafts(); await again({}); return; }
+if (!phase) { await open(id); await open("w1"); choose(id, "Alice"); type(box(id), "for Alice only"); byId("talkreply-reply-n-w1").click(); type(box("w1"), "and this"); keepDrafts(); await again({}); return; }
 const shown = team; team = null; render(); await open(id); await open("w1"); const line = (card) => bar(card).querySelector(".wait, [role=alert]").textContent;
 const result = { before: look(id), line: line(id), off: [go(id).disabled, go("w1").disabled] }; key(box(id), "Enter"); await wait(20); result.nothing = calls.filter(c => c[0] === "batch").length + calls2.length;
 team = shown; render(); result.after = [look(id), look("w1")]; go(id).click(); go("w1").click(); await wait(40); finish(Object.assign(result, { sent: sent() }));
@@ -170,8 +170,8 @@ team = shown; render(); result.after = [look(id), look("w1")]; go(id).click(); g
         result = self.look(fixture, script)
         aimed = ["Alice", "Reply to Alice", "Reply to Alice...", "for Alice only", True]
         self.assertEqual((result["before"], result["line"], result["off"], result["nothing"]), (aimed, "Reading the team. Your words wait for Alice.", [True, True], 0))
-        self.assertEqual(result["after"], [aimed, ["Alice", "Send to Alice", "Your note to Alice", "and this", True]])
-        self.assertEqual(result["sent"], [["reply", {"card": "note-n1", "text": "for Alice only"}], ["writeBack", {"card": "w1", "item": "reply-n-w1", "text": "and this", "waits": False, "to": ["alice"], "seen": ["hub-l-w1"]}]])
+        self.assertEqual(result["after"], [aimed, ["Alice", "Reply to Alice", "Reply to Alice...", "and this", True]])
+        self.assertEqual(result["sent"], [["reply", {"card": "note-n1", "text": "for Alice only", "to": ["alice"], "seen": []}], ["writeBack", {"card": "w1", "item": "reply-n-w1", "text": "and this", "to": ["alice"], "seen": ["hub-l-w1"]}]])
 
     def test_a_failed_read_of_the_team_changes_nothing_and_shows_after_a_minute(self):
         note, first = made()
@@ -187,7 +187,11 @@ byId("tab-s:").click(); result.box = look(id); teamUnreadSince -= 61000; render(
     def test_an_exchange_that_ends_keeps_the_words_for_the_person_until_somebody_is_chosen(self):
         note, first = made()
         result = self.look(self.board([note, card("w1", 1, "idle")], [first, answer("w1", ALICE, ALICE)]), """
-await open("w1"); const result = { ends: {} }, ends = { read: () => { state.items[1].status = "closed"; }, done: () => { state.streams[1].state = "done"; openedStates.add("done"); }, left: () => { state.items[1].note.teamLeft = true; } };
+await open("w1"); const result = { ends: {}, goes: {} }, goes = { read: () => { state.items[1].status = "closed"; }, done: () => { state.streams[1].state = "done"; openedStates.add("done"); } }, ends = { left: () => { state.items[1].note.teamLeft = true; } };
+for (const [how, end] of Object.entries(goes)) {
+  const kept = JSON.stringify([state.items, state.streams]); choose("w1", "Alice"); type(box("w1"), "Alice, just for you"); end(); render();
+  result.goes[how] = [look("w1"), go("w1").disabled, names("w1")]; [state.items, state.streams] = JSON.parse(kept); type(box("w1"), ""); render(); choose("w1", "Claude");
+}
 for (const [how, end] of Object.entries(ends)) {
   const kept = JSON.stringify([state.items, state.streams]); choose("w1", "Alice"); type(box("w1"), "Alice, just for you"); end(); render(); key(box("w1"), "Enter"); go("w1").click(); await wait(20);
   result.ends[how] = [look("w1"), go("w1").disabled, bar("w1").querySelector('[role="alert"]').textContent, names("w1"), calls2.length + calls.filter(c => c[0] === "batch").length];
@@ -195,6 +199,8 @@ for (const [how, end] of Object.entries(ends)) {
 }
 finish(result);
 """)
+        for how, found in result["goes"].items():  # a conversation goes on when it was read, and when its card is finished
+            self.assertEqual(found, [["Alice", "Reply to Alice", "Reply to Alice...", "Alice, just for you", True], False, ["Claude", "Alice", "Cara"] + ALL], how)
         for how, found in result["ends"].items():
             self.assertEqual(found, [["Alice", "Send to Alice", "Your note to Alice", "Alice, just for you", True], True, self.OVER, ["Claude", "Alice", "Cara"] + ALL, 0], how)
         self.assertEqual(result["chosen"][1], False)
@@ -216,8 +222,8 @@ finish(Object.assign(result, { sent: calls2.map(([name, body]) => [name, body.te
         self.assertEqual(result["waits"], "Begun to Alice")  # nothing is moved before the team is read
         self.assertEqual(result["note"], ["", ["You, not sent to AliceLostSend againChange", "You, not sent to Alice and CaraBothSend againChange"]])
         self.assertEqual(result["own"], [["Claude", "Send to Claude", "Write to Claude about this stream: a question, a decision, a correction", "For the agent"], ["You, not sent to AliceBegun to AliceSend againChange"]])
-        self.assertEqual((result["over"], result["changed"][:2], result["changed"][3]), (["Alice", "Too late", True], ["Alice", "Send to Alice"], "Begun to Alice"))
-        self.assertEqual([call[:4] for call in result["sent"]], [["reply", "Lost", False, None], ["reply", "Both", True, None], ["writeBack", "Begun to Alice", False, False]])
+        self.assertEqual((result["over"], result["changed"][:2], result["changed"][3]), (["Alice", "Too late", False], ["Alice", "Reply to Alice"], "Begun to Alice"))
+        self.assertEqual([call[:4] for call in result["sent"]], [["reply", "Lost", False, None], ["reply", "Both", True, None], ["writeBack", "Begun to Alice", False, None]])
         self.assertEqual([call[4] for call in result["sent"][:2]], ["a", "b"])  # the same press, so the hub takes it once
 
     def test_the_done_panel_offers_the_agents_result_by_its_name_and_keeps_the_persons_words(self):
@@ -227,13 +233,13 @@ finish(Object.assign(result, { sent: calls2.map(([name, body]) => [name, body.te
 const id = "note-n1", panel_ = () => byId("tell-" + id), text = () => byId("telltext-" + id).value, result = {}; await open(id); byId("read-fin").click(); await wait(50);
 result.first = [text(), panel_().querySelector(".resultline").textContent, button(panel_(), "Send and done").disabled]; document.body.click(); await wait(20); result.shut = [!!panel_(), Object.keys(drafts).includes("tell:" + id)];
 state.items[1].title = "Finished: all right after the fix"; render(); type(box(id), "for the agent"); byId("read-fin").click(); await wait(50); result.second = panel_().querySelector(".resultline").textContent; type(byId("telltext-" + id), "In my words"); button(panel_(), "Cancel").click(); await wait(20);
-result.box = look(id)[3]; byId("actions-" + id).click(); button(byId("actionsmenu-" + id), "Done, tell Alice...").click(); await wait(30); result.again = text(); byId("telltake-" + id).click(); await wait(20); result.taken = [text(), !!panel_().querySelector(".resultline")]; button(panel_(), "Send and done").click(); await wait(30);
+result.box = look(id)[3]; byId("actions-" + id).click(); button(byId("actionsmenu-" + id), "Mark as done, tell Alice...").click(); await wait(30); result.again = text(); byId("telltake-" + id).click(); await wait(20); result.taken = [text(), !!panel_().querySelector(".resultline")]; button(panel_(), "Send and done").click(); await wait(30);
 finish(Object.assign(result, { sent: sent(), left: look(id)[3] }));
 """)
         self.assertEqual((result["first"], result["shut"]), (["", "Claude's result: the numbers are wrongTake it over", True], [False, False]))
         self.assertEqual((result["second"], result["box"], result["again"]), ("Claude's result: all right after the fixTake it over", "for the agent", "In my words"))
         self.assertEqual((result["taken"], result["left"]), (["In my words\nall right after the fix", False], "for the agent"))
-        self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "In my words\nall right after the fix", "tell": True}]])
+        self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "In my words\nall right after the fix", "tell": True, "seen": []}]])
 
 
 class OverlapTest(BoxCase):

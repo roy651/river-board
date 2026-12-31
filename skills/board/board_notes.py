@@ -68,6 +68,15 @@ def answered_words(title, text):
     return text[len(head):] if text.startswith(head) and text[len(head):].strip() else None
 
 
+FURTHER = re.compile(re.escape(RE) + r"[^\n]*\n\s*\n(?=.*\S)", re.DOTALL)
+
+
+def further_words(text):
+    """The words of a further note of a conversation, without the "Re: <title>" that every board puts before them for the older ones (answer_text)."""
+    head = FURTHER.match(text)
+    return text[head.end():] if head else text
+
+
 def replies_of(item):
     """The teammates' replies an open item holds, oldest first, each {id, by: {id, name}, at, text, title}, its id
     the line's in the chat. One from before 0.45.0 holds
@@ -100,7 +109,7 @@ def showing(replies):
     for one in replies:
         name, at = str((one.get("by") or {}).get("name") or "A teammate"), str(one.get("at") or "")
         blocks += [{"t": "h", "v": name + (", " + at[5:10] + " " + at[11:16] + " UTC" if len(at) >= 16 else "")}, {"t": "p", "v": one["text"]}]
-    return dict(fields, blocks=blocks, title=str(len(replies)) + " replies from " + " and ".join([", ".join(who[:-1]), who[-1]] if who[1:] else who))
+    return dict(fields, blocks=blocks, title="New from " + and_words(who))
 
 
 def receivers(to, members, me):

@@ -1,4 +1,4 @@
-"""The person marks a card done themselves, with "Mark this card done" in its Actions menu.
+"""The person marks a card done themselves, with "Mark as done" in its Actions menu.
 
 Whatever is open on the card closes with it, so `close` first says what that is, and writes nothing until the person has said
 yes to those very things. The card keeps `doneBy` "you" and `doneAt` while it is done (board_server.Store.plan). By them board.py
@@ -96,7 +96,7 @@ def what_ends(store, card):
 
     waits = board_items.waits_on(dict(card["data"], id=card["id"]), [item["data"] for item in store.docs["items"].values()])
     if waits:
-        lines.append("It waits on " + waits + " for an answer. That answer then comes as a card of its own.")
+        lines.append("It waits on " + waits + " for an answer. That answer then brings this card back.")
 
     turn, name = turn_on(store, card["id"])
     replies = [] if turn else [item for item in items if is_unread(item["data"])]
