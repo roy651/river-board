@@ -51,7 +51,7 @@ finish(Object.assign(result, { sent: sent(), said: byId("movedText").textContent
                 self.assertEqual(result["look"], ["Alice", "Reply to Alice", "Reply to Alice...", "", True])
                 self.assertEqual((result["names"], result["boxes"], result["menu"], result["updates"], result["talk"]), (["Claude", "Alice", "Cara"] + ALL, 1, False, True, True))
                 self.assertEqual((result["empty"], result["said"], result["after"]), (True, "Your answer went to Alice.", result["look"]))
-                self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "Thank you", "inbox": True}]])
+                self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "Thank you", "inbox": True, "to": ["alice"], "seen": []}]])
 
     def test_split_view_and_a_narrow_window_have_the_same(self):
         result = self.look(self.fixture(True), 'setView("split"); selectCard(id); await wait(50); finish({ row: row(), look: look(id) });')
@@ -63,7 +63,7 @@ await open(id); type(box(id), "Half a thought"); button(ask(), "Read").click(); 
 type(box(id), ""); const read = button(ask(), "Read"); read.click(); read.click(); await wait(30); finish(Object.assign(result, { sent: sent() }));
 """)
         self.assertEqual(result["kept"], [0, "Half a thought", "Your words in the box are not sent yet. Send them, or clear the box first."])
-        self.assertEqual(result["sent"], [["done", {"card": "note-n1"}]])
+        self.assertEqual(result["sent"], [["done", {"card": "note-n1", "seen": []}]])
 
     def test_the_agent_gets_the_persons_words_and_the_note_only_with_the_tick(self):
         result = self.look(self.fixture(True), """
@@ -104,13 +104,13 @@ pick(id).click(); key(document.activeElement, "ArrowUp"); document.activeElement
 choose(id, "Alice"); type(box(id), "Thanks"); key(box(id), "Enter"); await wait(30); finish(Object.assign(result, { sent: sent() }));
 """)
         self.assertEqual((result["first"], result["up"], result["escape"], result["chosen"]), ("Alice", "Claude", "to-note-n1", ["Claude", "to-note-n1"]))
-        self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "Thanks", "inbox": True}]])
+        self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "Thanks", "inbox": True, "to": ["alice"], "seen": []}]])
 
     def test_once_it_is_a_card_the_box_is_the_agents_and_typed_words_stay_the_senders(self):
         script = 'await open(id); %s Object.assign(note(), { state: "idle" }); state.items = []; render(); await wait(20); const result = look(id); go(id).click(); await wait(20); finish({ look: result, sent: sent() });'
         empty, typed = (self.look(self.fixture(False), script % words) for words in ("", 'type(box(id), "For Alice");'))
         self.assertEqual((empty["look"][0], empty["sent"]), ("Claude", []))
-        self.assertEqual((typed["look"][0], typed["look"][3], typed["sent"]), ("Alice", "For Alice", [["reply", {"card": "note-n1", "text": "For Alice"}]]))
+        self.assertEqual((typed["look"][0], typed["look"][3], typed["sent"]), ("Alice", "For Alice", [["reply", {"card": "note-n1", "text": "For Alice", "to": ["alice"], "seen": []}]]))
 
     def test_words_wait_while_the_team_is_not_read_and_a_left_team_offers_the_agent_alone(self):
         fixture = self.fixture(True)

@@ -187,6 +187,14 @@ class Held(Refused):
         self.held = held
 
 
+class Changed(Refused):
+    """Words were not sent, since somebody they were for is not there any more. `changed`: their names."""
+
+    def __init__(self, message, changed):
+        super().__init__(409, message)
+        self.changed = changed
+
+
 class NotWoken(Refused):
     """A card is done, and the cards that wait on it could not be written."""
 
@@ -2832,7 +2840,7 @@ class TeamLink:
         return {"owner": body["session"]} if isinstance(body.get("session"), str) and body["session"].strip() else {}
 
     def reply(self, body):
-        """The person's words on the card of a note they received, to its sender, or with `all` to everybody in that conversation (board_conversations.write_on). The card stays as it is.
+        """The person's words on the card of a note they received, to its sender, or to those named in `to` (board_conversations.write_on). The card stays as it is.
         `clientId` is the page's id of the press: a second one with it changes nothing, here and on the hub."""
         card_id = body.get("card")
         self.require_link()
@@ -2843,8 +2851,15 @@ class TeamLink:
             if team.get("teamLeft"):
                 raise Refused(409, OF_A_TEAM_LEFT)
             conv = self.talks.of(team["noteId"])
-            answer = self.talks.write_on(conv, card_id, list(self.talks.people(conv, card_id)) if body.get("all") is True else [team["from"]["id"]], body)
+            answer = self.talks.write_on(conv, card_id, self.named_in(body, team), body)
         return dict({"replied": card_id}, **{key: answer[key] for key in ("again", "left") if key in answer})
+
+    def named_in(self, body, team):
+        """The ids of those the person's words on the card of a note go to: `to`, the names on the button. A page from before 0.62.0 sends none, and with `all` it showed the people of the note."""
+        if isinstance(body.get("to"), list):
+            return list(dict.fromkeys(one for one in body["to"] if isinstance(one, str)))
+        me = (self.team() or {}).get("memberId")
+        return list(dict.fromkeys([team["from"]["id"]] + ([member["id"] for member in team.get("to") or [] if member["id"] != me] if body.get("all") is True else [])))
 
     def done(self, body):
         """Finishes a note at the person's press: the card moves to done, and the sender is told, with the person's text as the
@@ -2887,10 +2902,11 @@ class TeamLink:
             conv = self.talks.of(team["noteId"]) if not team.get("teamLeft") else None
             further = self.talks.item(conv, card_id) if conv else None  # what came after the first note, or an answer
             further = further if is_open(further) else None
-            unseen = board_notes.not_shown(further["data"], body.get("seen")) if further else []
+            seen = body.get("seen") if isinstance(body.get("seen"), list) or team["role"] == "answers" else []  # a page that says nothing showed none of it
+            unseen = board_notes.not_shown(further["data"], seen) if further else []
             tells_read = self.talks.told_read([reply for reply in board_notes.replies_of(further["data"]) if reply not in unseen], unseen) if further and not text else []
             if team["role"] == "answers" and unseen:
-                writes, left = self.read_replies(further, body.get("seen"), now_text())
+                writes, left = self.read_replies(further, seen, now_text())
                 self.with_marks(tells_read, writes + [talk(card_id, "you", "done", READ + ".", now_text())])
                 return {"done": card_id, "left": left}
             if text:
@@ -2901,10 +2917,10 @@ class TeamLink:
             at, changes = now_text(), []
             if team["role"] == "recipient" and linked and text:
                 # The answer to the note ends it in one change. To several people, or once the conversation went on, the words go as anywhere else, and that the note is done apart from them.
-                sender, people, press = team["from"]["id"], self.talks.people(conv, card_id), press or new_id()
-                to = list(people) if body.get("all") is True else [one for one in dict.fromkeys(body["to"]) if one in people] if isinstance(body.get("to"), list) else [sender]
-                if not to:
-                    raise Refused(409, "none of these people is part of this conversation")
+                sender, to, press = team["from"]["id"], self.named_in(body, team), press or new_id()
+                if sender not in to and not team.get("fyi") and not team.get("doneSent") and not self.talks.has_answered(conv, card_id):
+                    return dict(self.talks.write_on(conv, card_id, to, dict(body, clientId=press)), done=None)  # the one who asked still waits: the note stays
+                self.talks.still_fits(conv, card_id, to)
                 path, change = self.talks.way(conv, card_id, to, text, press)
                 if len(change["text"]) > TEXT_MAX:
                     raise Refused(400, "the note is too long by " + str(len(change["text"]) - TEXT_MAX) + " characters")
@@ -2917,12 +2933,15 @@ class TeamLink:
             else:
                 changes = [("/api/done", {"noteId": team["noteId"], "text": None})] if team["role"] == "recipient" and linked and not team.get("doneSent") else []
                 said = talk(card_id, "you", "done", READ + "." if further or team.get("fyi") or team["role"] == "answers" else "Done", at)
+            # Words of another conversation on this card that nobody read yet keep it with the person, and it is finished once they have (goes_back).
+            others = [doc for doc in self.note_answers(card_id) if not further or doc["id"] != further["id"]]
+            ends = {"state": card["data"]["state"]} if unseen else {"state": "you", "goesBackTo": {"state": "done"}} if others else {"state": "done"}
             writes = [{"op": "update", "collection": "streams", "doc_id": card_id,
-                       "data": dict({"state": card["data"]["state"] if unseen else "done", "readAt": at}, **({"team": {"doneSent": True}} if changes else {}), **touched(at))}, said]
+                       "data": dict(ends, readAt=at, **({"team": {"doneSent": True}} if changes else {}), **touched(at))}, said]
             if is_open(self.store.get("items", card_id)) and not (further and further["id"] == card_id):
                 writes += close_note(card_id, text or "Done", at)
             if further:
-                writes += self.read_replies(further, body.get("seen"), at, "Wrote back" if text else READ)[0]
+                writes += self.read_replies(further, seen, at, "Wrote back" if text else READ)[0]
             for doc in self.store.docs["items"].values():  # the session's own Finished on the card
                 if doc["data"].get("stream") == card_id and board_items.is_finish_ask(doc["data"]) and is_open(doc):
                     writes.append({"op": "update", "collection": "items", "doc_id": doc["id"], "data": {"status": "closed", "choice": board_items.READ, "repliedAt": at, "seenAt": at}})
@@ -3512,7 +3531,8 @@ class TeamLink:
                 return
             wait = self.wait_of(note_id)
             if words:
-                self.talks.arrive(*found, member, line)
+                had = [one for one in self.talks.had(*found, note_id) if one["id"] != member["id"]] if kind == "reply" and event.get("all") is True else []
+                self.talks.arrive(*found, member, line, others=had)
             elif wait is not None:
                 self.answer_on_wait(wait, member, kind, line, note_id)
             elif kind == "done" and event.get("fyi"):
@@ -3685,15 +3705,13 @@ class TeamLink:
 
     @staticmethod
     def writes_to(body, note, read):
-        """The ids of those a further word goes to: those the form named (`to`, ids), else everybody in the conversation."""
+        """The ids of those a further word goes to: those the form named (`to`, ids), and without that the one colleague there is."""
         known = {**{member["id"]: member for member in note["to"]}, **{reply["by"]["id"]: {"id": reply["by"]["id"], "name": reply["by"]["name"]} for reply in read}}
         if isinstance(body.get("to"), list):
-            to = [member for member in dict.fromkeys(member for member in body["to"] if isinstance(member, str)) if member in known]
-        else:
-            to = list(known)
-        if not to:
-            raise Refused(409, "the team's server has not said yet who got the first note" if not known else "none of these people is part of this exchange")
-        return to
+            return list(dict.fromkeys(member for member in body["to"] if isinstance(member, str)))  # whether they are there, board_conversations.still_fits asks
+        if len(known) != 1:
+            raise Refused(409, "the team's server has not said yet who got the first note" if not known else "say who gets it: `to`, a list of member ids")
+        return list(known)
 
     def title_of_fyi(self, item_id):
         """The title of the person's FYI note that this item holds the answers to."""
@@ -3748,6 +3766,12 @@ class TeamLink:
         replies = [reply["id"] for reply in board_notes.replies_of(dict(item["data"], status="open")) if reply.get("id")]
         if item["data"].get("replies"):
             return [key for key in replies if not isinstance(seen, list) or key in seen]
+        # The note a card was made from: by its id, since a further word can have come within the same second.
+        note_id = ((self.store.get("streams", card_id) or {"data": {}})["data"].get("team") or {}).get("noteId")
+        own = [line["id"] for line in self.store.docs["talk"].values() if item["id"] == card_id and line["data"].get("stream") == card_id and line["data"].get("who") == "team" and line["data"].get("noteId") == note_id
+               and line["data"].get("kind") == "note"]
+        if own:
+            return own
         return [line["id"] for line in self.store.docs["talk"].values() if line["data"].get("stream") == card_id and line["data"].get("who") == "team"
                 and line["data"].get("at") == item["data"].get("at") and (line["data"].get("by") or {}).get("id") == (item["data"].get("by") or {}).get("id")]
 

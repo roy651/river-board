@@ -157,6 +157,25 @@ class Conversations:
         last = max((line["data"]["turn"] for line in self.lines(conv)), default=0 if first else 1)
         return {"conv": conv, "noteId": note_id, "turn": last + 1, "inTeam": self.key(), "with": [{"id": one["id"], "name": one["name"]} for one in others if one["id"] != self.me()]}
 
+    def had(self, conv, card_id, note_id):
+        """Those who had this note, its writer among them, as [{id, name}]: an answer "to all" went to them."""
+        note = next((line for line in self.lines(conv) if line["data"]["noteId"] == note_id and (line["data"]["kind"] == "note" or line["id"] == REPLY_LINE + note_id)), None)
+        if note is not None:
+            return (note["data"].get("with") or []) + ([note["data"]["by"]] if note["data"].get("by") else [])
+        return [{"id": member, "name": name} for member, name in self.people(conv, card_id).items()]
+
+    def still_fits(self, conv, card_id, to):
+        """Refuses words for somebody who is not in this conversation, or not on the team any more: they go to exactly those whose names the person saw at the press, or nowhere. Somebody whom no
+        roster named yet is new, and may be written to."""
+        people, names = self.people(conv, card_id), self.link.names
+        with self.link.cache_lock:
+            there = {member["id"] for member in self.link.cache["members"] or []}
+        called = lambda ids: board_notes.and_words([people.get(one) or names.get(one, one) for one in ids])
+        gone, strangers = [one for one in to if there and one in names and one not in there], [one for one in to if one not in people]
+        if gone or strangers or not to:
+            said = called(gone) + (" is" if len(gone) == 1 else " are") + " not on the team any more" if gone else called(strangers) + (" is" if len(strangers) == 1 else " are") + " not in this conversation" if strangers else "nobody is chosen"
+            raise board_team.Changed("Not sent: " + said + ". Your words are kept. Choose who gets them.", [people.get(one) or names.get(one, one) for one in gone or strangers])
+
     # Words that arrive.
 
     def moved_to_team(self, card_id):
@@ -171,7 +190,7 @@ class Conversations:
         held = item["data"] if item else {}
         note_id = data.pop("noteId")
         data.update(stream=card_id, **self.marks(conv, note_id, others))
-        kept = {key: held[key] for key in ("received", "undo") if held.get(key)}
+        kept = {key: held[key] for key in ("received", "undo") if held.get(key) and (key != "undo" or held.get("status") == "open")}  # a note that was closed here meanwhile stays here
         if board_notes.is_wait(held):
             kept["note"] = dict(self.link.signed(held["note"], member, data["kind"], data["text"], data["at"]), quiet=None, refused=None)
         new = self.link.answer_item(ITEM + conv, card_id, member, line, inTeam=self.key(), **kept)
@@ -205,13 +224,16 @@ class Conversations:
         self.mark_read(member, at, [line for line in self.lines(conv) if line["data"]["noteId"] == note_id])
 
     def on_ended(self, event):
-        """The writer of a note has read the answer to it. An answer that had not left this board by then is another one."""
+        """The writer of a note has read an answer to it. The sign does not say which, and of several one can have been on its way still: the oldest alone counts, which says too little at times and
+        never something false. One that had not left this board by then is another one."""
         with self.store.lock:
             found = self.find(event["noteId"])
             if found is None:
                 return
             waiting = {REPLY_LINE + entry["clientId"] for entry in self.link.read_outbox()}
-            self.mark_read(event["from"], event["at"], [line for line in self.lines(found[0]) if line["data"]["noteId"] == event["noteId"] and line["data"]["kind"] != "note" and line["id"] not in waiting])
+            answers = [line for line in self.lines(found[0]) if line["data"]["noteId"] == event["noteId"] and line["data"]["who"] == "you" and line["data"]["kind"] != "note"
+                       and line["id"] not in waiting and not line["data"].get("notSent") and event["from"]["id"] not in (line["data"].get("readBy") or {})]
+            self.mark_read(event["from"], event["at"], answers[:1])
 
     # Words that go out.
 
@@ -222,7 +244,10 @@ class Conversations:
         received = self.received(conv, card_id)
         if received and not received.get("fyi") and not received.get("teamLeft"):
             sender = received["from"]["id"]
-            everyone = {sender} | {member["id"] for member in received.get("to") or [] if member["id"] != self.me()}
+            with self.link.cache_lock:
+                there = {member["id"] for member in self.link.cache["members"] or []}
+            others = [member["id"] for member in received.get("to") or [] if member["id"] != self.me()]
+            everyone = {sender} | {one for one in others if not (there and one in self.link.names and one not in there)}
             if (set(to) in ({sender}, everyone)) and (not self.has_answered(conv, card_id) or self.newest_note(conv, card_id, sender) == conv):
                 return "/api/reply", {"clientId": press, "noteId": conv, "text": words, "all": len(to) > 1}
         body = {"clientId": press, "to": list(to), "text": board_notes.answer_text(self.title(conv, card_id), words), "fyi": True, "thread": conv}
@@ -260,9 +285,9 @@ class Conversations:
             press = body["clientId"].lower() if link.is_press(body.get("clientId")) else board_team.new_id()
             if self.store.get("talk", REPLY_LINE + press) or self.store.get("talk", SENT_LINE + press):
                 return dict(link.sent_answer(press), again=True)
-            card, people = self.card(card_id), self.people(conv, card_id)
-            if card is None or not to or not set(to) <= set(people):
-                raise Refused(409, "none of these people is part of this conversation" if not set(to) & set(people) else "not everybody here is part of this conversation")
+            if self.card(card_id) is None:
+                raise Refused(404, "no card " + str(card_id))
+            self.still_fits(conv, card_id, to)
             path, out = self.way(conv, card_id, to, words, press)
             if len(out["text"]) > TEXT_MAX:
                 raise Refused(400, "the note is too long by " + str(len(out["text"]) - TEXT_MAX) + " characters")
@@ -348,7 +373,7 @@ class Conversations:
                 if line_id and not self.store.get("talk", line_id)["data"].get("turn"):  # it came before 0.62.0
                     marks[line_id] = self.marks(conv, team["noteId"], team.get("to") or [], first=True)
             wait = self.answered_by_adding(target, sender, at)
-            undo = {"card": card["id"], "data": card["data"], "items": items, "lines": [line["id"] for line in lines], "first": bool(first), **({"wait": wait} if wait else {})}
+            undo = {"card": card["id"], "data": card["data"], "items": items, "lines": [line["id"] for line in lines], "first": first[0]["id"] if first else None, **({"wait": wait} if wait else {})}
             item = dict({"stream": target["id"], "kind": "team", "askedBy": "team", "status": "open", "order": 1, "pushedAt": note.get("pushedAt", at), "passedOn": None, "inTeam": self.key(),
                          "received": {key: team[key] for key in ("noteId", "from", "to", "fyi") if key in team}, "undo": undo}, **board_notes.showing(first + board_notes.replies_of(further)))
             writes = [{"op": "delete", "collection": "streams", "doc_id": card["id"]}, {"op": "set", "collection": "items", "doc_id": ITEM + conv, "data": item}]
@@ -391,7 +416,7 @@ class Conversations:
             lines = [doc["id"] for doc in self.store.docs["talk"].values() if doc["data"].get("stream") == body["card"] and (doc["data"].get("conv") == conv or doc["id"] in undo["lines"])]
             writes = [{"op": "set", "collection": "streams", "doc_id": back, "data": undo["data"]}]
             writes += [{"op": "set", "collection": "items", "doc_id": item_id, "data": data} for item_id, data in undo["items"].items() if item_id != item["id"]]
-            meanwhile = replies[1:] if undo["first"] else replies
+            meanwhile = [reply for reply in replies if reply.get("id") != undo["first"]]
             if meanwhile:
                 data = {key: value for key, value in item["data"].items() if key not in ("undo", "received", "n")}
                 writes.append({"op": "set", "collection": "items", "doc_id": item["id"], "data": dict(data, stream=back, **board_notes.showing(meanwhile))})
@@ -403,5 +428,9 @@ class Conversations:
             wait = undo.get("wait")
             if wait and (self.store.get("items", wait["id"]) or {}).get("data") == wait["after"]:  # else something came to it meanwhile, which stays
                 writes.append({"op": "set", "collection": "items", "doc_id": wait["id"], "data": wait["before"]})
+            else:
+                wait = None
+            if not (wait and wait["before"].get("status") == "open") and self.card(body["card"])["data"].get("goesBackTo"):
+                writes += self.link.settled_card(item, board_team.now_text())
             self.store.write(writes)
         return {"card": back}

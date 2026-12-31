@@ -3475,7 +3475,7 @@ function noteForm(item, note) {
   const to = () => d.to === undefined ? preset.to : d.to === "all" ? "all" : d.to.filter(id => (team.members || []).some(m => m.id === id));
   const did = (what) => { Object.assign(d, what, { draft: draftKey(note), changed: false, inTeam }); };
   // When everybody it is for is in a conversation on this card, it goes on there, and nobody asks whether the person waits. The board's server has the same rule (board_team.py send_item).
-  const card = state.streams.find(s => s.id === item.stream), goesOn = !!card && !!talkWith(card, to() === "all" ? otherMembers() : to());
+  const card = state.streams.find(s => s.id === item.stream), goesOn = !!card && !!talkWith(card, idsOf(to()));
   const copied = async (words) => {
     try { await navigator.clipboard.writeText(words); return true; }
     catch (e) { text.focus(); text.select(); return false; }
@@ -3489,7 +3489,7 @@ function noteForm(item, note) {
     render();
     try {
       const keepOpen = !!(own.reply.trim() || own.files.length || own.uploading);
-      const { sent, open } = await window.board.team.sendItem({ item: item.id, draft: { n: note.n, v: note.v, to: note.to }, to: chosen, text: words, how, waits: waiting, keepOpen, ...(how === "board" && !goesOn ? { first: true } : {}), ...(inTeam ? { inTeam } : {}), ...(anyway ? { sendAnyway: anyway } : {}) });
+      const { sent, open } = await window.board.team.sendItem({ item: item.id, draft: { n: note.n, v: note.v, to: note.to }, to: how === "board" ? idsOf(chosen) : chosen, text: words, how, waits: waiting, keepOpen, ...(how !== "board" ? {} : goesOn ? { answer: true } : { first: true }), ...(inTeam ? { inTeam } : {}), ...(anyway ? { sendAnyway: anyway } : {}) });
       forgetNote(item, note.n);
       if (!open) {
         // Words for the agent typed while the note went out go to the card's own box.
@@ -4618,6 +4618,7 @@ function sendNote(s, one) {
 
 // The conversations with colleagues that this card holds, the one with the newest word first (board_conversations.py): {id, people: [{id, name}] without the person, item: what is
 // unread or waited for, title: the first line of the first note, last: the last line with words, said: whether there is more than a first note, own: the one of the note that this card was made from, at}. One from before 0.62.0 is known by its item alone.
+function idsOf(to) { return to === "all" ? otherMembers() : to; }
 function otherMembers() { return (team && team.members || []).filter(m => m.id !== myId()).map(m => m.id); }
 function talksOf(s) {
   if (!teamJoined() || (s.team || {}).teamLeft) return [];
@@ -4650,6 +4651,23 @@ function noteTitle(text) { const line = String(text || "").split("\n").map(l => 
 // The newest conversation of this card that all of these people (ids) are in, or undefined: they get a first note.
 function talkWith(s, ids) { return ids.length ? talksOf(s).find(one => !one.refused && ids.every(id => one.people.some(m => m.id === id))) : undefined; }
 // Who of a conversation is still on the team. Before the roster was read, everybody.
+function sameOnes(people, ids) { return people.length === ids.length && people.every(m => ids.includes(m.id)); }
+// Those who had this word beside the person: its writer and whom it went to.
+function hadIt(line) { return line && line.turn ? [line.by].concat(line.with || []).filter(m => m && m.id !== myId()).map(m => m.id) : []; }
+// Whom an answer in this conversation starts with: those who had the newest word that the person has not read, no one else. Without such a word, everybody in it. To all of them although the word
+// went to fewer is a choice in the list ("Reply to everybody").
+function replyPeople(s, one) {
+  const replies = one.item && one.item.status === "open" && one.item.replies || [], newest = replies.length ? replies[replies.length - 1].id : null;
+  const line = newest ? state.talk.find(t => t.id === newest) : inInbox(s) && one.own ? state.talk.find(t => t.stream === s.id && t.who === "team" && t.kind === "note" && t.noteId === s.team.noteId) : null, had = hadIt(line);
+  return stillThere(had.length ? one.people.filter(m => had.includes(m.id)) : one.people);
+}
+// "Only to you", or "To you and Cara", on a word that went to fewer than are in its conversation. On one of the person's own, "Only to Blake".
+function onlyTo(s, line) {
+  if (!line || !line.conv || !line.turn) return "";
+  const one = talksOf(s).find(talk => talk.id === line.conv), had = hadIt(line), others = (line.with || []).map(m => m.name);
+  if (!one || !had.length || stillThere(one.people).every(m => had.includes(m.id))) return "";
+  return line.who === "you" ? "Only to " + andWords(others) : others.length ? "To you and " + andWords(others) : "Only to you";
+}
 function stillThere(people) { const members = team && team.members || []; return members.length ? people.filter(m => members.some(other => other.id === m.id)) : people; }
 // The facts about the conversations of an open card, a line each: who wrote last and when, who has read it, and who left the team. It is no state, and nothing waits for it.
 // One that is a first note alone says nothing: it has its wait, or asks for nothing.
@@ -4683,7 +4701,7 @@ function seenLine(s) {
 // agent), their name for when they are gone (`toName`), the team they were chosen in (`inTeam`), whether an answer is asked for (`expect`), and
 // `withNote`, the item whose words the agent gets along with the person's.
 function boxOf(s) { return drafts["ask:" + s.id] || (drafts["ask:" + s.id] = { reply: "", files: [] }); }
-function emptyBox(d) { d.reply = ""; for (const field of ["whom", "toName", "toPeople", "inTeam", "shown", "withNote", "expect", "held", "empty", "toAgent", "session", "starts"]) delete d[field]; }
+function emptyBox(d) { d.reply = ""; for (const field of ["whom", "toName", "toPeople", "inTeam", "shown", "withNote", "expect", "held", "changedWho", "empty", "toAgent", "session", "starts"]) delete d[field]; }
 function namesFor(people) { return people.length > WAIT_NAMES_MAX ? people.length + " people" : andWords(people.map(m => m.name)); }
 // A choice of people of one conversation. Its key is that of the exchange it was before 0.62.0, so that what somebody began to write then finds its people again.
 function talkKey(id, people) { return "write:reply-" + id + ":" + people.map(m => m.id).sort().join(","); }
@@ -4704,25 +4722,33 @@ function boxPeople(s, d) {
   const offer = (person) => { if (person && !found.some(p => p.key === person.key)) found.push(person); };
   const add = (key, people, about, more) => { const name = namesFor(people); offer(Object.assign({ key, people, name, about, asks: "Your note to " + name }, more(name))); };
   // Each of them alone comes first, then several of them together, and in the end those of the team this card has nothing to do with.
-  const together = [];
+  const together = [], talks = talksOf(s), boxed = inInbox(s);
   // The note a card was made from goes on with its sender, or with everybody who got it: in the inbox that finishes the note.
   if (inInbox(s) || takenNote(s)) {
     const sender = t.from || { id: "", name: "the sender" }, others = stillThere((t.to || []).filter(m => m.id !== myId() && m.id !== sender.id));
-    const own = talksOf(s).find(one => one.own), item = own && own.item && own.item.status === "open" ? own.item : null;
+    const own = talks.find(one => one.own), item = own && own.item && own.item.status === "open" ? own.item : null;
     near.push(sender, ...others);
     add("sender", [sender], "", (name) => Object.assign({ reply: true, item }, replyWords(name)));
-    if (others.length) together.push(() => add("all", [sender].concat(others), "", (name) => Object.assign({ reply: true, all: true, item }, replyWords(name, others.length + 1))));
+    if (others.length) together.push(() => add("all", [sender].concat(others), "", (name) => Object.assign({ reply: true, item }, replyWords(name, others.length + 1))));
   }
-  for (const one of talksOf(s)) {
-    const there = stillThere(one.people), item = one.item, known = (people) => found.some(p => p.people.length === people.length && people.every(m => p.people.some(other => other.id === m.id)));
-    const put = (people) => { if (people.length && (!known(people) || item && item.status === "open" && item.by && !one.own)) add(talkKey(one.id, people), people, one.title, (name) => Object.assign({ talk: one.id, item }, replyWords(name, people.length))); };
+  for (const one of talks) {
+    const there = stillThere(one.people), item = one.item, known = (people) => found.some(p => sameOnes(p.people, people.map(m => m.id)));
+    // In the inbox an answer in the note's own conversation finishes the note.
+    const more = (people) => (name) => Object.assign(boxed && one.own ? { reply: true } : { talk: one.id }, { item }, replyWords(name, people.length));
+    const put = (people) => { if (people.length && (!known(people) || item && item.status === "open" && item.by && !one.own)) add(talkKey(one.id, people), people, one.title, more(people)); };
     // Whom the person began to write to stays there.
-    const prefix = "write:reply-" + one.id + ":", begun = typeof d.whom === "string" && d.whom.startsWith(prefix) ? one.people.filter(m => d.whom.slice(prefix.length).split(",").includes(m.id)) : [];
+    const prefix = "write:reply-" + one.id + ":", begun = typeof d.whom === "string" && d.whom.startsWith(prefix) ? there.filter(m => d.whom.slice(prefix.length).split(",").includes(m.id)) : [];
     if (one.refused && item) add(talkKey(one.id, there), there, one.title, () => ({ talk: one.id, item, again: true }));
     if (one.refused) continue;
     near.push(...there);
     for (const m of there) put([m]);
-    together.push(() => { if (there.length > 1) put(there); if (begun.length) add(talkKey(one.id, begun), begun, one.title, (name) => Object.assign({ talk: one.id, item }, replyWords(name, begun.length))); });
+    together.push(() => {
+      const start = replyPeople(s, one); if (start.length > 1) put(start);
+      if (there.length > 1) put(there);
+      if (begun.length) add(talkKey(one.id, begun), begun, one.title, more(begun));
+      // Who had the newest word are fewer: all of them are named as that in the list.
+      if (start.length < there.length) for (const p of found) if ((p.talk === one.id || p.reply && one.own) && sameOnes(p.people, there.map(m => m.id))) p.listed = "Reply to everybody (" + p.name + ")";
+    });
   }
   const answers = inInbox(s, "answers"), mayStart = !s.archived && !!window.board.team.send, ids = [...new Set(near.map(m => m.id))], reached = (id) => found.some(p => p.people.length === 1 && p.people[0].id === id);
   if (mayStart) for (const id of ids) if (!reached(id)) { const one = freshPeople([id]); offer(one); }
@@ -4756,12 +4782,13 @@ function rosterUnread() { return teamJoined() && !(team.members || []).length; }
 // stay theirs, and Send is off, until the person chooses somebody.
 function heldPerson(d) {
   const name = d.toName || "them", answers = d.whom === "sender", fresh = d.whom.startsWith("new:");
-  const why = !fresh ? "This conversation is over." : d.whom === "new:" ? "Nobody is chosen yet." : d.inTeam !== teamKey ? "These words were for " + name + " in another team." : "Not on the team any more: " + andWords(goneOf(d) || [name]) + ".";
+  const why = !fresh ? (goneOf(d) ? "Not on the team any more: " + andWords(goneOf(d)) + "." : "This conversation is over.") : d.whom === "new:" ? "Nobody is chosen yet." : d.inTeam !== teamKey ? "These words were for " + name + " in another team." : "Not on the team any more: " + andWords(goneOf(d) || [name]) + ".";
   return { key: d.whom, name, held: true, over: knowsPeople() && !(fresh && rosterUnread()), why, asks: "Your note to " + name, ...(answers ? replyWords(name) : {}) };
 }
-function goneOf(d) { const gone = (d.toPeople || []).filter(m => !(team.members || []).some(other => other.id === m.id)).map(m => m.name); return gone.length ? gone : null; }
+function goneOf(d) { const members = team && team.members || [], gone = (members.length ? d.toPeople || [] : []).filter(m => !members.some(other => other.id === m.id)).map(m => m.name); return gone.length ? gone : null; }
 // The people chosen, when they can still be written to. The ids of another team are other people's in this one.
-function chosenPeople(d, people) { return people.find(p => p.key === d.whom && !(p.fresh && d.inTeam !== teamKey)); }
+// They are those whose names the person saw: when somebody of them is gone, or came, since they were chosen, it is another choice.
+function chosenPeople(d, people) { return people.find(p => p.key === d.whom && !(p.fresh && d.inTeam !== teamKey) && (p.key === "new:all" || !d.toPeople || sameOnes(p.people, d.toPeople.map(m => m.id)))); }
 // Before a drawing: with an empty box a choice that is gone goes back to the agent. Words in the box belong to whom they were written for, and the
 // page never changes that by itself.
 function settleBox(s, d, people, unseen) {
@@ -4790,8 +4817,9 @@ function startInInbox(s, d, people) {
   if (d.whom === undefined && boxHolds(d)) { d.whom = answers ? "new:" : ""; return; }
   // While words are on their way to the agent, what is typed on is the agent's too: the note is about to be a card.
   if (!answers && (onTheWay["ask:" + s.id] || []).some(one => !one.shown.target || one.shown.target.pass)) { Object.assign(d, { whom: "", toName: undefined, starts: true }); return; }
-  const first = people.find(p => p.key === "all") || people.find(p => p.talk && !p.far && p.people.length > 1) || people.find(p => !p.far);
-  if (first && first.key === d.whom) return;
+  const talks = talksOf(s), one = talks.find(talk => talk.own) || talks[0], ids = one ? replyPeople(s, one).map(m => m.id) : [];
+  const first = people.find(p => !p.fresh && sameOnes(p.people, ids)) || people.find(p => !p.far);
+  if (first && first.key === d.whom && d.toPeople && sameOnes(first.people, d.toPeople.map(m => m.id))) return;
   if (first) chooseWho(d, first);
   else if (answers) Object.assign(d, { whom: "new:" });
   else if (knowsPeople()) d.whom = "";  // of a team the board has left: nobody there can be written to
@@ -4843,17 +4871,17 @@ function aimBox(s, to, withNote = "") {
 }
 // `shown`: the answers of theirs that stood on the card when they were chosen. One that comes while the person writes stays, unread.
 function chooseWho(d, person) {
-  Object.assign(d, { starts: undefined, whom: person ? person.key : "", toName: person ? person.name : undefined, inTeam: person && person.fresh ? teamKey : undefined, toPeople: person && person.fresh ? person.people.map(m => ({ id: m.id, name: m.name })) : undefined, shown: shownTo(person), empty: false, held: null });
+  Object.assign(d, { starts: undefined, whom: person ? person.key : "", toName: person ? person.name : undefined, inTeam: person && person.fresh ? teamKey : undefined, toPeople: person ? person.people.map(m => ({ id: m.id, name: m.name })) : undefined, shown: shownTo(person), empty: false, held: null, changedWho: undefined });
 }
 function shownTo(person) { return !person || person.fresh ? undefined : person.item && person.item.by ? replyKeys(person.item) : []; }
 // What a press reads: the words of those it goes to, as far as they stood on the card. An answer in the inbox finishes the note there, and reads all that was shown.
-function readKeys(s, person, d) { return (inInbox(s) && person.reply && shownTo(person) || repliesOf(person)).filter(key => !d.shown || d.shown.includes(key)); }
+function readKeys(s, person, d) { return (inInbox(s) && person.reply ? shownTo(person) || [] : repliesOf(person)).filter(key => !d.shown || d.shown.includes(key)); }
 function repliesOf(person) { const ids = person.people.map(m => m.id), item = person.item; return item && item.by ? replyKeys(Object.assign({}, item, item.replies ? { replies: item.replies.filter(r => r.by && ids.includes(r.by.id)) } : {})).filter(() => item.replies || ids.includes(item.by.id)) : []; }
-// Reply on a conversation: to everybody in it, or to fewer, as the person picks.
+// Reply on a conversation: to those who had its newest word. More or fewer are in the list.
 function writeTo(s, item) {
-  const one = talksOf(s).find(talk => "reply-" + talk.id === item.id), people = one ? stillThere(one.people) : [], t = s.team || {};
-  if (!people.length) { sayBriefly(one && one.people.length ? "Nobody of this conversation is on the team any more." : "The team's server has not said yet who got the note."); return; }
-  const own = takenNote(s) && people.some(m => m.id === (t.from || {}).id) && talkKey(one.id, people) && boxPeople(s, boxOf(s)).find(p => p.reply && p.people.length === people.length);
+  const one = talksOf(s).find(talk => "reply-" + talk.id === item.id), people = one ? replyPeople(s, one) : [];
+  if (!people.length) { sayBriefly(one && one.people.length ? "Nobody of those who had this is on the team any more." : "The team's server has not said yet who got the note."); return; }
+  const own = one.own && boxPeople(s, boxOf(s)).find(p => p.reply && sameOnes(p.people, people.map(m => m.id)));
   aimBox(s, own ? own.key : talkKey(one.id, people));
 }
 // The button that sends, with who gets the words in a smaller button inside it: "Send to [Claude]". A press on the outer part sends, a press on
@@ -4960,12 +4988,13 @@ function receiversButton(key, how) {
 // The agent that gets the words of a card's box: that of the board which a note in the inbox goes to.
 function boxAgent(s, d) { return inInbox(s) ? agentName(inboxPlace(s, d).session) : cardAgent(s.id); }
 function boxName(p) { return p.key === "new:all" ? "Everyone" : p.name; }
+function listName(p) { return p.listed || boxName(p); }
 function boxChoices(s, d, people) {
-  const same = (p) => p.about && people.some(other => other !== p && other.name === p.name), choose = (p) => { chooseWho(d, p); render(); }, person = chosenPeople(d, people);
-  const others = (team && team.members || []).filter(m => m.id !== myId()), canStart = people.some(p => p.fresh), sameOnes = (ids) => people.find(p => p.key !== "new:all" && p.people.length === ids.length && p.people.every(m => ids.includes(m.id)));
+  const same = (p) => p.about && people.some(other => other !== p && listName(other) === listName(p)), choose = (p) => { chooseWho(d, p); render(); }, person = chosenPeople(d, people);
+  const others = (team && team.members || []).filter(m => m.id !== myId()), canStart = people.some(p => p.fresh), known = (ids) => people.find(p => p.key !== "new:all" && sameOnes(p.people, ids));
   const agent = inInbox(s, "answers") ? [] : [{ key: "", name: boxAgent(s, d), pick: () => choose(null) }];  // no agent works on such a card
-  return { chosen: person ? person.key : d.whom ? null : "", choices: agent.concat(people.map(p => ({ key: p.key, name: boxName(p) + (same(p) ? ": " + firstSentence(p.about) : ""), far: p.far, pick: () => choose(p) }))),
-    several: canStart && others.length > 1 ? { ids: person ? person.people.map(m => m.id) : [], pick: (ids) => choose(sameOnes(ids) || personOf(s, ids)) } : null };
+  return { chosen: person ? person.key : d.whom ? null : "", choices: agent.concat(people.map(p => ({ key: p.key, name: listName(p) + (same(p) ? ": " + firstSentence(p.about) : ""), far: p.far, pick: () => choose(p) }))),
+    several: canStart && others.length > 1 ? { ids: person ? person.people.map(m => m.id) : [], pick: (ids) => choose(known(ids) || personOf(s, ids)) } : null };
 }
 // These people as a choice of the box: of the conversation they are all in, else for a first note.
 function personOf(s, ids) {
@@ -4982,6 +5011,7 @@ function boxLines(s, d, person, unseen) {
     if (person.over) line.setAttribute("role", "alert");
     return [line];
   }
+  if (d.changedWho) { const line = el("div", "notechanged", d.changedWho); line.setAttribute("role", "alert"); lines.push(line); }
   if (!person && inInbox(s)) { const { words } = inboxPlace(s, d); lines.push(el("div", "hint", "The note becomes a card first" + (words ? ", " + words : "") + ".")); }
   if (!person) for (const u of unseen) {
     const label = el("label", "check"), tick = el("input"); tick.type = "checkbox"; tick.id = "with-" + u.key + "-" + s.id; tick.checked = d.withNote === u.key;
@@ -4999,9 +5029,11 @@ function expects(d, person) { return d.expect === undefined ? person.key !== "ne
 function takesAnswers(s) { return !s.archived && !["done", "incoming"].includes(stateKey(s)) && worksOn(s); }
 // What a press sends, as it stood at that moment: it stays the same over a reload and when the answer to it was lost.
 function targetOf(s, person, d) {
-  if (person.reply) return Object.assign({ reply: true, name: person.name }, person.all ? { all: true } : {}, person.item ? { seen: readKeys(s, person, d) } : {});
-  if (person.fresh) return { fresh: true, to: person.to, waits: expects(d, person), name: person.name, ...(team.link.key ? { inTeam: team.link.key } : {}) };
-  return { write: "reply-" + person.talk, to: person.people.map(m => m.id), seen: readKeys(s, person, d), name: person.name };
+  // Always the people whose names stand on the button, by their ids: never how many they are, or that they are all.
+  const to = person.people.map(m => m.id);
+  if (person.reply) return { reply: true, name: person.name, to, seen: readKeys(s, person, d) };
+  if (person.fresh) return { fresh: true, to, waits: expects(d, person), name: person.name, ...(team.link.key ? { inTeam: team.link.key } : {}) };
+  return { write: "reply-" + person.talk, to, seen: readKeys(s, person, d), name: person.name };
 }
 function sendFromBox(s, one, anyway) {
   if (one.shown.target.pass && inInbox(s)) return takeAndSend(s, one);
@@ -5009,8 +5041,8 @@ function sendFromBox(s, one, anyway) {
   return sendOnce(dk + " " + one.press, async () => {
     try {
       const answer = await (target.pass ? call.passOn(Object.assign({ card: s.id, item: target.pass, text, clientId: one.press }, target.seen ? { seen: target.seen } : {}, files.length ? { files } : {}))
-        : target.reply && inInbox(s) ? call.done(Object.assign({ card: s.id, text, inbox: true, clientId: one.press }, target.all ? { all: true } : {}, target.seen ? { seen: target.seen } : {}, held))
-        : target.reply ? call.reply(Object.assign({ card: s.id, text, clientId: one.press }, target.all ? { all: true } : {}, target.seen ? { seen: target.seen } : {}, held))
+        : target.reply && inInbox(s) ? call.done(Object.assign({ card: s.id, text, inbox: true, clientId: one.press }, target.to ? { to: target.to } : {}, target.all ? { all: true } : {}, target.seen ? { seen: target.seen } : {}, held))
+        : target.reply ? call.reply(Object.assign({ card: s.id, text, clientId: one.press }, target.to ? { to: target.to } : {}, target.all ? { all: true } : {}, target.seen ? { seen: target.seen } : {}, held))
         : target.fresh ? call.send(Object.assign({ card: s.id, to: target.to, text, first: true, fyi: !target.waits, track: target.waits, clientId: one.press }, target.waits ? { expects: "answer" } : {}, target.inTeam ? { inTeam: target.inTeam } : {}, held))
         : call.writeBack(Object.assign({ card: s.id, item: target.write, text, to: target.to, seen: target.seen, clientId: one.press }, held))) || {};
       clearSendFailure();
@@ -5020,7 +5052,11 @@ function sendFromBox(s, one, anyway) {
       }
       noLongerOnTheWay(dk, one);
       sayBelow(answer.again ? SENT_ONCE : answer.there ? target.name + " has it already." : target.pass ? "Sent to " + target.name + "." : target.reply ? "Your answer went to " + target.name + "." : sentWords({ to: target.name, at: Date.now(), waits: target.waits }) + ".");
-    } catch (e) { bringBack(dk, one); const d = boxOf(s); if (d.back !== one || !heldBack(d, e)) fail(e); }
+    } catch (e) {
+      bringBack(dk, one); const d = boxOf(s);
+      if (e && e.changed) { d.changedWho = e.message; clearSendFailure(); render(); loadTeam(); }  // the words are in the box again, and the line above it says who is not there any more
+      else if (d.back !== one || !heldBack(d, e)) fail(e);
+    }
   });
 }
 // Send to the agent from the inbox: with one press the note becomes a card and the agent gets the words there, the sender's only with the tick. The press has the
@@ -5351,7 +5387,9 @@ function teamItem(item) {
   const writers = [...new Set(replies.map(r => r.by && r.by.name).filter(Boolean))];
   if (item.by && !isTalkItem(item)) card.append(el("div", "wait", answer ? "From " + (writers.length ? writers.join(", ") : from) + ", on your note." : "From " + from + " to " + to + "." + (s.state === "incoming" && !item.fyi && !t.teamLeft ? " " + from + " waits for your answer." : "")));
   if (t.about && !isNoteAnswer(s, item)) card.append(aboutLink(t.about));
-  if (replies.length > 1) for (const reply of replies) card.append(el("div", "sub saidby", (reply.by && reply.by.name || "A teammate") + ", " + showTime(reply.at, showTime(reply.at, "day") === showTime(Date.now(), "day") ? "time" : "stamp")), renderBlocks([{ t: "p", v: reply.text }], { stream: item.stream, item: item.id }));
+  const told = (id) => { const only = onlyTo(s, state.talk.find(t => t.id === id)); return only ? ". " + only : ""; };
+  if (replies.length === 1 && told(replies[0].id)) card.append(el("div", "wait onlyto", told(replies[0].id).slice(2) + "."));
+  if (replies.length > 1) for (const reply of replies) card.append(el("div", "sub saidby", (reply.by && reply.by.name || "A teammate") + ", " + showTime(reply.at, showTime(reply.at, "day") === showTime(Date.now(), "day") ? "time" : "stamp") + told(reply.id)), renderBlocks([{ t: "p", v: reply.text }], { stream: item.stream, item: item.id }));
   else if (item.blocks) card.append(renderBlocks(item.blocks, { stream: item.stream, item: item.id }));
   if (item.undo && !closed && state.canWrite && window.board.team.takeBack) {
     const line = el("div", "wait", "You added this note from the inbox. "), undo = el("button", "linkbtn", "Undo"); undo.id = "takeback-" + item.id; undo.disabled = sendingNow.has("takeback:" + item.id);
@@ -5460,7 +5498,7 @@ function inboxControls(s, item) {
   });
   const close = () => {
     if (boxHolds(d) || (d.notSent || []).length) { sayBriefly("Your words in the box are not sent yet. Send them, or clear the box first."); return; }
-    call("done", further ? { seen: replyKeys(further) } : {}, (answer) => { if (answer && answer.left) sayBelow("More came meanwhile. It is still here."); });
+    call("done", { seen: further ? replyKeys(further) : [] }, (answer) => { if (answer && answer.left) sayBelow("More came meanwhile. It is still here."); });
   };
   // Once the first note has its answer, or asked for none, there is nothing left to be done but to read what came after it.
   if (item.fyi || !first || first.fyi) button("inboxread", "Read", "primary", close); else button("inboxdone", "Mark as done (without reply)", null, close);
@@ -5567,7 +5605,8 @@ function tellForm(s) {
   const finish = (text, anyway) => {
     if (d.sending) return;
     d.sending = true; d.telling = text; d.held = null; render();
-    window.board.team.done(Object.assign({ card: s.id, text, tell: true }, anyway ? { sendAnyway: anyway } : {})).then(() => { delete drafts[key]; const box = boxOf(s); if (d.fromBox && box.whom === "sender" && box.reply === d.fromBox) emptyBox(box); clearSendFailure(); render(); }, (e) => { d.sending = false; if (!heldBack(d, e)) fail(e); });
+    const own = talksOf(s).find(one => one.own), further = own && own.item && own.item.by ? replyKeys(own.item) : [];  // what stands there now
+    window.board.team.done(Object.assign({ card: s.id, text, tell: true, seen: further }, anyway ? { sendAnyway: anyway } : {})).then(() => { delete drafts[key]; const box = boxOf(s); if (d.fromBox && box.whom === "sender" && box.reply === d.fromBox) emptyBox(box); clearSendFailure(); render(); }, (e) => { d.sending = false; if (!heldBack(d, e)) fail(e); });
   };
   const send = el("button", "primary", "Send and done"), quiet = el("button", null, "Done without a word"), cancel = el("button", null, "Cancel");
   const ready = () => { send.disabled = !linked || !!d.sending || !d.reply.trim(); };
@@ -5729,7 +5768,7 @@ function sendForm(key) {
     const said = { to: f.to, text: f.text.trim(), fyi: !f.waits, track: !!f.waits }, waits = !!f.waits;
     const names = namesOf(f.to);
     f.sending = true; f.held = null; render();
-    window.board.team.send(Object.assign({ about: f.about }, said, anyway ? { sendAnyway: anyway } : {}, waits ? { expects: "answer" } : {}, { clientId: pressId(f, JSON.stringify(said)) }, team.link.key ? { inTeam: team.link.key } : {})).then((answer) => {
+    window.board.team.send(Object.assign({ about: f.about }, said, { to: idsOf(f.to) }, anyway ? { sendAnyway: anyway } : {}, waits ? { expects: "answer" } : {}, { clientId: pressId(f, JSON.stringify(said)) }, team.link.key ? { inTeam: team.link.key } : {})).then((answer) => {
       clearSendFailure(); done(); sayBelow(answer && answer.again ? SENT_ONCE : sentWords({ to: names, at: Date.now(), waits }) + ".");
     }, (e) => { f.sending = false; if (!heldBack(f, e)) fail(e); });
   };
@@ -6542,6 +6581,7 @@ function talkFace(s) {
     who.append(document.createTextNode(" · " + showTime(t.at, "stamp") + " " + zoneLabel(logTime(t.at)) + " · " + (kinds[t.kind] || t.kind || "") + (typeof t.cost === "number" ? " · " + costWords(t.cost) : "") + (typeof t.tokens === "number" ? " · " + tokenWords(t.tokens) : "") + (t.times > 1 ? " · came " + t.times + " times, shown once" : "")), ...askChip(t.who === "you" ? lineItem(t) : item).flatMap(chip => [" ", chip]));
     if (item && t.who !== "claude") who.append(" on: ");
     if (item && t.who !== "claude") { who.append(zoneTimes(item.title || "")); wordsOf(who, whoseItem(item)); }
+    const only = onlyTo(s, t); if (only) who.append(el("span", "onlyto", " · " + only[0].toLowerCase() + only.slice(1)));
     if (notPassed(s, t)) who.append(" ", passLink(s, t));
     else if (isKeepable(t)) who.append(...keepLink(s.id, { line: t.id }));
     const parts = t.who !== "claude" ? splitChoice(t.text || "", item) : { choice: "", reply: t.text || "" };

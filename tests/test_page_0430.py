@@ -90,7 +90,7 @@ finish(result);
         self.assertEqual(result["form"], ["Tell Alice it is done?", "", ["Send and done", "Done without a word", "Cancel"], "telltext-note-n1"])
         self.assertEqual((result["back"], result["again"]), (["", False], "It is out"))
         self.assertEqual((result["empty"], result["waiting"], result["gone"]), (True, [[], "You, sending to AliceIt is out"], True))
-        self.assertEqual([call for call in result["calls"] if call[0] in ("done", "batch")], [["done", {"card": "note-n1", "text": "It is out", "tell": True}]])
+        self.assertEqual([call for call in result["calls"] if call[0] in ("done", "batch")], [["done", {"card": "note-n1", "text": "It is out", "tell": True, "seen": []}]])
 
     def test_open_again_on_a_done_and_an_archived_card(self):
         fixture = self.board([card("w1", 1, "done"), card("w2", 2, "idle", archived=True), card("w3", 3, "idle")])

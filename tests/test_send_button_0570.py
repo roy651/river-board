@@ -138,7 +138,7 @@ finish(Object.assign(result, { sent: sent(), agent: calls.filter(c => c[0] === "
         self.assertEqual((result["choice"], result["after"][0], result["agent"]), ([[True, False], 4], "Claude", 0))
         self.assertIn("Sent to Alice", result["after"][1])
         self.assertEqual((result["told"], result["everyone"]), ("Sent to everyone", [False, True]))  # a wait for all of a team is seldom meant
-        self.assertEqual(result["sent"], [["send", {"card": "w1", "to": ["alice"], "text": "Is it ready?", "first": True, "fyi": False, "track": True, "expects": "answer"}], ["send", {"card": "w1", "to": "all", "text": "It is out", "first": True, "fyi": True, "track": False}]])
+        self.assertEqual(result["sent"], [["send", {"card": "w1", "to": ["alice"], "text": "Is it ready?", "first": True, "fyi": False, "track": True, "expects": "answer"}], ["send", {"card": "w1", "to": ["alice", "cara"], "text": "It is out", "first": True, "fyi": True, "track": False}]])
 
     def test_several_people_are_ticked_in_the_list(self):
         fixture = self.bigger(self.board([card("w1", 1, "idle")], [wait("w1", ALICE)]), DORA, ELI, FINN, GINA)
@@ -165,7 +165,7 @@ keepDrafts(); for (const key of Object.keys(drafts)) delete drafts[key]; readDra
         self.assertEqual(result["held"], ["Everyone", "Send to everyone", "Your note to everyone", "The token is x"])
         self.assertEqual((result["apart"][:2], result["after"]), (["Claude", "for the agent"], "for the agent"))
         self.assertTrue(result["apart"][2].startswith("You, not sent to CaraLost"), result["apart"])
-        self.assertEqual(result["sent"], [["send", "all", "The token is x", None], ["send", "all", "The token is x", ["f1"]], ["send", ["cara"], "Lost", None], ["send", ["cara"], "Lost", None]])
+        self.assertEqual(result["sent"], [["send", ["alice", "cara"], "The token is x", None], ["send", ["alice", "cara"], "The token is x", ["f1"]], ["send", ["cara"], "Lost", None], ["send", ["cara"], "Lost", None]])
         self.assertEqual((result["presses"][0] == result["presses"][1], result["presses"][2] == result["presses"][3]), (True, True))
 
     def test_words_wait_when_the_person_leaves_the_team_and_in_another_team(self):
@@ -251,7 +251,7 @@ type(byId("sendtext-" + key), "Late?"); result.typed = [inner().disabled, byId("
 byId("send-" + key).click(); await wait(30); finish(Object.assign(result, { sent: sent().map(([name, body]) => [name, body.to, body.fyi, body.track]) }));
 """)
         self.assertEqual((result["empty"], result["typed"], result["left"]), ([False, True], [False, False], ["Choose who", False]))
-        self.assertEqual((result["all"], result["sent"]), (["Everyone", [False, True]], [["send", "all", True, False]]))
+        self.assertEqual((result["all"], result["sent"]), (["Everyone", [False, True]], [["send", ["alice", "cara"], True, False]]))
 
 
 if __name__ == "__main__":

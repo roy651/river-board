@@ -119,7 +119,7 @@ finish(Object.assign(result, { sends: sends.map(({ clientId, ...body }) => body)
         self.assertRegex(result["told"], r"^Sent to everyone at \d\d:\d\d as an FYI: nothing waits\.$")
         self.assertTrue(result["closed"])
         self.assertEqual(result["sends"], [{"card": "w1", "to": ["alice"], "text": "Ready?", "first": True, "fyi": False, "track": True, "expects": "answer"},
-                                           {"card": "w1", "to": "all", "text": "It is out", "first": True, "fyi": True, "track": False},
+                                           {"card": "w1", "to": ["alice", "cara"], "text": "It is out", "first": True, "fyi": True, "track": False},
                                            {"about": {"member": "alice", "card": "a12"}, "to": ["alice"], "text": "Nice", "fyi": True, "track": False}])
         self.assertLessEqual(self.small(fixture, script)["wide"], 0)
 

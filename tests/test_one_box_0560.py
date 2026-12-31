@@ -67,7 +67,7 @@ byId("actions-" + id).click(); result.menu = buttons(byId("actionsmenu-" + id));
         self.assertEqual(result["alice"], ["Alice", "Reply to Alice", "Reply to Alice...", "On it", True])
         self.assertEqual(result["all"], ["Alice and Cara", "Reply to Alice and Cara", "Reply to Alice and Cara...", "On it", True])
         self.assertEqual((result["back"][3:], result["after"]), (["On it", False], result["first"]))  # the choice goes back to the agent
-        self.assertEqual(result["sent"], [["reply", {"card": "note-n1", "text": "On it"}], ["reply", {"card": "note-n1", "text": "For both", "all": True}]])
+        self.assertEqual(result["sent"], [["reply", {"card": "note-n1", "text": "On it", "to": ["alice"], "seen": []}], ["reply", {"card": "note-n1", "text": "For both", "to": ["alice", "cara"], "seen": []}]])
         self.assertEqual(result["empty"], [True, "ask-note-n1"])
         self.assertIn("Done, tell Alice...", result["menu"])
         self.assertEqual([entry for entry in result["menu"] + result["bar"] if entry in ("Reply to all", "Done...", "Send the note to Claude", "Answer")], [])
@@ -123,7 +123,7 @@ finish(Object.assign(result, { sent: calls2.map(([name, body]) => [name, body.te
         self.assertEqual(result["held"], [["Alice", "Reply to Alice", "Reply to Alice...", "The token is x", True], "Not sent: the text looks like it holds a GitHub token. Take it out, or send it as it is.Send anyway"])
         self.assertEqual((result["out"], result["apart"][:2]), ("Claude", ["Claude", "for the agent"]))
         self.assertTrue(result["apart"][2].startswith("You, not sent to AliceLost"), result["apart"])
-        self.assertEqual((result["kept"], result["files"]), ({"reply": True, "name": "Alice"}, True))
+        self.assertEqual((result["kept"], result["files"]), ({"reply": True, "name": "Alice", "to": ["alice"], "seen": []}, True))
         self.assertEqual(result["sent"], [["reply", "The token is x", None], ["reply", "The token is x", ["f1"]], ["reply", "Lost", None], ["reply", "Lost", None]])
         self.assertEqual((result["presses"][0] == result["presses"][1], result["presses"][2] == result["presses"][3]), (True, True))
 
@@ -146,7 +146,7 @@ const result = { form: [byId("panel-" + id).contains(byId("tell-" + id)), byId("
 await open("note-n2"); result.fyi = names("note-n2"); byId("actions-note-n2").click(); button(byId("actionsmenu-note-n2"), "Got it").click(); await wait(30); finish(Object.assign(result, { sent: sent() }));
 """)
         self.assertEqual((result["form"], result["after"]), ([True, "It is out", "telltext-note-n1"], [False, ""]))
-        self.assertEqual((result["fyi"], result["sent"]), (["Claude", "Alice", "Cara"] + ALL, [["done", {"card": "note-n1", "text": "It is out", "tell": True}], ["done", {"card": "note-n2"}]]))
+        self.assertEqual((result["fyi"], result["sent"]), (["Claude", "Alice", "Cara"] + ALL, [["done", {"card": "note-n1", "text": "It is out", "tell": True, "seen": []}], ["done", {"card": "note-n2"}]]))
 
 
 class KeptTest(BoxCase):
@@ -171,7 +171,7 @@ team = shown; render(); result.after = [look(id), look("w1")]; go(id).click(); g
         aimed = ["Alice", "Reply to Alice", "Reply to Alice...", "for Alice only", True]
         self.assertEqual((result["before"], result["line"], result["off"], result["nothing"]), (aimed, "Reading the team. Your words wait for Alice.", [True, True], 0))
         self.assertEqual(result["after"], [aimed, ["Alice", "Reply to Alice", "Reply to Alice...", "and this", True]])
-        self.assertEqual(result["sent"], [["reply", {"card": "note-n1", "text": "for Alice only"}], ["writeBack", {"card": "w1", "item": "reply-n-w1", "text": "and this", "to": ["alice"], "seen": ["hub-l-w1"]}]])
+        self.assertEqual(result["sent"], [["reply", {"card": "note-n1", "text": "for Alice only", "to": ["alice"], "seen": []}], ["writeBack", {"card": "w1", "item": "reply-n-w1", "text": "and this", "to": ["alice"], "seen": ["hub-l-w1"]}]])
 
     def test_a_failed_read_of_the_team_changes_nothing_and_shows_after_a_minute(self):
         note, first = made()
@@ -239,7 +239,7 @@ finish(Object.assign(result, { sent: sent(), left: look(id)[3] }));
         self.assertEqual((result["first"], result["shut"]), (["", "Claude's result: the numbers are wrongTake it over", True], [False, False]))
         self.assertEqual((result["second"], result["box"], result["again"]), ("Claude's result: all right after the fixTake it over", "for the agent", "In my words"))
         self.assertEqual((result["taken"], result["left"]), (["In my words\nall right after the fix", False], "for the agent"))
-        self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "In my words\nall right after the fix", "tell": True}]])
+        self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "In my words\nall right after the fix", "tell": True, "seen": []}]])
 
 
 class OverlapTest(BoxCase):

@@ -117,23 +117,23 @@ class OneCardTest(TalksCase):
         note = self.ask("blake", "cara", text="Hall 2?")
         his = "note-" + note
         self.arrived(blake, note), self.arrived(cara, note)
-        self.team(blake, "done", card=his, text="It is free.", inbox=True, all=True)
+        self.team(blake, "done", card=his, text="It is free.", inbox=True, to=["alice", "cara"])
         self.heard(self.alice, "w12", "It is free."), self.heard(cara, his, "It is free.")
         self.assertEqual((blake.card(his)["state"], cara.card(his)["state"], self.unread(cara, his)[-1]), ("done", "incoming", ("New from Blake", ["It is free."])))
         # He writes twice: that ends nobody else's part.
-        self.team(blake, "reply", card=his, text="Until six.", all=True)
+        self.team(blake, "reply", card=his, text="Until six.", to=["alice", "cara"])
         self.heard(self.alice, "w12", "Until six.")
         self.read(self.alice, "w12", note)
         self.assertEqual((self.wait(note)["status"], self.wait(note)["title"]), ("waiting", "Waits on Blake and Cara"))
-        self.team(cara, "done", card=his, text="Too small for us.", inbox=True, all=True, seen=self.seen_on(cara, "reply-" + note))
+        self.team(cara, "done", card=his, text="Too small for us.", inbox=True, to=["alice", "blake"], seen=self.seen_on(cara, "reply-" + note))
         self.heard(self.alice, "w12", "Too small for us."), self.heard(blake, his, "Too small for us.")
         self.assertEqual(self.wait(note)["title"], "New from Cara")
         # To all, then to one of them.
-        self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Hall 3 then.", seen=self.seen(note))
+        self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Hall 3 then.", to=["blake", "cara"], seen=self.seen(note))
         self.heard(blake, his, "Hall 3 then."), self.heard(cara, his, "Hall 3 then.")
         self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Can you book it?", to=["cara"])
         self.heard(cara, his, "Can you book it?")
-        self.team(cara, "done", card=his, text="Booked.", inbox=True, all=True, seen=self.seen_on(cara, "reply-" + note))
+        self.team(cara, "done", card=his, text="Booked.", inbox=True, to=["alice", "blake"], seen=self.seen_on(cara, "reply-" + note))
         for member, card in ((self.alice, "w12"), (blake, his)):
             self.heard(member, card, "Booked.")
         self.assertNotIn("Can you book it?", [text for _, text in self.words(blake, his)])
@@ -254,19 +254,21 @@ class WhereTest(TalksCase):
         self.assertEqual((self.alice.card("w12"), self.alice.card("reply-" + note)["team"]["sentFrom"]), (before, "w12"))
 
     def test_somebody_who_left(self):
+        """Words for somebody who is gone go to nobody, until the person chose who gets them."""
         blake, cara = self.joined("Blake"), self.joined("Cara")
         note = self.ask("blake", "cara")
         self.arrived(blake, note), self.arrived(cara, note)
         self.team(blake, "leave")
-        self.until(lambda: [one["name"] for one in self.alice.call("GET", "/api/team")[1]["members"]] == ["Alice", "Cara"])
-        self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Just us now.")
+        there = lambda *names: self.until(lambda: [one["name"] for one in self.alice.call("GET", "/api/team")[1]["members"]] == ["Alice", *names])
+        there("Cara")
+        before = self.lines()
+        self.assertEqual(self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Hello both.", to=["blake", "cara"], status=409)["changed"], ["Blake"])
+        self.assertEqual(self.lines(), before)
+        self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Just us now.", to=["cara"])
         self.heard(cara, "note-" + note, "Just us now.")
-        self.assertIn("Blake did not get the note: no longer on the team.", self.lines())
         self.team(cara, "leave")
-        self.until(lambda: [one["name"] for one in self.alice.call("GET", "/api/team")[1]["members"]] == ["Alice"])
-        alone = self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Anybody?")["note"]
-        self.until(lambda: self.docs(self.alice, "talk")["reply-" + alone].get("notSent"))
-        self.assertIn("Not delivered: ", self.lines()[-1])
+        there()
+        self.assertEqual(self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Anybody?", to=["cara"], status=409)["changed"], ["Cara"])
 
     def test_to_leave_a_team_ends_its_conversations_also_for_one_who_comes_back(self):
         blake, note = self.begun()

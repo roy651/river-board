@@ -26,7 +26,7 @@ class NoteDonePageTest(BoxCase):
 
     def test_a_note_that_waits_is_closed_with_one_press_and_no_words(self):
         result = self.look(self.fixture(False), 'await open(id); const press = button(ask(), "' + DONE + '"); press.click(); press.click(); await wait(30); finish({ sent: sent() });')
-        self.assertEqual(result["sent"], [["done", {"card": "note-n1"}]])
+        self.assertEqual(result["sent"], [["done", {"card": "note-n1", "seen": []}]])
 
     def test_words_in_the_box_are_not_lost(self):
         result = self.look(self.fixture(False), """
@@ -48,7 +48,7 @@ type(box(id), "On my way"); key(box(id), "Enter"); await wait(30); finish(Object
                 self.assertEqual((result["first"], result["back"]), (reply, reply))
                 self.assertEqual(result["cara"], ["Send to", "Cara", "Send to Cara", "Your note to Cara"])
                 self.assertEqual((result["all"][0], result["agent"]), ("Send to", ["Send to", "Claude", "Send to Claude"]))
-                self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "On my way", "inbox": True}]])
+                self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "On my way", "inbox": True, "to": ["alice"], "seen": []}]])
 
     def test_the_buttons_fit_a_narrow_window(self):
         result = self.small(self.fixture(False), self.HELPERS + 'await open(id); const at = byId("inboxdone-" + id).getBoundingClientRect(); finish({ inside: at.width > 0 && at.right <= innerWidth, wide: document.documentElement.scrollWidth - innerWidth });')

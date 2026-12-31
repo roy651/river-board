@@ -231,6 +231,8 @@ class ChoiceTest(Base):
         self.call(alice, "reply", card=self.arrives(alice, note), text="three")
         self.opened(bob, "reply-" + note)
         self.call(bob, "done", card=taken, tell=True)
+        self.assertEqual(bob.card(taken)["state"], "you")  # her answer is not read yet: the card is finished after that
+        self.call(bob, "done", card=taken, item="reply-" + note)
         self.assertEqual(bob.card(taken)["state"], "done")
         self.assertTrue(wait_until(finished, 10))
 

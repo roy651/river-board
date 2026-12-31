@@ -150,7 +150,7 @@ STAND_IN = """
     const answer = await response.json().catch(() => ({}));
     // `held`: what looks like a secret in a note, which Send anyway names (board_team.refuse_secret).
     if (response.status === 403 && answer.error === "wrong token") for (const callback of keyListeners) callback();
-    if (!response.ok) throw Object.assign(new Error(answer.error || "the board's server answered " + response.status), answer.held ? { held: answer.held } : {}, answer.present ? { present: answer.present } : {}, answer.taker ? { taker: answer.taker } : {});
+    if (!response.ok) throw Object.assign(new Error(answer.error || "the board's server answered " + response.status), answer.held ? { held: answer.held } : {}, answer.changed ? { changed: answer.changed } : {}, answer.present ? { present: answer.present } : {}, answer.taker ? { taker: answer.taker } : {});
     return answer;
   }
   // `page`: the person wrote it (board_waits.note_writer).
@@ -1658,6 +1658,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(refusal.status, {"error": str(refusal), "present": refusal.present})
         except board_shared.Taken as refusal:
             self.send_json(refusal.status, {"error": str(refusal), "taker": refusal.taker})
+        except board_team.Changed as refusal:
+            self.send_json(refusal.status, {"error": str(refusal), "changed": refusal.changed})
         except board_team.Held as refusal:
             self.send_json(refusal.status, {"error": str(refusal), "held": refusal.held})
         except Refused as refusal:

@@ -150,7 +150,7 @@ type(box("note-n1"), "Fine by me"); go("note-n1").click(); await wait(30); onThe
                 shown = {key: found for key, found in result["buttons"] if any(label in ("Read", "Mark as done (without reply)", "Make it a card") for label in found)}
                 self.assertEqual(list(shown), ["src-note-n1-ireply-c1"])
                 self.assertEqual(result["box"][:2], ["Alice", "Reply to Alice"])
-                self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "Fine by me", "inbox": True, "seen": ["c1-l2"]}], ["done", {"card": "note-n1", "seen": ["c1-l2"]}]])
+                self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "Fine by me", "inbox": True, "to": ["alice"], "seen": ["c1-l2"]}], ["done", {"card": "note-n1", "seen": ["c1-l2"]}]])
 
     def test_the_box_of_a_note_to_several_starts_with_all_of_them(self):
         for fyi in (False, True):
@@ -159,7 +159,7 @@ type(box("note-n1"), "Fine by me"); go("note-n1").click(); await wait(30); onThe
 await open("note-n1"); const out = { first: look("note-n1") }; type(box("note-n1"), "For both"); go("note-n1").click(); await wait(30); finish(Object.assign(out, { sent: sent() }));
 """)
             self.assertEqual(result["first"][:3], ["Alice and Cara", "Reply to Alice and Cara", "Reply to Alice and Cara..."])
-            self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "For both", "inbox": True, "all": True}]])
+            self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "For both", "inbox": True, "to": ["alice", "cara"], "seen": []}]])
 
     CARDS = [card("w9", 9, "running", title="Release notes"), card("w8", 8, "idle", title="Web shop"), card("w7", 7, "idle", title="Old matter"), card("w6", 6, "done", title="Release of last year")]
     TALK = [said("w7", "c7", 1, None, "Sent to Alice: Old", [ALICE], 1), said("w9", "c9", 1, None, "Sent to Alice: Release", [ALICE], 50), said("w6", "c6", 1, None, "Sent to Alice: Older", [ALICE], 59)]
@@ -206,6 +206,71 @@ const found = [...ask("note-n1", "c1").querySelectorAll("button, input, select")
             self.assertEqual((result["inside"], result["wide"] <= 0), (True, True))
 
     small = test_page_0430.PageTest.small
+
+
+class ExactlyThoseTest(TalkPage):
+    """Words go to the people whose names stand on the button at the press: no one more, and no one else."""
+
+    def two(self, own_people, other_people):
+        """A card made from Alice's note c1, with a second conversation c2 of hers, which has the unread words."""
+        note, first = team_note("note-n1", "idle", **{"to": [BOB] + own_people, "from": ALICE, "noteId": "c1"})
+        lines = [dict(said("note-n1", "c1", 1, ALICE, "The first matter", own_people), noteId="c1"), dict(said("note-n1", "c2", 1, ALICE, "The second matter", other_people, 30), noteId="c2")]
+        return self.board([note], [first, came("note-n1", "c2", lines[1])], talk=lines)
+
+    def test_reply_stays_in_the_conversation_it_was_pressed_on(self):
+        press = 'await open("note-n1"); button(ask("note-n1", "c2"), "Reply").click(); await wait(20); const out = { button: go("note-n1").getAttribute("aria-label") }; type(box("note-n1"), "To the second"); go("note-n1").click(); await wait(30); finish(Object.assign(out, { sent: sent() }));'
+        for own_people, other_people, name, to in (([], [], "Alice", ["alice"]), ([CARA], [DAN], "Alice and Dan", ["alice", "dan"])):
+            with self.subTest(name):
+                result = self.look(self.two(own_people, other_people), press)
+                self.assertEqual((result["button"], result["sent"]), ("Reply to " + name, [["writeBack", {"card": "note-n1", "item": "reply-c2", "text": "To the second", "to": to, "seen": ["c2-l1"]}]]))
+
+    def group(self, card_id="w1", only=(), **more):
+        """A conversation with Alice, Cara and Dan, whose newest word is Alice's and went to `only` beside the person."""
+        people = [ALICE, CARA, DAN]
+        lines = [said(card_id, "c1", 1, None, "Sent to Alice, Cara and Dan: Hall 2?", people), said(card_id, "c1", 2, CARA, "It is free.", [ALICE, DAN]), said(card_id, "c1", 3, ALICE, "Is Cara too slow?", list(only))]
+        return self.board([card(card_id, 1, "idle")], [came(card_id, "c1", *lines[1:])], talk=lines, **more)
+
+    def test_a_word_to_fewer_says_so_and_is_answered_to_those_alone(self):
+        for only, words, name in (((), "Only to you", "Alice"), ((DAN,), "To you and Dan", "Alice and Dan")):
+            with self.subTest(words):
+                result = self.look(self.group(only=only), """
+await open("w1"); const out = { text: ask("w1", "c1").textContent }; button(ask("w1", "c1"), "Reply").click(); await wait(20); out.start = look("w1")[0]; out.names = names("w1");
+byId("tab-talk-w1").click(); await wait(30); out.chat = [...document.querySelectorAll("#talk-w1 .onlyto")].map(e => e.textContent); type(box("w1"), "Later"); go("w1").click(); await wait(30);
+choose("w1", out.names.find(n => n.startsWith("Reply to everybody"))); out.all = look("w1")[0]; type(box("w1"), "For all"); go("w1").click(); await wait(30); finish(Object.assign(out, { sent: sent().map(([, body]) => body.to) }));
+""")
+                self.assertIn(words, result["text"])
+                self.assertEqual((result["start"], result["chat"], result["all"]), (name, [" · " + words[0].lower() + words[1:]], "Alice, Cara and Dan"))
+                self.assertIn("Reply to everybody (Alice, Cara and Dan)", result["names"])
+                self.assertEqual(result["sent"], [["alice"] + [one["id"] for one in only], ["alice", "cara", "dan"]])
+
+    def test_the_box_in_the_inbox_starts_with_those_who_had_the_word(self):
+        note, first = team_note("note-n1", **{"to": [BOB, CARA], "from": ALICE, "noteId": "c1"})
+        lines = [dict(said("note-n1", "c1", 1, ALICE, "Hello there", [CARA]), noteId="c1"), said("note-n1", "c1", 2, ALICE, "Between us", [])]
+        result = self.look(self.board([note], [first, came("note-n1", "c1", lines[1])], talk=lines), """
+await open("note-n1"); const out = { start: look("note-n1")[0], names: names("note-n1") }; type(box("note-n1"), "Yes"); go("note-n1").click(); await wait(30); finish(Object.assign(out, { sent: sent() }));
+""")
+        self.assertEqual((result["start"], "Reply to everybody (Alice and Cara)" in result["names"]), ("Alice", True))
+        self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "Yes", "inbox": True, "to": ["alice"], "seen": ["c1-l2"]}]])
+
+    def test_everyone_goes_out_as_the_people_the_page_showed(self):
+        result = self.look(self.board([card("w1", 1, "idle")]), 'await open("w1"); choose("w1", "Everyone"); type(box("w1"), "Hello"); go("w1").click(); await wait(30); finish({ sent: sent() });')
+        self.assertEqual(result["sent"][0][1]["to"], ["alice", "cara", "dan"])
+
+    def test_when_somebody_is_gone_the_words_stay_and_a_line_says_who(self):
+        result = self.look(self.group(only=(CARA, DAN)), """
+await open("w1"); button(ask("w1", "c1"), "Reply").click(); await wait(20); type(box("w1"), "For the three"); const says = () => [...bar("w1").querySelectorAll('[role="alert"]')].map(e => e.textContent), out = {};
+refuse = Object.assign(new Error("Not sent: Dan is not on the team any more. Your words are kept. Choose who gets them."), { changed: ["Dan"] }); go("w1").click(); await wait(40); out.refused = [look("w1")[3], says(), state.error || ""];
+team.members = team.members.filter(m => m.id !== "dan"); render(); out.known = [look("w1")[0], look("w1")[3], says(), go("w1").disabled]; go("w1").click(); await wait(20); out.nothing = calls2.length;
+choose("w1", "Alice and Cara"); go("w1").click(); await wait(30); finish(Object.assign(out, { sent: sent().map(([, body]) => body.to) }));
+""")
+        self.assertEqual(result["refused"], ["For the three", ["Not sent: Dan is not on the team any more. Your words are kept. Choose who gets them."], ""])
+        self.assertEqual(result["known"], ["Alice, Cara and Dan", "For the three", ["Not on the team any more: Dan. Your words are kept. Choose who gets them."], True])
+        self.assertEqual((result["nothing"], result["sent"]), (1, [["alice", "cara", "dan"], ["alice", "cara"]]))
+
+    def test_the_inbox_says_that_nothing_further_was_shown(self):
+        note, first = team_note("note-n1", **{"to": [BOB], "from": ALICE, "noteId": "c1"})
+        result = self.look(self.board([note], [first]), 'await open("note-n1"); byId("inboxdone-note-n1").click(); await wait(30); finish({ sent: sent() });')
+        self.assertEqual(result["sent"], [["done", {"card": "note-n1", "seen": []}]])
 
 
 if __name__ == "__main__":

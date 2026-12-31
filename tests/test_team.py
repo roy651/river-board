@@ -922,7 +922,7 @@ class TeamPageTest(unittest.TestCase):
 
     def team_script(self):
         page = test_board.PAGE.read_text()
-        names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "answersHere", "isTalkItem", "inboxTalk", "cardFor", "inInbox", "heldLine", "heldBack", "isUnblockAsk", "teamControls", "inboxControls", "inboxPlace", "inboxBusy", "boxOf", "boxHolds", "takenNote",
+        names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "answersHere", "isTalkItem", "inboxTalk", "cardFor", "idsOf", "otherMembers", "inInbox", "heldLine", "heldBack", "isUnblockAsk", "teamControls", "inboxControls", "inboxPlace", "inboxBusy", "boxOf", "boxHolds", "takenNote",
                  "cardTeamButtons", "sendForm", "receiversButton", "sendButton", "myId", "andWords", "namesOf", "reaches", "waitChoice", "sentWords", "memberName", "isNoteAnswer", "replyKeys", "moveForm", "hasNumber", "cardLabel", "telling", "pressId", "openPanel", "closePanel", "focusFirst"]
         return self.page_helpers(page) + "\n".join(test_board.page_function(name, page) for name in names) + """
 FakeNode.prototype.addEventListener = function (type, handler) { (this.on = this.on || {})[type] = handler; };
@@ -949,7 +949,7 @@ panel = null;
 const pickers = {}, adding = {}, WAIT_NAMES_MAX = 4;
 let picking = null;
 document.getElementById = () => null;
-const repliedLine = () => null, showTaken = () => {};
+const talksOf = () => [], onlyTo = () => "", repliedLine = () => null, showTaken = () => {};
 const find = (node, test) => { if (!(node instanceof FakeNode)) return []; return (test(node) ? [node] : []).concat(...node.children.map(c => find(c, test))); };
 const buttons = (node) => find(node, n => n.tag === "button").map(b => textOf(b));
 const button = (node, label) => find(node, n => n.tag === "button" && textOf(n) === label)[0];
@@ -992,7 +992,7 @@ const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "tea
         # Under: not under a card, or one of the person's open numbered cards; never the note itself, a done card or another note.
         self.assertEqual(result["under"], ["", "w3"])
         self.assertEqual((result["fyi"], result["answers"], result["closed"]), (["Read", "Make it a card"], ["Read"], []))
-        self.assertEqual(result["calls"], [["take", {"card": "note-n1", "under": "w3"}], ["done", {"card": "note-n2"}]])
+        self.assertEqual(result["calls"], [["take", {"card": "note-n1", "under": "w3"}], ["done", {"card": "note-n2", "seen": []}]])
         self.assertIn("Done, tell Alice...", result["taken"])  # asks what to tell her
         self.assertEqual(result["whoNames"], ["Alice", "Claude", "You", "Teammate"])
 
@@ -1028,7 +1028,7 @@ state.streams = [card, parent];
         self.assertTrue(result["readyAfterTyping"])
         self.assertEqual(result["name"], "Send to Alice and Cara")
         self.assertEqual(result["calls"], [["send", {"about": {"member": "alice", "card": "a12"}, "to": ["alice", "cara"], "text": "Can you check this?", "fyi": False, "track": True, "expects": "answer"}],
-                                           ["send", {"about": {"member": "alice", "card": "a12"}, "to": "all", "text": "Heads up", "fyi": True, "track": False}],
+                                           ["send", {"about": {"member": "alice", "card": "a12"}, "to": ["alice", "cara"], "text": "Heads up", "fyi": True, "track": False}],
                                            ["moveUnder", "w12", "w20"]])
 
     def test_a_reply_on_a_tracking_card(self):

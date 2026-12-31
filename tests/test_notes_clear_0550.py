@@ -370,7 +370,7 @@ class CrossingTest(NotesCase):
         shown = self.answered(note)
         self.team(cara, "done", card="note-" + note, text="Fits here.")
         self.answered(note, 2)
-        self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="The new one.", seen=[shown["replies"][0]["id"]])
+        self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="The new one.", to=["blake"], seen=[shown["replies"][0]["id"]])
         wait = self.wait(note)
         self.assertEqual((wait["status"], [reply["text"] for reply in wait["replies"]]), ("open", ["Fits here."]))
         self.assertEqual(board_notes.still_owe(wait["note"]), [])

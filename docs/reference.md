@@ -2179,7 +2179,9 @@ What you and a colleague write to each other about one matter stays on one card,
   card tells nobody anything. A word that comes just before your press stays.
 - The open card says who wrote last: "You wrote last, 14:52. Avery has read it." It never says that somebody has not read something. It is no state, and nothing waits for it. A first note alone has its wait, or asks for nothing.
 - Nobody asks you whether a further word waits for an answer. That choice stands on a first note alone.
-- With several people a further word goes to all of them. Choose fewer in the list, and only they get it. Somebody who is not in the conversation gets a first note, which begins one of its own on the same card.
+- **Your words go to the people whose names stand on the button, no one more and no one else.** When one of them left the team meanwhile, nothing goes out: your words stay in the box, and a line says who is gone.
+- With several people Reply starts with those who had the newest word, as a rule all of them. Choose fewer in the list, and only they get it. A word that went to fewer says so, "Only to you" or "To you and Cara", and your answer starts
+  with those alone. "Reply to everybody" is in the list then. Somebody who is not in the conversation gets a first note, which begins one of its own on the same card.
 - When a card holds several conversations, Reply goes into the one you press it on. A name chosen in the list goes into the newest one that everybody chosen is in.
 - A finished or archived card comes back for new words, and is what it was before once you have read or answered them. A note you answered or read in the inbox comes back there. A card in your backlog stays, and says "New from Avery".
   A deleted card is not made again: a new one holds the conversation from then on. So it is for a card that went to the team's backlog, with a link to that one.
