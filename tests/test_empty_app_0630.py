@@ -29,7 +29,7 @@ class ReloadTest(WaysCase):
                 page.press_card("w1")
                 page.press_card("w2")
                 page.again()
-                self.assertFalse(page.run("return document.getElementById('stepBack').hidden;"))
+                page.until("!document.getElementById('stepBack').hidden")
                 page.click("#stepBack")
                 page.until("(splitShown() ? chosenId === 'w1' : !expanded.w2)")
                 self.assertIn("w1", page.open_cards())
