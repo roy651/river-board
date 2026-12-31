@@ -213,7 +213,7 @@ class RulesTest(LateCase):
     def test_signs_with_nothing_newer_are_applied_also_several_together(self):
         wait = self.waits()
         self.assertEqual(self.late(self.sign(4, "n9", "taken"), self.sign(5, "n9", "done")), ["applied", "applied"])
-        self.assertEqual((wait()["status"], wait()["title"]), ("open", "Bob is done, without an answer"))
+        self.assertEqual((wait()["status"], wait()["title"]), ("open", "Bob marked it as done, without a reply"))
 
     def test_an_older_change_of_a_followed_card_is_not_put_over_a_newer_one(self):
         card = self.follows()

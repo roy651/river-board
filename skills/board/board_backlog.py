@@ -14,7 +14,9 @@ import secrets
 import threading
 
 import board_ask
+import board_close
 import board_ice
+import board_items
 import board_links
 import board_passed
 import board_share
@@ -263,8 +265,8 @@ class Backlog:
     # From the person's board.
 
     def to_team(self, body):
-        """{work, press, title, text, state, private}: a card of the person's own goes to the backlog, with the title and the text that the page showed them, and lies in their archive then.
-        `private` says that they read that it is private here. One card makes one there, whatever is pressed: the hub gets the id of the first press until the card has gone, also when
+        """{work, press, title, text, state, private, closes}: a card of the person's own goes to the backlog, with the title and the text that the page showed them, and lies in their archive then.
+        `private` says that they read that it is private here, and `closes` names the open asks of their agent that they read close with it. One card makes one there, whatever is pressed: the hub gets the id of the first press until the card has gone, also when
         its answer was lost and the form was closed since."""
         self.shared.press_of(body)
         with self.giving:
@@ -300,7 +302,10 @@ class Backlog:
             at, title = board_waits.now_text(), " ".join(str(body.get("title")).split())
             fields = dict(board_waits.wait_ended(doc["data"]), state="idle", archived=True, onIce=None, readAt=at, toTeam={"id": card_id}, **board_waits.touched(at))
             kind = "resume" if doc["data"].get("state") == "parked" else "click"
-            store.write([{"op": "update", "collection": "streams", "doc_id": doc["id"], "data": fields}, board_waits.line(doc["id"], "you", kind, "Moved to the team backlog, as “" + title + "”.", at)])
+            asks = self.asks_that_close(doc)
+            closed = [{"op": "update", "collection": "items", "doc_id": ask["id"], "data": {"status": "closed", "seenAt": at, "answer": board_close.CLOSED}} for ask in asks]
+            said = "Moved to the team backlog, as “" + title + "”." + (" That closed " + board_waits.named(asks, doc) + "." if asks else "")
+            store.write(closed + [{"op": "update", "collection": "streams", "doc_id": doc["id"], "data": fields}, board_waits.line(doc["id"], "you", kind, said, at)])
         return {"card": card_id}
 
     def refuse_to_move(self, doc, body):
@@ -311,6 +316,17 @@ class Backlog:
             raise Refused(409, name + " " + problem)
         if self.is_private(doc["id"]) and body.get("private") is not True:
             raise Refused(409, name + " is private now. Look at it again")
+        closes = body.get("closes") if isinstance(body.get("closes"), list) else []
+        unread = [ask for ask in self.asks_that_close(doc) if ask["id"] not in closes]
+        if unread:
+            raise Refused(409, name + " has an open ask (" + board_waits.named(unread, doc) + "), which would close with it. Look at it again")
+
+    def asks_that_close(self, doc):
+        """The open asks of the person's agent on this card, which close when it goes. The page has the same rule (board.html asksThatClose). Not one of the board's
+        own: a Read, a question of an agent whose turns it runs, a note of a teammate."""
+        found = [item for item in self.store.docs["items"].values() if item["data"].get("stream") == doc["id"] and item["data"].get("status") == "open"
+                 and item["data"].get("askedBy") not in ("you", "team") and not item["data"].get("drive") and not board_items.is_read_ask(item["data"])]
+        return sorted(found, key=lambda item: item["data"].get("n") or 0)
 
     def why_not(self, doc):
         """Why this card of the person's cannot go to the team, after its name, or "". The page says the same (board.html whyNotToTeam)."""
@@ -322,7 +338,7 @@ class Backlog:
         if any(other["data"].get("parent") == doc["id"] and (not other["data"].get("archived") or is_on_ice(other["data"])) for other in cards.values()):
             return "has cards under it"
         waiting = board_ice.waiters_of(self.store, doc)
-        return "holds up " + " and ".join(waiting) if waiting else board_ice.at_work(self.store, doc)
+        return "holds up " + " and ".join(waiting) if waiting else board_ice.at_work(self.store, doc, {ask["id"] for ask in self.asks_that_close(doc)})
 
     def is_private(self, card_id):
         cards = {other_id: doc["data"] for other_id, doc in self.store.docs["streams"].items()}

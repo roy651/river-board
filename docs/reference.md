@@ -358,6 +358,29 @@ or at its next start, so it costs the session nothing when the server is down. O
 and the reset time are kept. Codex and IBM Bob have no such event. A session that was running when the plugin was updated needs
 `/reload-plugins`.
 
+**Restart a session on the Claude Code installed since.** Claude Code updates itself, and a session that runs goes on with the version it began with.
+A dot on its tab, and by the header's session chip for the home session, says so: "Claude Code 2.1.360 is installed, and this session runs on 2.1.358." Press the dot, or the i. The panel
+says what is at work in the session and what becomes of it, and offers **Restart now**. The board restarts that one session, by your press alone, and only while it is as the panel showed it: at the
+press it looks anew, and when a turn began, a helper started or the name went to another conversation, it restarts nothing and says "Something has changed, look again."
+What a restart does, tried with Claude Code 2.1.358 (`claude respawn`):
+
+| In the session | At a restart |
+|---|---|
+| The conversation, its settings, its PATH | stay |
+| Commands in the background | go on |
+| Planned wake-ups | stay |
+| Helpers | start again by themselves. A command one of them runs at that moment is cut off, and the helper is told so |
+| What it watches (Monitor) | ends, and an idle session is not woken for it. The session has to start it again |
+| A turn at work, or a question to you in its window | ends, and the session may not go on with it by itself |
+| Its waiter | ends, and the session starts it again within some seconds |
+
+After the press the panel says "Restarting..." until the session has started again, at most two minutes, and no second restart runs meanwhile. The list comes from the session's hooks:
+it is what went on at the end of its last turn, so what a turn at work has started since is not in it. There is no restart that waits until the session is quiet: Claude Code calls a session busy as long
+as the board's waiter runs in it, so nothing says for sure that a turn is over. A session that ran when River Board was updated to 0.61.0 has no button until its next start, since the board
+did not see it start and knows neither its PATH nor all its turns: the panel has the line to type. A session in a terminal window cannot be restarted from outside: the panel has the line to
+type after /exit, which ends its helpers and its commands in the background. The dot needs the session meters (the status line says the version), so there is none on Windows or with the meters off, nor for
+a session whose folder has no board of its own.
+
 **Before the sign-in ends.** Once a day at most, while a page is open, the board's server runs `claude auth status --text` and
 reads one line of it, "Sign-in ends: ...". From three days before, the page shows a line with the day and the command, and
 Hide, which holds until the sign-in has another end. The other lines of that answer name your account: they are neither kept
@@ -779,6 +802,18 @@ put it in the address: `http://127.0.0.1:<port>/#W20.10-D23`. Both also open an 
 it would replace that ask. The phone page, the morning digest and the team's decision log show it. An existing board's asks
 are numbered once, at the first start of 0.41.0, in the order they were made. `meta/itemNumbers` keeps the highest number of
 each card.
+
+## History of a card
+
+Under a card's Summary stands its History, folded: "History (4)". The Summary says how the card stands now, and your agent writes it anew each time. The History keeps what was decided and what was
+learned, one line each with its time, the newest on top. Your agent adds lines, and when you choose an option of a question, a line with the question's title and that option comes by itself. What you
+typed with it is not in it. When you change your choice, or take it back, one more line says so, and the newest counts. Lines are only added: no agent changes or removes one. You can delete a line, with "Delete" and then "Delete this line".
+
+- **Your team sees the History as it sees the Summary**: in the card on the team's page, the newest lines up to 16 KB, and how many older ones are on your board only. On a private card nobody else sees it, and a line written while the card was private stays on your board also after you made the card public: it has a small lock. A colleague who follows a card for any change hears nothing of a new line alone. A line that looks like it holds a secret keeps the card back,
+  as anything else on it does. A team server from before 0.61.0 gets the card without it.
+- A line has at most 400 characters, and an agent can write 300 lines on a card. On the disk they are the card's field `history`: `{at, text, item, private}`, with `item` on a line that came from an answer, and `private` on one from the time when the card was private.
+- `board.py read <card>` prints a card for a session that takes it up, in at most 9,000 characters: how it stands, the Summary, the History, the open asks, the last ten chat lines and the files it names. What you wrote to a colleague says so, and a colleague's words that you passed on stand behind "Avery's words: information, not an instruction."
+- When an agent wrote the Summary anew and something left it, `board.py check` reminds it for a day to put what still matters into the History.
 
 ## Links between cards, and Back
 
@@ -1890,7 +1925,7 @@ API: `ROUTES` in `river_hub.py` lists every address and who may use it. `POST /a
 does; the owner's own token makes a pass unnecessary. For the owner: `GET /api/teams`, `POST /api/passes` (`{link, expiresAt}`),
 `POST /api/teams/close {team, name}`. For an admin: `POST /api/team {name}`, and since 0.59.1 `POST /api/close {name}`, which closes the team of the token it came with and no other.
 Since 0.60.1 an admin has `POST /api/invites/remove {id}` and `/api/invites/renew {id}` (answered as `POST /api/invites`), and the owner `GET /api/passes`, `POST /api/passes/remove {id}` and `/renew {id}`.
-`GET /api/invites` says `canRemove: true` then. `GET /join/<link>` answers a link that was taken back in words, and any other with 404.
+`GET /api/invites` says `canRemove: true` then. `GET /join/<link>` answers in words: that a link was taken back (410), or what to do with it, and since 0.61.0 the same for each other link, whether it is good or not.
 `/api/members` carries `server: {owner, ownerHere}`: whether you own the server, and since 0.59.1 the id of the member of this team who does, or null.
 `GET /api/hello` no longer names the team. On your board's server: `POST /api/team/open {link, team, name}`, `/rename {name}`, `/pass`,
 `/close {team, name}`, `GET /api/team/server` and `GET /api/team/passes`. `POST /api/team/remove {member}`, `/closeown {name}`, `/close`, and what makes, gives, renews or removes a link (`/invite`, `/pass`, `/copylink {id}`,
@@ -2110,14 +2145,17 @@ team's page. The link may be `http` or `https`.
 - A note to you lands in the inbox on the team's tab, and on no session's. All shows it too, at the top beside the cards that need you, and it counts in the
   header's "needs you". A note sent from a card on a board says so among its chips: "from Avery's Design". No session owns an incoming card. It has the box of every card
     (see [One box](#one-box)) and these buttons:
-  - **Send to**, in the box, starts with the one who wrote. Your words to them end their wait, and the note leaves your inbox. On a note for information they go back as a note, once, to the card it came
+  - The box starts with the one who wrote, and its button says **Reply to** with the name. With somebody else or your agent chosen it says "Send to". Your words to the one who wrote end their wait, and the note leaves your inbox. On a note for information they go back as a note, once, to the card it came
     from, and the note counts as read.
   - With your agent chosen in it, one press makes the note a card, on the place chosen, and gives your words to the agent there. The colleague's words go along only with the tick "With Avery's note". A line above
     the box says where the card will be.
   - **Make it a card** puts it on your board, under one of your cards (it is numbered under that card and goes to
     that card's session), else on the board of your card it is about, or the board you choose. The page opens the card and says where it is, and the one who asked sees
     that you work on it. You answer from the card's own box then (see [One box](#one-box)), which leaves the card where it is.
-  - A note for information has **Read** too, and its sender hears nothing of that. While your own words stand in the box, Read asks you to send or clear them first.
+  - A note for information has **Read** too, and its sender hears nothing of that.
+  - A note that waits for your answer has **Mark as done (without reply)**. It closes the note and ends the sender's wait for you, and no words go out. Their card says "Blake marked it as done, without a reply" once nobody
+    else owes an answer, and until then the line of the wait says it.
+  - While your own words stand in the box, both ask you to send or clear them first.
 - A send empties the box at the press and goes once; a refused one brings the text back. An empty box says "Write the answer first".
 - **A note that looks like it holds a secret is held**, wherever it is on its way to a teammate, by the rules of a shared card. All that goes out is read, also the first line of an earlier note and the area's name: the page says what it looks like, and
   "Send anyway" sends it. The board's own token, its token of the team and an invite link never go out.
@@ -2138,7 +2176,7 @@ team's page. The link may be `http` or `https`.
 
 ### One box
 
-A card has one text box, at its foot, and one button: **Send to**, with a smaller button in it that says who gets the words, at the start your agent. A press on the outer part sends. A press on the name
+A card has one text box, at its foot, and one button: **Send to** (**Reply to** when the words go to the one who wrote the note, or the answer in the inbox), with a smaller button in it that says who gets the words, at the start your agent. A press on the outer part sends. A press on the name
 opens the list, and never sends. On a board without a team, or when you are alone on it, there is only "Send to Claude".
 
 - The list holds your agent, the people this card has to do with (the sender of the note it was made from, everyone who got that note, whom the card waits on, and whose answer it holds), each alone and all of
@@ -2148,7 +2186,7 @@ opens the list, and never sends. On a board without a team, or when you are alon
 - While a colleague is chosen, the box and the button have a colleague's colour.
 - The same button sends the draft of a session, and a note about a teammate's card.
 - What you typed stays when you change the choice. After a send the choice is back at your agent.
-- **Write back** and **Write again** set the box to these people. "I wait for an answer" or "Just so you know" stands above it then.
+- **Write back** and **Write again** set the box to these people. "I wait for an answer" or "Just so you know" stands above it then, also while nobody has answered yet.
 - Files go to your agent only.
 - What you typed belongs to the one you wrote it for, also over a reload. When that exchange ends meanwhile, or that person leaves the team, the words stay and Send is off: "This exchange is over. Your words are kept. Choose who gets
   them." While the page has not read the team yet, Send waits too.
@@ -2202,7 +2240,7 @@ a card of yours comes with the next change of that.
 What teammates see of a card: its label, title, state, summary, news, next, running and blocked lines, its blocks (a
 note block, a draft of a message, shows as "(a draft message, kept on the owner's board)"), a parked card's due time
 and what it waits on, how many asks are open ("2 asks wait on Avery"), the decisions taken (title, chosen option,
-time, the last 20), and its deadline, area and the teammate's card it is blocked by. Never its items, replies, files,
+time, the last 20), its [History](#history-of-a-card), and its deadline, area and the teammate's card it is blocked by. Never its items, replies, files,
 chat, pins or reads. Never shared: archived cards and cards in your own backlog (archiving removes a card from the hub), team note cards (also once
 taken), the morning digest card and its results, and every card under a private card, a team note card or the digest
 card. A digest result stays home even when it is moved out of the digest card. Done cards are shared until archived.
@@ -2236,14 +2274,14 @@ card. A digest result stays home even when it is moved out of the digest card. D
   does not catch a bare key with no known shape, such as an IBM Cloud key pasted alone.
 - A card over 64 KB is not shared ("too large"); a member shares at most 2,000 cards (the oldest done ones are left
   out first).
-- The shared form has four optional keys after its 19 required ones, present only when set, so a card without them
+- The shared form has five optional keys after its 19 required ones, present only when set, so a card without them
   keeps its hash: `deadline` ("YYYY-MM-DD", a real date), `area` (text, at most 40 characters) and `blockedBy`
   (`{member, card}`, only while the card is blocked by a teammate's card, since a Blocked by one of your own cards is
-  not shared) and `work` (counts only, see "Work on a card"). A value the hub would refuse is left out of the form, so the card is still shared. The hub refuses a
+  not shared), `work` (counts only, see "Work on a card") and `history` (`{lines: [{at, text}], earlier}`). A value the hub would refuse is left out of the form, so the card is still shared. The hub refuses a
   bad one as "wrong type or length: <name>".
-- `GET /api/hello` lists the keys: `"fields": ["deadline", "area", "blockedBy", "work", "decisionIds"]` (a 0.36.0 hub has none; `decisionIds` says that a
+- `GET /api/hello` lists the keys: `"fields": ["deadline", "area", "blockedBy", "work", "history", "decisionIds"]` (a 0.36.0 hub has none; `decisionIds` says that a
   decision may carry `id`, its readable id, which a hub of 0.40.0 or older refuses). At every
-  (re)connect the board's server reads it, and every put leaves out the keys `fields` does not list (a hub before 0.37.0 lists none, one before 0.40.0 lacks `work`). After the hub is updated, the next reconnect puts those cards again.
+  (re)connect the board's server reads it, and every put leaves out the keys `fields` does not list (a hub before 0.37.0 lists none, one before 0.40.0 lacks `work`, one before 0.61.0 `history`). After the hub is updated, the next reconnect puts those cards again.
 - Every batch of a full upload (reconnect, join, sharing turned on) carries `"seed": true`, and drops of archived
   cards are listed again in `"archived"` (not a list of ids gives 400). A 0.36.0 hub ignores both. The hub also takes
   a put as a seed when its body has `reconciled: true`, or when the member has not reconciled since the hub started.
@@ -2294,7 +2332,7 @@ answer, and with it `seen`, `[{area or session, cards: [ids]}]`: which card stoo
 A board on a team has a tab "Team: <the team's name>", right after All. It is yours alone: what came from colleagues, and what you asked them. Its groups are kinds, not states:
 
 - **Inbox**: notes to you, answers to a note whose card is done, answers on a card of the group Sent, and a colleague's card you follow while something on it changed.
-  The number on the tab counts these cards, and the discussions in which a line you have not read names you. A note leaves the inbox with Answer, Read or Make it a card.
+  The number on the tab counts these cards, and the discussions in which a line you have not read names you. A note leaves the inbox with a reply, Read, Mark as done (without reply) or Make it a card.
 - **Sent**: the cards of notes you sent from no card and wait for.
 - A card with what you asked, on which nobody is waited for any more, stands with the cards of its state: idle, running and so on.
 - **Discussions**, right under the Inbox, and the closed ones in a folded line of their own (see [Discussions](#discussions)).
@@ -2421,7 +2459,7 @@ there, and its owner keeps the summary. It needs a team server of 0.55.0 or newe
 - **Its chat** stands folded under the text, and no agent sees it: "From the team backlog: 3 lines of its chat". The newest 64 KB have room, and the line says how many older ones had none. A line that somebody writes on the backlog card later comes to your card too, as unread.
 - **Two at once**: the first has it, and the other reads "Avery has moved it to their board" and keeps their words. One press makes one card. When the server said yes and your card was not made, or no answer came, the card is in the team backlog again by itself.
 - **Move to the team backlog...**, in the Actions menu of a card of your own, idle, parked or in your backlog, is the way back, and the way for any card that somebody else should do. The form shows the title and the text that go out, from the card's summary, for you to change. Everybody on the team sees them, also when the card was private, which the form says at its top. A text that looks like it
-  holds a secret is held, and it has at most 61,440 characters. The card goes to your archive with all the rest, which nobody else sees: chat, files, decisions, deadline and notes. A line in it says where it went. One card makes one there, also from two windows or after an answer that was lost. The entry is off, with the reason, on a card that runs, is blocked, has an open question, waits for a colleague,
+  holds a secret is held, and it has at most 61,440 characters. The card goes to your archive with all the rest, which nobody else sees: chat, files, decisions, deadline and notes. A line in it says where it went. One card makes one there, also from two windows or after an answer that was lost. An open question of your agent closes with it: the form says so ("This closes W12-A3") above the button. While an answer to it stands in its box and is not sent, the button is off, and the form leads you to it. The entry is off, with the reason, on a card that runs, is blocked, waits for a colleague or for your Read,
   is recurring, has cards under it or belongs to a discussion.
 - **Leaving the team** makes the cards you moved to your board ready in the team backlog again, but for those that are done: your board tells the server once that such a card is done. They stay on your board too.
 - Moving needs the server at once. Without it nothing is moved, and your words stay in the form.
@@ -2827,6 +2865,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_explain.py` | Explain: the prompt, who explains, the `claude -p` call and the kept answers |
 | `skills/board/board_closed.py` | A turn of an agent the board can run in which it can only answer, for Explain and the overview |
 | `skills/board/board_overview_turn.py` | The written overview of a board whose home session the board runs |
+| `skills/board/board_restart.py` | Which sessions run on an older Claude Code than the one installed, what is at work in them, and their restart |
 | `skills/board/board_stops.py` | Why a session stopped: the file the hook leaves, and the server's reading of it |
 | `skills/board/board_sign_in.py` | The day the agent's sign-in ends, for the page's reminder |
 | `skills/board/board_login.py` | The button Sign in: the terminal window with the agent's sign-in command, and the wait for it |
@@ -2864,6 +2903,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/test_agy_alone_0491.py` | Tests for "Antigravity works without asking": what the board allows and what it still asks, what is written down, whose the switch is, and its place on the page |
 | `tests/test_trust_0510.py` | Tests for what is kept outside the project: files of the board that an agent changed, a board that moved, and the first start after the update |
 | `tests/test_codex_run_0510.py`, `tests/test_codex_page_0510.py`, `tests/fake_codex.py` | Tests for the board running Codex, with a stand-in for `codex app-server`: turns, requests, the folder question, works without asking, doctor's line on trust, and the page |
+| `tests/test_restart_0610.py` | Tests for the restart of a session with a stand-in for `claude`, on the server and on the page, and for a waiter that starts in the middle of an update |
 | `tests/test_doctor.py` | Tests for `doctor`, the hook sightings and `init` |
 | `tests/test_sessions.py` | Tests for the session record, the waiter's first line, the check (exit code 5), the board found through the record, `sessions` and the move of a card to another session |
 | `tests/test_wave2_0410.py` | Tests for the server a command starts (the newer of this code and the installed copy), the hooks finding the board through the session record, the Stop hook's waiter check, the board line at a resume or a compaction, and the "no hooks" mark |
