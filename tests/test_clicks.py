@@ -122,6 +122,15 @@ CLICKS = """
   press("#tab-talk-w1"); press("#cog"); press('[data-theme-choice="dark"]'); press("#logSum");
 """
 
+# "Mark as done" on a card of the person's and on the card of a colleague's note who waits for an answer, each pressed in an Actions menu.
+MENU = """
+  const note = { id: "n1", state: "you", team: { role: "recipient", from: { name: "Blake" } } };
+  const menu = actionsMenu({ id: "w1", title: "Release prep" }, [closeButton({ id: "w1" }), noteDoneButton(note)]);
+  document.body.append(menu);
+  if ([...menu.querySelectorAll(".popmenu > button")].map(b => b.textContent).join("|") !== "Mark as done|Mark as done, tell Blake...") throwError();
+  menu.querySelectorAll(".popmenu > button").forEach(b => b.click());
+"""
+
 # One ask arrives while the browser does not allow notifications, and a second one once it does: the second shows that the first one
 # reached the alert.
 ALERTS = """
@@ -173,6 +182,12 @@ class ClicksPageTest(Clicks):
         counted = self.counted()
         self.assertEqual({key: counted.get(key) for key in expected}, expected)
         self.assertGreaterEqual(counted.get(("rb.use.focus_exact",), 0), 1)
+
+    def test_a_menu_entry_counts_under_its_fixed_key_whatever_its_words(self):
+        counted = self.run_page(MENU, "rb.card.actions_menu")
+        wait_until(lambda: ("rb.card.actions_menu", "done_tell") in self.counted(), 30)
+        entries = {key[1]: value for key, value in self.counted().items() if key[0] == "rb.card.actions_menu"}
+        self.assertEqual(entries, {"done": 1, "done_tell": 1})
 
     def test_at_most_twenty_script_errors_are_counted_in_a_minute(self):
         counted = self.run_page("for (let i = 0; i < 25; i++) throwError();", "rb.health.page_js_errors")
