@@ -6201,13 +6201,16 @@ let chatView = (() => { try { const kept = localStorage.getItem("board-chat-view
 // What a card's Chat shows: Full in place of a Session that this card does not have, or while the person looks at one line of the card (goToSource).
 function viewOf(id) { const held = sessions[id]; return chatView === "session" && (!(window.board && window.board.session) || (held && (held.why || held.aside))) ? "full" : chatView; }
 const turnsOf = {};  // stream id -> { key: the ids of Claude's lines asked for, turns, asking, again }
-// rb.card.full_text_read: the cards whose Chat shows the full text of a turn. A card counts when the person brings it up, not at each drawing
-// or each time its turns are asked for again.
-let fullShown = new Set();
+// rb.card.full_text_read: a card counts when the person brings up its Chat with the full text of a turn: opens the card, presses the Chat
+// tab or chooses Full. A card restored at load does not count, nor a turn that arrives on a Chat that stands open.
+const broughtUp = new Set();  // the ids of the cards of such a press, until a drawing shows whether the text of a turn is there
 function countFullText() {
-  const now = new Set([...document.querySelectorAll(".talk[data-full]")].map(box => box.dataset.full));
-  for (const id of now) if (!fullShown.has(id)) tally("rb.card.full_text_read");
-  fullShown = now;
+  for (const id of broughtUp) {
+    const box = document.getElementById("talk-" + id);
+    if (box && box.dataset.full) tally("rb.card.full_text_read");
+    else if (box && turnsOf[id] && turnsOf[id].asking) continue;  // its turns are on their way
+    broughtUp.delete(id);
+  }
 }
 function cardTurns(s, lines) {
   const key = lines.filter(t => t.who === "claude").map(t => t.id).join("\n");
@@ -6369,7 +6372,7 @@ function chooseView(s, key) {
   if (viewOf(s.id) === key && chatView === key) return;
   chatGoal = { card: s.id, place: chatGoal && chatGoal.card === s.id && Math.abs(scrolledTo() - chatGoal.left) < 2 ? chatGoal.place : chatPlace(s.id), at: Date.now() };
   chatView = key; tally("rb.ui.view_settings", { setting: "chat", value: key }); keepChoice("board-chat-view", key); held.aside = false; held.following = !chatGoal.place; held.stoodAt = 0;
-  if (key === "full") for (const id of Object.keys(turnsOf)) turnsOf[id].key = null;
+  if (key === "full") { for (const id of Object.keys(turnsOf)) turnsOf[id].key = null; broughtUp.add(s.id); }
   render(); keepCardInView(s.id); reachGoal();
   if (chatGoal) chatGoal.left = scrolledTo();  // a card that got shorter than the window stands a little lower
 }
@@ -6709,7 +6712,7 @@ function talkFace(s) {
     face.append(bar);
   }
   const box = el("div", "talk"); box.id = "talk-" + s.id;
-  if (drawn.some(x => x.turn)) box.dataset.full = s.id;  // the full text of a turn shows here (countFullText)
+  if (drawn.slice(0, end).some(x => x.turn)) box.dataset.full = s.id;  // the full text of a turn shows here (countFullText)
   const newestYours = lines.find(t => t.who === "you");
   const current = chat.at >= 0 ? chat.matches[chat.at] : -1;
   for (let n = 0; n < end; n++) {
@@ -7405,7 +7408,7 @@ function renderStream(s, inPane) {
 function pressHead(s, isOpen) {
   tally("rb.card.expanded", { state: isOpen ? "closed" : "opened" });
   if (isOpen) { expanded[s.id] = false; render(); return; }
-  goAsStep(() => openAtUnsent(s.id, () => { expanded[s.id] = true; render(); if (tabs[s.id] === "talk") showNewest(s.id); }));
+  goAsStep(() => openAtUnsent(s.id, () => { expanded[s.id] = true; broughtUp.add(s.id); render(); if (tabs[s.id] === "talk") showNewest(s.id); }));
 }
 // The row of an open card's tabs, each [key, label, count, whether it needs the person], with `tab` chosen.
 function cardTabBar(s, shownTabs, tab) {
@@ -7413,7 +7416,7 @@ function cardTabBar(s, shownTabs, tab) {
   const mk = (key, label, n, hot) => {
     const t = el("button", "tab" + (hot ? " hot" : ""), label); t.id = "tab-" + key + "-" + s.id; t.setAttribute("role", "tab"); t.setAttribute("aria-selected", String(tab === key));
     if (n) t.append(el("span", "n", n));
-    t.addEventListener("click", (ev) => { if (tab !== key) { tally("rb.card.tab_opened", { tab: key === "talk" ? "chat" : key, via: ev.detail === 0 ? "keys" : "mouse" }); tabs[s.id] = key; flipId = s.id; render(); keepCardInView(s.id); if (key === "talk") showNewest(s.id); } });
+    t.addEventListener("click", (ev) => { if (tab !== key) { tally("rb.card.tab_opened", { tab: key === "talk" ? "chat" : key, via: ev.detail === 0 ? "keys" : "mouse" }); tabs[s.id] = key; flipId = s.id; if (key === "talk") broughtUp.add(s.id); render(); keepCardInView(s.id); if (key === "talk") showNewest(s.id); } });
     return t;
   };
   bar.append(...shownTabs.map(t => mk(...t)));

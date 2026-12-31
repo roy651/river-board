@@ -395,11 +395,15 @@ class ListsAndInit(test_stats.Folder):
 
 class DoneAgain(Page):
     def test_a_card_a_colleagues_words_brought_back_is_not_counted_as_done_again(self):
-        back = {"state": "done"}
-        self.card("w1", 1, state="you", goesBackTo=back)
+        self.card("w1", 1, state="you", goesBackTo={"state": "done"})
         self.card("w2", 2, state="you")
         for card_id in ("w1", "w2"):
             self.update("streams", card_id, state="done")
+        self.assertEqual(sum(self.totals("rb.card.done_after").values()), 1)
+
+    def test_a_card_brought_back_before_it_was_ever_done_is_counted(self):
+        self.card("w1", 1, state="you", goesBackTo={"state": "idle", "archived": True})
+        self.update("streams", "w1", state="done")
         self.assertEqual(sum(self.totals("rb.card.done_after").values()), 1)
 
 
@@ -414,6 +418,18 @@ FULL_TEXT = """
 """
 OPENED_AGAIN = """press("#head-w1"); await wait(300); press("#head-w1"); await wait(500);"""
 
+# A card that stood open on Chat is put back as at a load, and its first turn arrives. The press on the settings button is counted after it.
+RESTORED = """
+  await state.db.doc("talk/l1").set({ stream: "w1", who: "claude", kind: "update", text: "Done.", at: new Date().toISOString() });
+  window.board.turns = async () => [{ id: "t1", text: "Done, all of it.", lines: ["l1"], end: new Date().toISOString() }];
+  chatView = "full";
+  wasAt[ALL_TABS] = { open: { w1: "talk" } }; putCardsBack(null); render(); await wait(500);
+  turnsChanged(["w1"]); await wait(500);
+  if (!document.querySelector('.talk[data-full="w1"]')) throwError();
+  __AGAIN__
+  press("#cog");
+"""
+
 
 @unittest.skipUnless(test_board.CHROME, "needs Chrome to run the whole page")
 class FullTextPageTest(test_clicks.Clicks):
@@ -423,6 +439,15 @@ class FullTextPageTest(test_clicks.Clicks):
         for again, times in (("", 1), (OPENED_AGAIN, 2)):
             with self.subTest(times=times):
                 counted = self.run_page(FULL_TEXT.replace("__AGAIN__", again), "rb.card.full_text_read")
+                self.assertEqual(counted.get(("rb.card.full_text_read",)), times)
+                self.doCleanups()
+                self.setUp()
+
+    def test_a_restored_card_does_not_count_and_opening_it_counts_once(self):
+        for again, times in (("", None), (OPENED_AGAIN, 1)):
+            with self.subTest(times=times):
+                counted = self.run_page(RESTORED.replace("__AGAIN__", again), "rb.ui.settings_opened")
+                self.assertNotIn(("rb.health.page_js_errors",), counted)
                 self.assertEqual(counted.get(("rb.card.full_text_read",)), times)
                 self.doCleanups()
                 self.setUp()
