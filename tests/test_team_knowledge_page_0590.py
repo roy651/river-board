@@ -300,7 +300,7 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
         b.until('document.querySelector("#entryscope-me-disc-%s")' % card)
         self.assertIn("Your item in the workspace “" + self.blake.project.name + "” stays as it is.", self.text(b, ".entrydo"))
         b.click("#entryscope-me-disc-" + card)
-        self.assertIn("It takes the place of your item in the workspace “" + self.blake.project.name + "”.", self.text(b, ".entrydo"))
+        self.assertIn("It replaces your item in the workspace “" + self.blake.project.name + "”.", self.text(b, ".entrydo"))
         b.browser.send("Page.navigate", b.page, url="about:blank")
         self.ask_board(self.blake, "own", name=name, base=self.entry(self.blake, name)["hash"])
         b = self.page(self.blake, "blake")

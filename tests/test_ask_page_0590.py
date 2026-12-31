@@ -55,7 +55,7 @@ class AskPageTest(PageCase):
                 self.open(card, a, view), self.open(card, b, view)
                 a.until('document.querySelector("#along-disc-%s")' % card)
                 self.assertEqual(a.run('return document.querySelector("#along-disc-%s span").textContent' % card), "Claude gets your question, the title and the newest message of the chat.")
-                self.assertEqual(a.run('return [...document.querySelectorAll("#notebar-disc-%s .noterow > button")].map(b => [b.textContent, b.className])' % card), [["Post to the team", "primary"], ["Ask Claude", ""]])
+                self.assertEqual(a.run('return [...document.querySelectorAll("#notebar-disc-%s .noterow > button")].map(b => [b.textContent, b.className])' % card), [["@", "atbutton"], ["Post to the team", "primary"], ["Ask Claude", ""]])
                 a.click("#ask-disc-" + card)
                 a.type(QUESTION)
                 a.press("Ask Claude")

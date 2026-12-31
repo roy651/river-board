@@ -102,6 +102,7 @@ class PutTest(ServerTest):
         self.put("run", 1, "running")
         self.put("blk", 2, "blocked", blocked="Waiting on Mia")
         self.put("you", 3, "you")
+        self.ask("a0", "you")
         self.put("asks", 4)
         self.ask("a1", "asks")
         self.put("replied", 5)
@@ -340,7 +341,7 @@ finish(result);""")
         cards = [card("idle", 1, "idle"), card("park", 2, "parked", waitingOn="x", due=due, atDue="ask"), card("run", 3, "running"), card("blk", 4, "blocked", blocked="Mia"), card("ask", 5, "idle"), card("mine", 6, "you"),
                  card("rep", 7, "parked", waitingOn="the next run", due=due, atDue="check", repeat={"every": "daily", "at": "09:00", "tz": "UTC", "paused": False}), card("fin", 8, "done"),
                  card("track-n1", 9, "idle", team={"role": "sender", "noteId": "n1", "to": []})] + ICED
-        result = self.probe(self.board(cards, [item("a", "ask")]), """
+        result = self.probe(self.board(cards, [item("a", "ask"), item("b", "mine")]), """
 const result = { menus: {} }; byId("iceFold").open = true;
 for (const s of state.streams) { expanded[s.id] = true; } render();
 for (const s of state.streams) { const m = byId("actionsmenu-" + s.id); result.menus[s.id] = m ? buttons(m).filter(t => /backlog|archive|board|again/i.test(t)) : []; }
@@ -357,7 +358,7 @@ button(byId("actionsmenu-old"), "Move to the board").click(); await wait(50); re
 Object.assign(state.streams.find(s => s.id === "old"), { archived: false, onIce: undefined }); render(); result.back = place("old");
 await open("new"); button(byId("actionsmenu-new"), "Move to archive").click(); await wait(50);
 finish(result);""")
-        self.assertEqual((result["said"], result["off"], result["refused"]), ("W1 is in your backlog, at the bottom.", "W21 is out of the backlog, and idle.", "Not saved: W2 has a reply its session has not dealt with."))
+        self.assertEqual((result["said"], result["off"], result["refused"]), ("W1 is in your backlog, at the bottom.", "W21 is on the board again, and idle.", "Not saved: W2 has a reply its session has not dealt with."))
         self.assertEqual((result["text"], result["back"]), (True, "group-idle"))
         self.assertEqual([c for c in result["calls"] if c[0] in ("ice", "reopen", "update streams/new")],
                          [["ice", {"action": "put", "card": "w1"}], ["ice", {"action": "put", "card": "w2"}], ["reopen", {"card": "old", "text": ""}], ["update streams/new", {"onIce": None}]])

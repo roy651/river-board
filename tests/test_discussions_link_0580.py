@@ -10,6 +10,7 @@ import json
 import os
 import secrets
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -274,7 +275,7 @@ class PostTest(DiscussionCase):
         self.assertEqual((set(self.rows(self.alice)), row["title"]), ({first}, "Prices"))
 
     def test_a_line_the_hub_took_shows_until_the_copy_has_it(self):
-        link = mock.Mock(board_dir=Path(tempfile.mkdtemp(prefix="landed-")), store=None)
+        link = mock.Mock(board_dir=Path(tempfile.mkdtemp(prefix="landed-")), store=None, cache_lock=threading.RLock(), cache={"members": []})
         link.read_outbox.return_value, link.removed.return_value, link.leaving.return_value = [], False, False
         shared = board_shared.SharedCards(link)
         card = {"id": "card-0123", "title": "Prices", "owner": None, "stamp": "one", "createdBy": {"id": "alice", "name": "Alice"}, "createdAt": "2026-12-01T10:00:00Z",

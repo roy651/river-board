@@ -8,9 +8,11 @@ Run from the plugin folder:
 
 import json
 import unittest
+from unittest import mock
 
 from test_discussions_link_0580 import DiscussionCase, press
 import board_alone
+import board_keep
 import board_links
 
 SECOND, LATER = "tangerine", "persimmon"  # words of Blake's that no agent gets unless the person lets it read
@@ -212,6 +214,12 @@ class AfterwardsTest(MadeCase):
 
 
 class LinksTest(unittest.TestCase):
+    def test_what_is_kept_from_such_a_card_names_the_colleagues(self):
+        for came, names in (({"said": [{"by": "Blake"}, {"by": "Alice", "mine": True}], "links": [{"by": "Cara"}]}, "Blake, Cara"), ({"titleBy": "Blake", "said": [], "links": []}, "Blake"), (None, "")):
+            store = mock.Mock(docs={"talk": {}})
+            store.get.return_value = {"data": {"fromDisc": came} if came else {}}
+            self.assertEqual(board_keep.teammates_on(store, "w1"), names)
+
     def test_a_link_ends_where_the_sentence_goes_on(self):
         text = "See https://a.example/x, (https://b.example/y(1)), <https://c.example> and **https://d.example/z**. Not ftp://e.example, javascript:alert(1)"
         self.assertEqual(board_links.links_in(text), ["https://a.example/x", "https://b.example/y(1)", "https://c.example", "https://d.example/z"])
