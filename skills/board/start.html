@@ -203,7 +203,7 @@ function boardRow(id) {
     drawBoards();
   };
   const open = button("Open", () => act(() => openWith(() => ask("/api/open", { board: id }))));
-  const off = button("Take off the list", () => act(() => ask("/api/forget", { board: id })));
+  const off = button("Remove from the list", () => act(() => ask("/api/forget", { board: id })));
   actions.append(open, off);
   row.append(main, actions, error);
   return { row, fill(board) {

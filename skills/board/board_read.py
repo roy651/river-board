@@ -118,7 +118,7 @@ def disc_part(card):
     urls = list(dict.fromkeys(str(one.get("url")) for one in came.get("links") or []))
     lines += ["- " + url for url in urls[:DISC_LINKS]]
     more = "" if whole and len(urls) <= DISC_LINKS else "(Cut. Whole: board.py get streams " + card["id"] + ", fromDisc)"
-    lines += ["The person lets you read the discussion: board.py discussion " + (label_of(card) or card["id"])] if reads else []
+    lines += ["The person lets the agent of this card read the discussion: board.py discussion " + (label_of(card) or card["id"])] if reads else []
     return part("From the discussion" + (" " + cut(one_line(came["title"]), 120) if came.get("title") else ""), lines, more) if lines else []
 
 

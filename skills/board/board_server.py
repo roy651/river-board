@@ -1771,7 +1771,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/discussion":
             # board.py discussion: the discussion of a card, for its agent, while the person allows it (board_links.for_agent).
             asked = parse_qs(url.query)
-            self.send_json(200, {"text": self.server.team.shared.work.for_agent(asked.get("card", [""])[0], asked.get("all") == ["1"])})
+            self.send_json(200, {"text": self.server.team.shared.work.for_agent(asked.get("card", [""])[0], asked.get("all") == ["1"], *(asked.get(key, [""])[0] for key in ("session", "sid")))})
         elif url.path == "/api/sessions":
             # board.py sessions: the session rows, and the record as the page reads it.
             self.send_json(200, {"home": store.home_session(), "listening": store.waiting_sessions(), "rows": store.session_rows(),

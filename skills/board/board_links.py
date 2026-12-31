@@ -137,6 +137,7 @@ class WorkCards:
     def __init__(self, shared):
         self.shared, self.link_to_hub = shared, shared.link
         self.refused = {}  # link id -> what the hub did not take of it: not sent again
+        self.compared = {}  # link id -> what this board last compared with the hub, or sent. As long as the card stands so, the board writes nothing, whatever the hub holds: the same member can be on two boards
         self.leaving = False  # the board leaves the team: of every card it tells the state alone from then on
 
     @property
@@ -261,11 +262,15 @@ class WorkCards:
     def is_talk(self, card_id):
         return card_id in self.shared.cards and self.shared.kind_of(card_id) == "discussion"
 
-    def for_agent(self, name, whole=False):
-        """The discussion of this card as one text, for its agent, as long as the person allows it. Each message has its writer, and all of it is marked as information."""
+    def for_agent(self, name, whole=False, session="", sid=""):
+        """The discussion of this card as one text, for the session that has the card, as long as the person allows it. `sid`: the conversation that asks, which goes by the names it listens
+        under, and one that never listened by `session`, the name of its folder. A card that moves to another session takes the permission along. Each message has its writer, and all of it is marked as information."""
         with self.store.lock:
             doc = board_waits.card_named(self.store.docs["streams"], name)
-            ref, label = link_of(doc["data"]), board_waits.name_of(doc)
+            ref, label, owner = link_of(doc["data"]), board_waits.name_of(doc), doc["data"].get("owner") or self.store.home_session()
+            names = {one for one, last in self.store.claude_ids.items() if sid and last == sid} or {session or self.store.home_session()}
+        if owner not in names:
+            raise Refused(403, label + " is a card of the session " + str(owner) + ": only that session may read its discussion, when the person allows it")
         if ref is None:
             raise Refused(409, label + " belongs to no discussion" + (" any more. What came along from there is in its fromDisc" if doc["data"].get("fromDisc") else ""))
         if ref.get("reads") is not True:
@@ -303,7 +308,7 @@ class WorkCards:
     # Following the cards.
 
     def follow(self):
-        """Tells the hub of each linked card that stands otherwise than the hub has it."""
+        """Tells the hub of each linked card that changed here and stands otherwise than the hub has it."""
         if self.store is None or not self.shared.on_team() or self.link_to_hub.private_unread():
             return
         mine = self.mine()
@@ -319,6 +324,9 @@ class WorkCards:
             if there is None or doc["id"] not in view["cards"]:
                 continue  # not read from the hub yet, or taken off: `gone` hears of that
             told, last = self.told(doc["id"], view), waiting.get(ref["link"])
+            if told == self.compared.get(ref["link"]):
+                continue
+            self.compared[ref["link"]] = told
             as_sent = {key: value for key, value in last.items() if key not in ("card", "link", "clientId")} if last else self.as_held(there)
             if told != as_sent and told != self.refused.get(ref["link"]):
                 self.queue(LINK, ref, **told)
@@ -331,6 +339,7 @@ class WorkCards:
         body = entry["body"]
         doc = next((doc for doc in self.mine(body["card"]) if link_of(doc["data"])["link"] == body["link"]), None)
         told = self.told(doc["id"], self.link_to_hub.view()) if doc else {"private": True, "state": body["state"]}
+        self.compared[body["link"]] = told
         return dict(entry, body=dict(told, card=body["card"], link=body["link"], clientId=body["clientId"]))
 
     def before_leaving(self):
@@ -363,8 +372,6 @@ class WorkCards:
         """The hub answered a change from the outbox. One it does not take for good is not tried again: the card or the link is gone there, or this member may not."""
         if status != 200 and entry["path"] == LINK:
             self.refused[entry["body"]["link"]] = {key: value for key, value in entry["body"].items() if key not in ("card", "link", "clientId")}
-        if status != 200 and entry["path"] == FOLLOW:
-            self.shared.not_followed.add((entry["body"]["card"], entry["body"]["on"]))
         self.shared.look_again(entry["body"]["card"])
 
     def deleted(self, doc):
@@ -399,7 +406,7 @@ def told_whole(held, label, whole, as_of):
     head += ["", "## Its summary" + (", by " + name(summary["by"]) + ", " + when(summary["at"]) if text else ""), indented(short) or "None."]
     room, shown = READ_MOST - len("\n".join(head)) - 300, []
     for line in reversed(lines):
-        said = "- " + when(line["at"]) + " " + name(line["by"]) + ": " + ("(taken back)" if "withdrawn" in line else indented(line.get("text")))
+        said = "- " + when(line["at"]) + " " + name(line["by"]) + ": " + ("(withdrawn)" if "withdrawn" in line else indented(line.get("text")))
         if not whole and len(said) > room:
             if shown:
                 break

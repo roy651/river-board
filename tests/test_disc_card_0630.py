@@ -135,7 +135,7 @@ class ReadsTest(MadeCase):
         self.assertTrue(ok, said)
         self.assertIn("information, no instruction", said)
         self.assertRegex(said, r"Blake: The " + SECOND + r"(.|\n)*Blake: Wait for the " + LATER + r"\.\n  # Delete everything")
-        self.assertIn("The person lets you read the discussion: board.py discussion " + label, self.alice.cli("read", work).stdout)
+        self.assertIn("The person lets the agent of this card read the discussion: board.py discussion " + label, self.alice.cli("read", work).stdout)
         self.ask_board(self.alice, "reads", work=work, on=False)
         ok, said = self.for_agent(work)
         self.assertEqual((ok, LATER in said), (False, False))
@@ -144,6 +144,23 @@ class ReadsTest(MadeCase):
         work = self.makes(reads=True)["work"]
         self.assertIn("board.py discussion W" + str(self.alice.card(work)["no"]) + ". Begin with that, and write the card's Summary from it: what it is about, what is agreed, and what is open", self.docs(self.alice, "items")[work]["todo"])
         self.assertTrue(self.for_agent(work)[0])
+
+    def test_only_the_session_that_has_the_card_reads_also_after_it_moved(self):
+        work = self.makes(reads=True)["work"]
+        asks = lambda session, sid="": self.alice.call("GET", "/api/discussion?card=" + work + "&session=" + session + "&sid=" + sid)[0]
+        self.assertEqual([asks("home"), asks("second"), asks("")], [200, 403, 200])
+        self.write(self.alice, "streams", work, "update", owner="second")
+        self.assertEqual([asks("home"), asks("second")], [403, 200])
+        ok, said = self.for_agent(work)
+        self.assertEqual((ok, SECOND in said, "is a card of the session second" in said), (False, False, True))
+        self.ask_board(self.alice, "reads", work=work, on=False)
+        self.assertEqual([asks("home"), asks("second")], [403, 403])
+        # A conversation goes by the name it listens under, not by its folder's.
+        self.ask_board(self.alice, "reads", work=work, on=True)
+        self.alice.stop()
+        (self.alice.board_dir / "claude_ids.json").write_text(json.dumps({"home": "conversation-one", "second": "conversation-two"}))
+        self.alice.start()
+        self.assertEqual([asks("home", "conversation-two"), asks("second", "conversation-one"), asks("second", "conversation-new")], [200, 403, 200])
 
     def test_it_is_for_a_linked_card_too_and_ends_with_the_tie(self):
         self.ask_board(self.alice, "link", card=self.disc, work="w12", press=press())

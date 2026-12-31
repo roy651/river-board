@@ -1854,7 +1854,7 @@ class TeamCards:
 
     def follow(self, member, card, body):
         """{on}: whether this member follows the card (0.63.0): true once they pressed Follow, false once they pressed Mute, null for neither, when they follow what they started, wrote in or
-        were named in. The others see it in the card's `follows`, {member id: on}, so that a writer knows who notices a new line. It is no change of the card: its time and the owner's sign stay."""
+        were named in. It stands in the card's `follows`, {member id: on}. The others see who pressed Follow there, and nobody sees another's Mute (`read`). It is no change of the card: its time and the owner's sign stay."""
         on = body.get("on")
         if on is not None and not isinstance(on, bool):
             raise Refused(400, "on is true, false or null")
@@ -1967,7 +1967,7 @@ class TeamCards:
         with self.hub.lock:
             return {"cards": [self.head(card) for _, card in sorted(self.cards.items())] + [mark for _, mark in sorted(self.marks.items())]}
 
-    def read(self, card_id, start, version):
+    def read(self, member, card_id, start, version):
         """GET /api/shared/card?id=&from=&version=: the card, its lines from number `from` on, at most SHARED_ANSWER_MAX bytes
         of them (`next` says where to go on), the numbers of all withdrawn lines, and one version of the summary when asked."""
         for number in (start, version):
@@ -1981,6 +1981,8 @@ class TeamCards:
             card, versions = self.card(card_id), self.versions.get(card_id)
             shown = dict({key: value for key, value in card.items() if key != "presses"}, title=self.shown_title(card),
                          versions=[head for _, head in sorted(versions.heads.items())], lines=len(self.chats[card_id]))
+            if "follows" in card:
+                shown["follows"] = {member_id: on for member_id, on in card["follows"].items() if on or member_id == member["id"]}
             answer = {"card": shown, "lines": [], "next": None, "withdrawn": [line["n"] for line in self.chats[card_id] if "withdrawn" in line]}
             size = 0
             for line in self.chats[card_id]:
@@ -3284,7 +3286,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/shared":
             self.send_json(200, hub.shared.listed())
         elif url.path == "/api/shared/card":
-            self.send_json(200, hub.shared.read(*[query_value(url, name) for name in ("id", "from", "version")]))
+            self.send_json(200, hub.shared.read(member, *[query_value(url, name) for name in ("id", "from", "version")]))
         elif url.path == "/api/teams":
             self.send_json(200, {"teams": self.server.teams.listed(), "most": TEAMS_MAX})
         elif url.path == "/api/passes":

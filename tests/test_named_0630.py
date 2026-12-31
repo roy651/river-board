@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -17,6 +18,7 @@ from unittest import mock
 import test_hub
 from disc_people import PeopleCase
 from test_board import CHROME
+from test_team import Board
 from test_discussions_link_0580 import WORD, DiscussionCase, press
 
 
@@ -45,20 +47,26 @@ class FollowersTest(FollowCase):
         self.until(lambda: self.followers(self.alice) == ["Blake", "Cara"])
         self.assertEqual((self.followers(self.cara), self.on_hub()), (["Alice", "Blake"], {"cara": True}))
 
-    def test_who_mutes_it_is_not_among_them_until_they_unmute(self):
+    def test_a_mute_is_told_to_no_colleague(self):
         self.says(self.blake, self.card, "The calm one.")
         self.until(lambda: self.followers(self.alice) == ["Blake"])
+        self.ask_board(self.cara, "mark", card=self.card, follow=True)
         self.ask_board(self.blake, "mark", card=self.card, mute=True)
-        self.until(lambda: self.followers(self.alice) == [])
+        self.until(lambda: self.on_hub() == {"blake": False, "cara": True})
+        rev = lambda member: self.ask_board(member, "read", card=self.card)["card"]
+        self.until(lambda: rev(self.blake).get("follows") == {"blake": False, "cara": True})
+        now = rev(self.blake)["rev"]
+        self.until(lambda: rev(self.alice)["rev"] == now and rev(self.cara)["rev"] == now)
+        self.assertEqual([rev(member)["follows"] for member in (self.alice, self.cara)], [{"cara": True}, {"cara": True}])
+        self.assertEqual(self.followers(self.alice), ["Blake", "Cara"])
         self.ask_board(self.blake, "mark", card=self.card, mute=False)
-        self.until(lambda: self.followers(self.alice) == ["Blake"])
-        self.until(lambda: self.on_hub() == {})
+        self.until(lambda: self.on_hub() == {"cara": True})
 
     def test_following_changes_neither_the_time_nor_the_order_of_the_discussion(self):
         before = self.ask_board(self.alice, "read", card=self.card)["card"]
         self.ask_board(self.alice, "mark", card=self.card, mute=True)  # its owner
         self.until(lambda: self.on_hub() == {"alice": False})
-        self.until(lambda: self.ask_board(self.blake, "read", card=self.card)["card"].get("follows") == {"alice": False})
+        self.until(lambda: self.ask_board(self.blake, "read", card=self.card)["card"].get("follows") == {})
         after = self.ask_board(self.blake, "read", card=self.card)["card"]
         self.assertEqual([after[key] for key in ("updatedAt", "ownerAt", "summary")], [before[key] for key in ("updatedAt", "ownerAt", "summary")])
 
@@ -119,7 +127,63 @@ class OlderTeamServerTest(FollowCase):
         with mock.patch.object(test_hub, "HUB", new):
             self.hub.restart()
         self.until(lambda: self.on_hub() == {"cara": False}, 40)
-        self.until(lambda: self.followers(self.alice) == ["Blake"], 40)
+
+
+class TwoBoardsTest(FollowCase):
+    """The same membership on two boards, as after a project folder was copied."""
+
+    def rev(self):
+        """The number of the hub's writes of this card. Its file does not have the last one when that was a message."""
+        token = json.loads((self.alice.board_dir / "team.json").read_text())["token"]
+        return self.hub.call("GET", "/api/shared/card?id=" + self.card, None, token)[1]["card"]["rev"]
+
+    def settled(self, wrote, most):
+        """The hub's writes of this card since `wrote`, once no more came for three seconds."""
+        time.sleep(3)
+        now = self.rev()
+        time.sleep(3)
+        self.assertEqual(self.rev(), now, "the two boards still write")
+        self.assertLessEqual(now - wrote, most)
+        return now
+
+    def copied(self, member):
+        """A second board with the same project folder."""
+        member.stop()
+        other = Board(self, "Copy")
+        shutil.rmtree(other.project)
+        shutil.copytree(member.project, other.project)
+        for one in (member, other):
+            one.start()
+        self.until(lambda: self.reads(member) and self.reads(other))
+        return other
+
+    def reads(self, member):
+        return self.rows(member).get(self.card) and member.team_state() == "connected"
+
+    def test_a_press_is_one_write_also_with_other_presses_on_the_other(self):
+        other = self.copied(self.blake)
+        before = self.rev()
+        self.ask_board(self.blake, "mark", card=self.card, follow=True)
+        self.until(lambda: self.on_hub() == {"blake": True})
+        self.assertEqual(self.settled(before, 1), before + 1)
+        self.ask_board(other, "mark", card=self.card, mute=True)
+        self.until(lambda: self.on_hub() == {"blake": False})
+        self.assertEqual(self.settled(before, 2), before + 2)
+
+    def test_a_linked_card_that_stands_otherwise_on_each(self):
+        self.write(self.blake, "streams", "w5", title="Draw the shop", state="idle", no=5)
+        self.team(self.blake, "share", answer="all")
+        self.ask_board(self.blake, "link", card=self.card, work="w5", press=press())
+        self.until(lambda: self.blake.card("w5").get("teamCard"))
+        other = self.copied(self.blake)
+        before = self.settled(self.rev(), 2)
+        self.write(self.blake, "streams", "w5", "update", state="running", running="Drawing")
+        state = lambda: json.loads((self.hub.data / "shared" / (self.card + ".json")).read_text())["links"][0]["state"]
+        self.until(lambda: state() == "running")
+        self.assertEqual(self.settled(before, 1), before + 1)
+        self.write(other, "streams", "w5", "update", state="blocked", blocked="Paper")
+        self.until(lambda: state() == "blocked")
+        self.assertEqual(self.settled(before, 2), before + 2)
 
 
 @unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
