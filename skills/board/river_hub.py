@@ -1741,6 +1741,8 @@ def is_record(card):
     checks += [isinstance(one.get("by"), str) and isinstance(one.get("id"), str) and isinstance(one.get("answer"), dict) for one in card["presses"]]
     if kind == "knowledge":
         checks += [card.get("sort") in SORTS, is_count(card.get("inUse"))]
+    follows = card.get("follows", {})
+    checks.append(isinstance(follows, dict) and all(isinstance(on, bool) for on in follows.values()))
     return all(checks)
 
 
@@ -1891,6 +1893,19 @@ class TeamCards:
         if bad:
             print("river hub: skipped " + str(bad) + " unreadable line(s) in shared/" + path.name, file=sys.stderr, flush=True)
 
+    def follow(self, member, card, body):
+        """{on}: whether this member follows the card (0.63.0): true once they pressed Follow, false once they pressed Mute, null for neither, when they follow what they started, wrote in or
+        were named in. The others see it in the card's `follows`, {member id: on}, so that a writer knows who notices a new line. It is no change of the card: its time and the owner's sign stay."""
+        on = body.get("on")
+        if on is not None and not isinstance(on, bool):
+            raise Refused(400, "on is true, false or null")
+        follows = {member_id: kept for member_id, kept in (card.get("follows") or {}).items() if member_id != member["id"] and self.hub.is_current(member_id)}
+        if on is not None:
+            follows[member["id"]] = on
+        if follows == (card.get("follows") or {}):
+            return {"card": card["id"], "rev": card["rev"], "stamp": card["stamp"]}
+        return self.save(card, None, follows=follows, updatedAt=card["updatedAt"])
+
     def save(self, card, member, press=None, answer=None, older=None, **changes):
         """Tells the others, writes the card with these changes as its next rev, and gives the press its answer. `older` is a
         line for the versions, which goes first. The record keeps the last answers: when the hub stops before `once` has
@@ -1898,7 +1913,7 @@ class TeamCards:
         at, stamp, versions = now_text(), new_stamp(), self.versions[card["id"]]
         answer = dict({"card": card["id"], "rev": card["rev"] + 1, "stamp": stamp}, **(answer or {}))
         new = dict(card, **changes)
-        new.update(rev=answer["rev"], stamp=stamp, updatedAt=at)
+        new.update(rev=answer["rev"], stamp=stamp, updatedAt=changes.get("updatedAt", at))
         if member is not None:
             new["presses"] = (card["presses"] + [{"by": member["id"], "id": press, "answer": answer}])[-PRESSES_KEPT:]
             if new["owner"] and new["owner"]["id"] == member["id"]:
@@ -2035,7 +2050,7 @@ class TeamCards:
 
     def press(self, member, act, body):
         acts = {"line": self.line, "withdraw": self.withdraw, "summary": self.summary, "suggest": self.suggest, "accept": self.accept, "decline": self.decline, "erase": self.erase, "state": self.state,
-                "take": self.take, "giveback": self.give_back, "done": self.done, "link": self.link, "unlink": self.unlink, "owner": self.hand_over, "delete": self.delete}
+                "follow": self.follow, "take": self.take, "giveback": self.give_back, "done": self.done, "link": self.link, "unlink": self.unlink, "owner": self.hand_over, "delete": self.delete}
 
         def deliver():
             try:
@@ -2674,6 +2689,7 @@ ROUTES = {
     ("POST", "/api/shared/suggest"): "member",
     ("POST", "/api/shared/accept"): "member",
     ("POST", "/api/shared/decline"): "member",
+    ("POST", "/api/shared/follow"): "member",
     ("POST", "/api/shared/erase"): "member",
     ("POST", "/api/shared/state"): "member",
     ("POST", "/api/shared/take"): "member",
@@ -3258,7 +3274,7 @@ class Handler(BaseHTTPRequestHandler):
             self.opened_in_browser(unquote(url.path[len("/join/"):]))
             return
         if url.path == "/api/hello":  # no token needed, so it names no team
-            self.send_json(200, {"hub": "river-hub", "fields": list(CARD_OPTIONAL_KEYS) + [DECISION_IDS], "can": ["shared", "thread", "ended", "decline"]})
+            self.send_json(200, {"hub": "river-hub", "fields": list(CARD_OPTIONAL_KEYS) + [DECISION_IDS], "can": ["shared", "thread", "ended", "decline", "follow"]})
             return
         hub, data = self.hub, self.hub.data
         if url.path == "/api/me":

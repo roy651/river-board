@@ -110,7 +110,7 @@ def copy_link(link, body):
                 raise
         kept = link.kept_links().get(link_id)
     if not kept:
-        raise Refused(404, "this link was used, has run out or was taken back")
+        raise Refused(404, "this link was used, has run out or was removed")
     return dict({"link": kept["link"]}, **({"line": board_join.install_line(kept["link"])} if kept["kind"] == "invites" else {}))
 
 

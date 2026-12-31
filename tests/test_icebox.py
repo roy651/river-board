@@ -80,7 +80,7 @@ class PutTest(ServerTest):
         self.assertEqual((status, answer), (200, {"card": "w1", "state": "idle", "woke": False}))
         back = self.docs("streams")["w1"]
         self.assertEqual((back["state"], back["archived"], "onIce" in back, back["blocks"], back["summary"], back["next"]), ("idle", False, False, BLOCKS, TEXT["summary"], TEXT["next"]))
-        self.assertEqual((self.lines("w1")[-1], self.docs("items")), (("you", "click", "Taken out of the backlog."), {}))
+        self.assertEqual((self.lines("w1")[-1], self.docs("items")), (("you", "click", "Moved out of the backlog."), {}))
         self.write({"op": "update", "collection": "streams", "doc_id": "w1", "data": {"archived": True}})
         self.assertFalse(board_cards.is_on_ice(self.docs("streams")["w1"]))
 
@@ -134,7 +134,7 @@ class PutTest(ServerTest):
         self.assertIn("State: in the backlog since " + utc_in(0)[:8], (folder / "archived.md").read_text())
         self.assertNotIn("A mug with a river", (folder / "open.md").read_text())
         self.assertEqual(self.cli("reopen", "W1").returncode, 0)
-        self.assertEqual((self.docs("streams")["w1"]["state"], self.lines("w1")[-1]), ("idle", ("claude", "update", "Taken out of the backlog, as you asked.")))
+        self.assertEqual((self.docs("streams")["w1"]["state"], self.lines("w1")[-1]), ("idle", ("claude", "update", "Moved out of the backlog, as you asked.")))
 
     def test_a_card_others_wait_on_stays(self):
         self.put("w1", 1)
@@ -346,14 +346,14 @@ for (const s of state.streams) { expanded[s.id] = true; } render();
 for (const s of state.streams) { const m = byId("actionsmenu-" + s.id); result.menus[s.id] = m ? buttons(m).filter(t => /backlog|archive|board|again/i.test(t)) : []; }
 finish(result);""")
         self.assertEqual({key: found for key, found in result["menus"].items() if "Move to my backlog" in found}, {"idle": ["Move to my backlog"], "park": ["Move to my backlog"]})
-        self.assertEqual(result["menus"]["old"], ["Take it out of the backlog", "Move to archive"])
+        self.assertEqual(result["menus"]["old"], ["Move to the board", "Move to archive"])
 
     def test_put_on_and_take_off(self):
         result = self.probe(self.board([card("w1", 1, "idle"), card("w2", 2, "idle")] + ICED), """
 const result = {}; await open("w1"); button(byId("actionsmenu-w1"), "Move to my backlog").click(); await wait(50); result.said = byId("movedText").textContent;
 refuse = "W2 has a reply its session has not dealt with"; await open("w2"); button(byId("actionsmenu-w2"), "Move to my backlog").click(); await wait(50); result.refused = byId("err").textContent; refuse = "";
 byId("iceFold").open = true; await open("old"); result.text = byId("ice").textContent.includes("Kept text");
-button(byId("actionsmenu-old"), "Take it out of the backlog").click(); await wait(50); result.off = byId("movedText").textContent;
+button(byId("actionsmenu-old"), "Move to the board").click(); await wait(50); result.off = byId("movedText").textContent;
 Object.assign(state.streams.find(s => s.id === "old"), { archived: false, onIce: undefined }); render(); result.back = place("old");
 await open("new"); button(byId("actionsmenu-new"), "Move to archive").click(); await wait(50);
 finish(result);""")

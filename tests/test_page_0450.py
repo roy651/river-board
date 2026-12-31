@@ -210,7 +210,7 @@ result.typed = [byId("ask-w1").value, drafts["ask:w1"].files.map(f => f.id), lin
 
 // An answer, Mark done, a schedule's button and a new card.
 const q = () => byId("src-w1-iq"); type(byId("reply-q"), "Red it is"); button(q(), "Send to Claude").click(); render(); result.answerOff = button(q(), "Send to Claude").disabled; button(q(), "Send to Claude").click(); enter(byId("reply-q")); await answer(); result.answer = taken(); await answer();
-const a = () => byId("src-w2-ia"); button(a(), "Mark done").click(); render(); result.doneOff = [button(a(), "Mark done").disabled, button(a(), "Send to Claude").disabled]; button(a(), "Mark done").click(); await answer(); result.done = taken(); await answer();
+const a = () => byId("src-w2-ia"); button(a(), "Mark as done").click(); render(); result.doneOff = [button(a(), "Mark as done").disabled, button(a(), "Send to Claude").disabled]; button(a(), "Mark as done").click(); await answer(); result.done = taken(); await answer();
 const pause = () => [...byId("notebar-w3").querySelectorAll("button")].find(b => b.textContent === "Pause"); pause().click(); render(); result.pauseOff = pause().disabled; pause().click(); await answer(); result.pause = taken();
 byId("newStream").click(); byId("addCard").click(); byId("nsTitle").value = "New one"; type(byId("nsText"), "Do this"); byId("nsSend").click(); await wait(20); drawNewStreamFiles(); result.newOff = byId("nsSend").disabled; byId("nsSend").click(); enter(byId("nsText"));
 for (let n = 0; n < 5; n++) await answer(); result.card = taken().filter(w => ["streams", "items", "talk"].includes(w[0])); result.closed = [byId("newForm").hidden, byId("nsSend").disabled];
@@ -326,7 +326,7 @@ leftAt.beta = leftAt.gamma = 0; render(); finish({ beta: notListening("beta"), g
 byId("head-track-n1").click(); await wait(50);
 const text = (id) => byId(id).textContent, result = { two: text("src-track-n1-itrack-n1"), buttons: buttons(byId("src-track-n1-itrack-n1")).slice(1) };
 window.board.team.passOn = record("passOn", {}); window.board.team.done = async (body) => { calls.push(["done", body]); result.seen = result.seen || body.seen; return { left: 1 }; };
-button(byId("src-track-n1-itrack-n1"), "Got it").click(); await wait(50); result.said = byId("movedText").textContent; calls.pop();
+button(byId("src-track-n1-itrack-n1"), "Read").click(); await wait(50); result.said = byId("movedText").textContent; calls.pop();
 byId("head-note-n5").click(); await wait(50); type(byId("ask-note-n5"), "Begun to Alice"); aimBox(state.streams.find(s => s.id === "note-n5"), "sender");
 const answer = byId("src-note-n5-ireply-n2"); result.answer = [text("src-note-n5-ireply-n2"), buttons(answer).slice(1)];
 button(answer, "Read").click(); await wait(50); result.box = [byId("ask-note-n5").value, drafts["ask:note-n5"].whom];

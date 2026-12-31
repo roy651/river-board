@@ -481,7 +481,7 @@ byId("archiveFold").open = byId("iceFold").open = true; for (const s of state.st
 const has = {}, others = {}; for (const s of state.streams) { const found = menu(s.id) ? buttons(menu(s.id)) : []; has[s.id] = found.includes(LABEL); others[s.id] = found; }
 window.board.closeCard = undefined; render(); finish({ has, others, older: buttons(menu("idle")).includes(LABEL), note: buttons(byId("notebar-note-n2")).some(t => t.startsWith("Mark as done, tell ")) });""")
         self.assertEqual(sorted(card_id for card_id, found in result["has"].items() if found), ["blk", "idle", "park", "rep", "run", "you"])
-        offered = {"done": "Open again...", "arch": "Open again...", "ice": "Take it out of the backlog", "track-card-a": "Stop tracking", "track-n3": "Stop waiting"}
+        offered = {"done": "Open again...", "arch": "Open again...", "ice": "Move to the board", "track-card-a": "Stop tracking", "track-n3": "Stop waiting"}
         self.assertEqual({card_id: label in result["others"][card_id] for card_id, label in offered.items()}, dict.fromkeys(offered, True))
         self.assertEqual((result["note"], result["older"]), (True, False))
 
@@ -490,7 +490,7 @@ window.board.closeCard = undefined; render(); finish({ has, others, older: butto
 const result = {}; answers = [{ stay: ["W1.1", "W1.2"] }]; await press("w1"); result.said = byId("movedText").textContent; result.asked = !!form("w1");
 answers = [{ asks: """ + json.dumps(self.ASKS) + """, pause: false }]; await press("w2"); result.form = [form("w2").textContent, buttons(form("w2")), document.activeElement.id];
 result.inside = (() => { const r = form("w2").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })(); result.wide = document.documentElement.scrollWidth - innerWidth;
-button(form("w2"), "Leave it").click(); await wait(30); result.left = [!!form("w2"), document.activeElement.id];
+button(form("w2"), "Cancel").click(); await wait(30); result.left = [!!form("w2"), document.activeElement.id];
 answers = [{ asks: """ + json.dumps(self.ASKS[:1]) + """, sure: ["a"] }, { asks: """ + json.dumps(self.ASKS) + """, sure: ["a", "b"] }, {}]; await press("w2"); button(form("w2"), "Yes, close it").click(); await wait(50); result.again = form("w2").textContent.includes("W82");
 button(form("w2"), "Yes, close it").click(); await wait(50); result.closed = [!!form("w2"), byId("movedText").textContent];
 answers = [{ error: "W2 waits for your Read, which closes it" }]; await press("w2"); result.refused = byId("err").textContent;
@@ -498,7 +498,7 @@ finish(result);"""
         fixture = self.board([card("w1", 1, "idle"), card("w2", 2, "you")])
         result = self.probe(fixture, script)
         self.assertEqual((result["said"], result["asked"]), ("W1 is done. Under it, W1.1, W1.2 stay.", False))
-        self.assertEqual(result["form"], ["Mark as done" + "".join(self.ASKS) + "Yes, close itLeave it", ["Yes, close it", "Leave it"], "closeleave-w2"])
+        self.assertEqual(result["form"], ["Mark as done" + "".join(self.ASKS) + "Yes, close itCancel", ["Yes, close it", "Cancel"], "closeleave-w2"])
         self.assertEqual((result["left"], result["again"], result["closed"]), ([False, "actions-w2"], True, [False, "W2 is done."]))
         self.assertEqual(result["refused"], "Not saved: W2 waits for your Read, which closes it.")
         self.assertEqual([c[1].get("sure") for c in result["calls"] if c[0] == "close"], [None, None, None, ["a"], ["a", "b"], None])
@@ -515,7 +515,7 @@ enter(document.activeElement); await wait(50); result.focus = document.activeEle
 key(document.activeElement, "Escape"); await wait(30); result.escaped = [!!form("w1"), document.activeElement.id];
 answers = [{}]; await press("w1"); result.said = byId("movedText").textContent; Object.assign(state.streams.find(s => s.id === "w1"), { state: "done" }); render(); result.done = [chosenId, buttons(menu("w1")).slice(-2)];
 finish(result);""")
-        self.assertEqual((result["menu"], result["focus"], result["form"]), ("actionsmenu-w1", "closeleave-w1", ["Yes, close it", "Pause", "Leave it"]))
+        self.assertEqual((result["menu"], result["focus"], result["form"]), ("actionsmenu-w1", "closeleave-w1", ["Yes, close it", "Pause", "Cancel"]))
         self.assertEqual((result["escaped"], result["said"], result["done"]), ([False, "actions-w1"], "W1 is done.", ["w1", ["Move to archive", "Open again..."]]))
 
     def test_pause_in_its_place_and_resume_after_it(self):

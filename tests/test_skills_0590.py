@@ -780,7 +780,7 @@ class ServerTest(test_board.BoardTest):
         self.assertIn("~/.claude/skills/" + NAME, self.cli("knowledge", "skills").stdout)
         self.claude.write_text(self.claude.read_text().replace("One line", "Two lines"))
         done = self.cli("knowledge", "skills", "--remove").stdout
-        self.assertIn("Taken out: ~/.agents/skills/" + NAME, done)
+        self.assertIn("Removed: ~/.agents/skills/" + NAME, done)
         self.assertIn("Left, since somebody changed them or they could not be removed now: ~/.claude/skills/" + NAME, done)
         self.assertEqual((self.claude.exists(), self.agents.exists()), (True, False))
 

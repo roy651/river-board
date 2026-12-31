@@ -46,6 +46,8 @@ import board_team_knowledge
 from board_cards import Refused
 
 DECLINE = "decline"            # in the hub's `can` since 0.59.0
+FOLLOWS = "follow"             # the same since 0.63.0: the hub keeps who follows a card, for the others to see
+FIRST_WORDS = 160              # characters of a line that names the person, as the Inbox shows it
 FEATURE = "shared"             # in the hub's `can`, in the header X-River-Features, and the kind of the event
 KINDS = {"discussion": "discussion", "backlog": "backlog card", "knowledge": "item"}  # the kinds of team card this board shows, and their words
 LINE = "/api/shared/line"      # the only path of these in the outbox
@@ -90,6 +92,11 @@ def one_line(text):
     return " ".join(text.split()) if isinstance(text, str) else ""
 
 
+def follows_by_press(mark):
+    """True once the person pressed Follow on a card, False once they muted it, None for neither."""
+    return False if mark.get("mute") is True else True if mark.get("follow") is True else None
+
+
 class Taken(Refused):
     """Somebody else moved the backlog card to their board. `taker`: {id, name}."""
 
@@ -111,6 +118,7 @@ class SharedCards:
         self.can, self.declines, self.fetched_at, self.gone, self.moved = False, False, None, {}, {}
         self.asks, self.work, self.backlog = board_ask.Asks(self), board_links.WorkCards(self), board_backlog.Backlog(self)
         self.knowledge = board_team_knowledge.TeamKnowledge(self)
+        self.keeps_follows, self.not_followed = False, set()  # whether the hub keeps who follows, and the cards for which it did not take that
         self.own_due = True                 # a card of the board that has to do with a discussion changed, or may have before this start
         self.load()
 
@@ -229,6 +237,35 @@ class SharedCards:
             print("The person's entries were not looked at: " + str(error), file=sys.stderr, flush=True)
         self.said_changed()
         self.work.follow()
+        self.tell_follows()
+
+    def tell_follows(self):
+        """Tells the hub, through the outbox, of each card that the person follows or muted by a press and that the hub has otherwise. An older hub does not hear of it: the others see then
+        who follows by what they wrote."""
+        if not self.keeps_follows or not self.on_team():
+            return
+        waiting = {entry["body"]["card"]: entry["body"]["on"] for entry in self.link.read_outbox() if entry["path"] == board_links.FOLLOW}
+        with self.lock:
+            marks, me = self.marks()["cards"], self.me()
+            stands = [(card_id, follows_by_press(marks.get(card_id) or {}), (held["card"].get("follows") or {}).get(me)) for card_id, held in self.cards.items()]
+        for card_id, wanted, on_hub in stands:
+            if wanted == waiting.get(card_id, on_hub) or (card_id, wanted) in self.not_followed:
+                continue
+            self.link.change_outbox(lambda outbox: [entry for entry in outbox if entry["path"] != board_links.FOLLOW or entry["body"]["card"] != card_id])  # the last press counts
+            if wanted != on_hub:
+                self.work.to_outbox(board_links.FOLLOW, {"card": card_id, "on": wanted})
+
+    def followers(self, held):
+        """The other members of the team who follow this card, by name, as far as this board knows: who started it, keeps it, wrote in it or was named in it, but not who muted it, and who
+        pressed Follow. Somebody whose board shows no such cards notices nothing, and is not among them."""
+        card, me = held["card"], self.me()
+        found = {person_id(card["createdBy"]), person_id(card["owner"])} | {person_id(line["by"]) for line in held["lines"]} | {name for line in held["lines"] for name in line["names"]}
+        pressed = card.get("follows") or {}
+        found = {member for member in found if pressed.get(member) is not False} | {member for member, on in pressed.items() if on is True}
+        shows = {"backlog": "backlog", "knowledge": "knowledge"}.get(card.get("kind"), "shared")
+        with self.link.cache_lock:
+            members = list(self.link.cache["members"] or [])
+        return sorted((str(member["name"]) for member in members if member["id"] in found and member["id"] != me and member.get(shows) is not False), key=str.casefold)
 
     def read_changed(self, membership):
         while True:
@@ -261,7 +298,7 @@ class SharedCards:
             there[card_id] = moved.pop(card_id)
         with self.lock:
             self.on_the_same_team(membership)
-            self.can, self.declines = can, hub_can(hello, DECLINE)
+            self.can, self.declines, self.keeps_follows = can, hub_can(hello, DECLINE), hub_can(hello, FOLLOWS)
             self.gone = {card["id"]: card["deleted"]["by"]["name"] for card in listed if card.get("kind") in KINDS and "deleted" in card}
             self.moved = {card_id: card.get("taker") or {} for card_id, card in moved.items()} if can else self.moved
             gone = [card_id for card_id in self.cards if card_id not in there] if can else []  # a hub that went back a version keeps them, and so does the copy
@@ -322,7 +359,9 @@ class SharedCards:
             self.write(self.file_of(card_id), self.cards[card_id])
             for line in found["lines"]:
                 self.landed.pop(line["id"], None)
-        self.asks.taken_back(card_id, {line["id"]: line["withdrawn"]["by"]["name"] for line in found["lines"] if "withdrawn" in line})
+        taken_back = {line["id"]: line["withdrawn"]["by"]["name"] for line in found["lines"] if "withdrawn" in line}
+        self.asks.taken_back(card_id, taken_back)
+        self.work.taken_back(card_id, taken_back)
         ids = lambda card: {entry["id"] for entry in card.get("links") or []}
         off = ids(held["card"]) - ids(found["card"]) if held else set()
         if off:
@@ -574,7 +613,8 @@ class SharedCards:
                     kind=card.get("kind") or "discussion", taker=card.get("taker"),
                     key=" ".join([str(card.get("stamp"))] + [line["id"] for line in pending] + [entry["hash"] + entry["teamVersion"] for entry in entries if know and card["id"] in (entry["teamCard"], entry["teamKept"])]), summary=bool(know or card["summary"]["blocks"]),
                     lines=len(lines), writers=sorted({line["by"]["name"] for line in lines}, key=str.casefold), pending=len(pending), follows=follows, muted=mark.get("mute") is True,
-                    new=len(new), named=[line["n"] for line in named], read=mark.get("read") or 0, leads=leads,
+                    new=len(new), namedLines=[{"n": line["n"], "by": str(line["by"]["name"]), "at": line["at"], "text": board_ask.cut(one_line(line.get("text")), FIRST_WORDS)} for line in named],
+                    unread=sum(1 for line in lines if person_id(line["by"]) != me and "withdrawn" not in line and line["n"] > (mark.get("read") or 0)), named=[line["n"] for line in named], read=mark.get("read") or 0, leads=leads,
                     suggested=sum("declined" not in one and person_id(one["by"]) != me for one in card.get("suggestions") or []) if leads else 0, mayDelete=bool(admin) or person_id(card["owner"]) == me, **({"know": know, "title": know["title"]} if know else {}))
 
     @staticmethod
@@ -589,9 +629,9 @@ class SharedCards:
         pending = self.pending().get(held["card"]["id"], [])
         there = {line["id"] for line in held["lines"]}
         if held["card"].get("kind") == board_team_knowledge.KIND:
-            return {"card": held["card"], "lines": held["lines"], "pending": [line for line in pending if line["id"] not in there], "know": self.knowledge.whole(held)}
-        return {"card": held["card"], "lines": held["lines"], "pending": [line for line in pending if line["id"] not in there],
-                "along": board_ask.goes_along(held)[1]}  # what would go with a question to an agent now
+            return {"card": held["card"], "lines": held["lines"], "pending": [line for line in pending if line["id"] not in there], "followers": self.followers(held), "know": self.knowledge.whole(held)}
+        return {"card": held["card"], "lines": held["lines"], "pending": [line for line in pending if line["id"] not in there], "followers": self.followers(held),
+                "along": board_ask.goes_along(held)[1], "toCard": board_links.takes_along(held, self.me())[1]}  # what would go with a question to an agent now, and to a card made of it
 
     def held(self, body):
         if not self.on_team():
@@ -624,7 +664,7 @@ class SharedCards:
                 "list": self.list, "read": self.one, "mark": self.mark, "create": self.create, "line": self.line, "withdraw": self.withdraw, "summary": self.summary,
                 "close": self.close, "open": self.open_again, "delete": self.delete, "drop": self.drop_refused, "people": self.people,
                 "ask": self.asks.ask, "putaway": self.asks.put_away, "suggest": self.suggest, "accept": self.accept, "decline": self.decline, "takeback": self.take_back,
-                "put": self.backlog.put, "ready": self.backlog.set_state, "take": self.backlog.take, "toteam": self.backlog.to_team, "closeback": self.close_back, "link": self.work.link, "unlink": self.work.take_off}
+                "put": self.backlog.put, "ready": self.backlog.set_state, "take": self.backlog.take, "toteam": self.backlog.to_team, "closeback": self.close_back, "link": self.work.link, "unlink": self.work.take_off, "work": self.work.make, "reads": self.work.let_read}
         if act not in acts:
             raise Refused(404, "no such address")
         if act in board_team_knowledge.NOT_HERE and self.held(body)["card"].get("kind") == board_team_knowledge.KIND:
@@ -656,6 +696,9 @@ class SharedCards:
             if mark != marks["cards"].get(card_id):
                 marks["cards"][card_id] = mark
                 self.keep_marks(marks)
+        if body.get("follow") is True or isinstance(body.get("mute"), bool):
+            self.not_followed = {(card, on) for card, on in self.not_followed if card != card_id}
+            self.tell_follows()
         self.said_changed()
         return {}
 

@@ -662,7 +662,7 @@ drafts["tell:note-a"] = { reply: "Words", proposal: "", open: true };
 const form = tellForm(state.streams[0]);
 finish({ off: [...form.querySelectorAll("button")].map(b => [b.textContent, b.disabled]), says: form.textContent });
 """)
-        self.assertEqual(result["off"], [["Send and done", True], ["Done without a word", False], ["Cancel", False]])
+        self.assertEqual(result["off"], [["Send and mark as done", True], ["Mark as done (without reply)", False], ["Cancel", False]])
         self.assertIn("not on the team any more", result["says"])
 
 

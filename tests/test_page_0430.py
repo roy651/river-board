@@ -77,17 +77,17 @@ const result = { before: buttons(byId("notebar-note-n1").querySelector(".noterow
 byId("read-fin").click(); await wait(50);
 const form = byId("tell-note-n1"); result.panel = byId("panel-note-n1").contains(form);
 result.form = [form.firstChild.textContent, byId("telltext-note-n1").value, buttons(form).slice(1), document.activeElement.id];
-type(byId("telltext-note-n1"), "  "); result.empty = button(form, "Send and done").disabled;
+type(byId("telltext-note-n1"), "  "); result.empty = button(form, "Send and mark as done").disabled;
 type(byId("telltext-note-n1"), "It is out"); render();
 button(byId("tell-note-n1"), "Cancel").click(); await wait(20); result.back = [byId("ask-note-n1").value, !!byId("tell-note-n1")]; byId("read-fin").click(); await wait(20); result.again = byId("telltext-note-n1").value;
-const send = button(byId("tell-note-n1"), "Send and done"); send.click(); await wait(30);
+const send = button(byId("tell-note-n1"), "Send and mark as done"); send.click(); await wait(30);
 result.waiting = [buttons(byId("tell-note-n1")), byId("tell-note-n1").textContent];
 send.click(); answer({}); await wait(30);
 result.gone = !byId("tell-note-n1");
 finish(result);
 """)
         self.assertEqual((result["before"], result["panel"]), (["Send to Claude"], True))
-        self.assertEqual(result["form"], ["Tell Alice it is done?", "", ["Send and done", "Done without a word", "Cancel"], "telltext-note-n1"])
+        self.assertEqual(result["form"], ["Tell Alice it is done?", "", ["Send and mark as done", "Mark as done (without reply)", "Cancel"], "telltext-note-n1"])
         self.assertEqual((result["back"], result["again"]), (["", False], "It is out"))
         self.assertEqual((result["empty"], result["waiting"], result["gone"]), (True, [[], "You, sending to AliceIt is out"], True))
         self.assertEqual([call for call in result["calls"] if call[0] in ("done", "batch")], [["done", {"card": "note-n1", "text": "It is out", "tell": True, "seen": []}]])
@@ -155,7 +155,7 @@ const line = byId("src-w1-iold").querySelector(".wait"); result.line = line.text
 finish(Object.assign(result, { sends: sends.map(({ draft, keepOpen, ...body }) => body) }));
 """
         result = self.probe(fixture, script)
-        self.assertEqual(result["buttons"], ["Send to Alice", "Alice", "I send it myself", "Skip it", "Answer Claude", "Mark done"])
+        self.assertEqual(result["buttons"], ["Send to Alice", "Alice", "I send it myself", "Skip it", "Answer Claude", "Mark as done"])
         self.assertEqual(result["clip"], "Attach files")
         self.assertEqual(result["second"], ["", "An answer to Claude about this. It does not go out with the note", 1])
         self.assertEqual((result["stranger"], result["text"], result["kept"]), ([True, 2], NOTE, "Edited here"))

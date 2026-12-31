@@ -441,7 +441,7 @@ class TrackTest(LinkCase):
         self.tracked("state", news="Shipping now")
         card, item = self.card("track-card-bob-w12"), self.item("track-card-bob-w12")
         self.assertEqual((card["state"], card["news"]), ("you", "Bob's W12: moved to running"))
-        self.assertEqual((item["status"], item["askedBy"], item["title"], item["options"]), ("open", "team", "Bob's W12: moved to running", ["Got it", "Stop tracking"]))
+        self.assertEqual((item["status"], item["askedBy"], item["title"], item["options"]), ("open", "team", "Bob's W12: moved to running", ["Read", "Stop tracking"]))
         lines = [t for t in self.talk("track-card-bob-w12") if t["who"] == "team"]
         self.assertEqual((len(lines), lines[0]["text"], lines[0]["by"]["name"]), (1, "Bob's W12: moved to running\nShipping now", "Bob"))
         self.link.apply({"type": "tracked", "seq": self.seq, "member": "bob", "card": "w12", "target": "track-card-bob-w12", "why": "state", "head": {}})
@@ -469,7 +469,7 @@ class TrackTest(LinkCase):
         self.track()
         self.tracked("done", state="done")
         card, item = self.card("track-card-bob-w12"), self.item("track-card-bob-w12")
-        self.assertEqual((card["state"], item["title"], item["options"]), ("you", "Bob's W12: is done", ["Got it"]))
+        self.assertEqual((card["state"], item["title"], item["options"]), ("you", "Bob's W12: is done", ["Read"]))
         self.link.done({"card": "track-card-bob-w12"})
         self.assertEqual(self.card("track-card-bob-w12")["state"], "done")
         self.assertEqual(len(self.outbox("/api/untrack")), 1)  # the hub keeps a track after done: it is dropped now
@@ -633,7 +633,7 @@ class ReviewFixesTest(LinkCase):
         self.flush()
         self.tracked("done", 1, state="done")
         self.tracked("state", 2, state="running")  # the teammate reopened it before Got it
-        self.assertEqual(self.item(track)["options"], ["Got it", "Stop tracking"])
+        self.assertEqual(self.item(track)["options"], ["Read", "Stop tracking"])
         self.link.done({"card": track})
         self.assertEqual(self.card(track)["state"], "blocked")
         self.assertEqual(self.untracks(), [])

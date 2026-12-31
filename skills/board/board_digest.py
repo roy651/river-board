@@ -262,6 +262,7 @@ def state_words(card, items=()):
         return {"you": "now needs you", "running": "now running"}[place]
     if place == "parked" != state:
         return "now parked, waits on " + board_items.waits_on(card, items)
+    state = place if state == "you" else state
     if state == "parked":
         return "now parked" + (", waiting on " + short(card["waitingOn"]) if card.get("waitingOn") else "")
     if state not in board_cards.STATES:

@@ -129,7 +129,7 @@ finish(Object.assign(result, { sent: taken().map(([what, body]) => [what, body.t
         note, first = team_note("note-n1", "idle")
         result = self.probe(self.board([note], [first]), self.SLOW + """
 const box = () => byId("telltext-note-n1") || byId("ask-note-n1"), root = () => byId("notebar-note-n1"), onTheirWay = () => [...root().querySelectorAll(".said")].map(l => l.textContent).filter(t => t.startsWith("You, sending"));
-refuse = new Error("busy"); openTell(state.streams[0], ""); await wait(20); type(box(), "All done"); button(root(), "Send and done").click(); await wait(600); const back = box().value; refuse = null;
+refuse = new Error("busy"); openTell(state.streams[0], ""); await wait(20); type(box(), "All done"); button(root(), "Send and mark as done").click(); await wait(600); const back = box().value; refuse = null;
 button(root(), "Cancel").click(); await wait(20); aimBox(state.streams[0], "sender"); type(box(), "Not yet"); byId("send-note-n1").click(); await wait(20); finish({ back, going: onTheirWay() });
 """)
         self.assertEqual((result["back"], result["going"]), ("All done", ["You, sending to AliceNot yet"]))
@@ -236,7 +236,7 @@ send("q").click(); await wait(600); result.more = taken().map(([, writes]) => wr
 // Refused: the choice and the words are back.
 refuse = new Error("busy"); state.items.find(i => i.id === "q").status = "open"; render(); button(ask("q"), "Blue").click(); type(box("q"), "Or not"); send("q").click(); await wait(600);
 result.refused = [box("q").value, chosen(), state.error, editing.has("q")]; refuse = null; taken();
-button(ask("r"), "Mark done").click(); button(ask("r"), "Mark done").click(); result.marks = going("r"); await wait(600); result.mark = taken().map(([, writes]) => writes.map(w => w.data.choice || w.data.kind));
+button(ask("r"), "Mark as done").click(); button(ask("r"), "Mark as done").click(); result.marks = going("r"); await wait(600); result.mark = taken().map(([, writes]) => writes.map(w => w.data.choice || w.data.kind));
 // An ask of an agent the board runs is settled by its answer: what was typed since goes to the card's own box.
 type(box("bob"), "Yes"); send("bob").click(); result.bob = [box("bob").value, going("bob")]; type(box("bob"), "And the door?"); await wait(600); result.own = byId("ask-w1").value;
 finish(result);
@@ -266,7 +266,7 @@ const forms = {
   done: [() => byId("notebar-note-n1"), "ask-note-n1", () => byId("send-note-n1")],
   held: [() => byId("src-w1-iheld"), "note-held", (root) => button(root, "Send to Alice")],
   send: [() => byId("notebar-w2"), "ask-w2", () => { sendTo("w2", "Alice"); return byId("send-w2"); }],
-  tell: [() => byId("tell-note-n2"), "telltext-note-n2", (root) => button(root, "Send and done")],
+  tell: [() => byId("tell-note-n2"), "telltext-note-n2", (root) => button(root, "Send and mark as done")],
   reopen: [() => byId("panel-w3"), "reopentext-w3", (root) => button(root, "Open again")],
 };
 expanded.w2 = true; render(); const open = { tell: () => openTell(state.streams.find(s => s.id === "note-n2"), ""), reopen: () => openPanel(state.streams.find(s => s.id === "w3"), "reopen") };

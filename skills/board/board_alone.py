@@ -38,6 +38,10 @@ def teammates_texts(streams, items, talk):
         came = fields_of(card.get("fromTeam"))  # moved from the team's backlog (board_backlog.py)
         if came.get("titleBy") or came.get("passedOn") and came.get("theirs") and came.get("text"):
             writers[card["id"]] = str(came.get("titleBy") or name_of(came.get("by")))
+        disc = fields_of(card.get("fromDisc"))  # made from a discussion, or its agent may read one (board_links.py)
+        theirs = [one.get("by") for one in (disc.get("said") or []) + (disc.get("links") or []) if not one.get("mine")]
+        if disc.get("titleBy") or theirs or fields_of(card.get("teamCard")).get("reads") is True:
+            writers[card["id"]] = str(disc.get("titleBy") or (theirs or ["the team"])[0])
     for item in items:
         if item.get("askedBy") == "team" and item.get("by") and any(reached(reply) for reply in item.get("replies") or [item]):
             writers[item.get("stream")] = name_of(item["by"])

@@ -455,7 +455,7 @@ class BoardLinksTest(PersonsBoard):
         with_it = self.file(self.alice)
         self.assertEqual(self.page(blake, "removelink", kind="invites", id=invite), {"removed": invite})
         (self.alice.board_dir / "team_links.json").write_text(json.dumps(with_it))  # as before its next read
-        self.assertEqual(self.page(self.alice, "copylink", 404, id=invite)["error"], "this link was used, has run out or was taken back")
+        self.assertEqual(self.page(self.alice, "copylink", 404, id=invite)["error"], "this link was used, has run out or was removed")
         self.assertFalse(self.file(self.alice))
         cara = test_team.Board(self, "Cara").start()
         self.assertEqual(self.team(cara, "join", 410, link=link)["error"], "the hub refused the invite: " + INVITE_WORDS)

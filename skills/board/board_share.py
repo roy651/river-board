@@ -213,7 +213,7 @@ def shared_state(card_id, card, items):
     """The state the team sees: where the card stands for the person (board_items.place). One stored `done` is done for the team, also while its agent answers a
     question on it, or everybody who follows it would hear twice that it is done."""
     place = board_items.place(dict(card, id=card_id), items)
-    return place if card.get("state") != "done" and place in ("you", "running", "parked") else card.get("state") or "idle"
+    return place if card.get("state") != "done" and (place in ("you", "running", "parked") or card.get("state") == "you") else card.get("state") or "idle"
 
 
 def shared_form(card_id, card, items, visibility, whole=False, work=None):

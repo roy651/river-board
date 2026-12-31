@@ -138,7 +138,7 @@ class WaitTest(NotesCase):
 
     def test_waiting_does_not_touch_a_card_that_does_something_else(self):
         self.joined("Blake")
-        for state, fields in (("running", {}), ("you", {}), ("blocked", {"blocked": "Waiting on W3"}), ("parked", {"waitingOn": "a run", "due": "2099-01-01T00:00:00Z", "atDue": "check"})):
+        for state, fields in (("running", {}), ("blocked", {"blocked": "Waiting on W3"}), ("parked", {"waitingOn": "a run", "due": "2099-01-01T00:00:00Z", "atDue": "check"})):
             with self.subTest(state):
                 self.write(self.alice, "streams", "w12", no=12, title="Web shop", state=state, **fields)
                 self.ask("blake")
@@ -204,7 +204,7 @@ class WaitTest(NotesCase):
         self.assertEqual((self.wait(note)["status"], self.shown(), self.lines()[-1]), ("closed", "idle", "You stopped waiting for Blake."))
         self.team(self.alice, "stopwaiting", card="w12", item="reply-" + note, status=409)
         self.team(blake, "take", card="note-" + note)
-        self.until(lambda: "Took it" in self.lines())
+        self.until(lambda: "Made it a card" in self.lines())
         self.assertEqual(self.wait(note)["status"], "closed")
         self.team(blake, "reply", card="note-" + note, text="Sorry, yes.")
         self.assertEqual((self.answered(note)["title"], self.shown()), ("New from Blake", "you"))
@@ -445,7 +445,7 @@ class CrossingTest(NotesCase):
         time.sleep(1.1)  # the hub's times are whole seconds
         token = json.loads((avery.board_dir / "team.json").read_text())["token"]
         self.assertEqual(self.hub.call("POST", "/api/take", {"clientId": "takesitagain", "noteId": note}, token)[0], 200)
-        self.until(lambda: self.lines().count("Took it") == 2)
+        self.until(lambda: self.lines().count("Made it a card") == 2)
         self.assertEqual(self.wait(note)["note"]["status"]["avery"]["takenAt"], first)
 
     def test_a_session_leaves_the_persons_wait_and_answer_alone(self):
@@ -520,7 +520,7 @@ PLACES = [
     ({"state": "blocked"}, [WAIT], "blocked"),
     ({"state": "parked"}, [WAIT], "parked"),
     ({"state": "done"}, [WAIT], "done"),
-    ({"state": "you"}, [WAIT], "you"),
+    ({"state": "you"}, [WAIT], "parked"),
     ({"state": "idle"}, [WAIT, {"askedBy": "claude", "status": "open"}], "you"),
     ({"state": "idle"}, [WAIT, {"askedBy": "team", "status": "open", "by": {"id": "a", "name": "Avery"}}], "you"),
     ({"state": "idle"}, [WAIT, {"askedBy": "you", "status": "answered"}], "idle"),
@@ -545,7 +545,7 @@ class PlaceTest(unittest.TestCase):
 
     def test_the_rule_on_the_page(self):
         page = PAGE.read_text(encoding="utf-8")
-        rules = "\n".join(re.search(r"^" + start + r".*$", page, re.MULTILINE).group(0) for start in (r"const STATE_ORDER = ", r"function stateKey\(", r"function movedUp\(", r"function parksItself\(", r"function followsQuietly\(", r"function ownPlace\("))
+        rules = "\n".join(re.search(r"^" + start + r".*$", page, re.MULTILINE).group(0) for start in (r"const STATE_ORDER = ", r"function stateKey\(", r"function nobodysMove\(", r"function movedUp\(", r"function parksItself\(", r"function followsQuietly\(", r"function ownPlace\("))
         rules += "\n" + "\n".join(page_function(name) for name in ("worksOnReply", "unseen", "logTime", "isFinishAsk"))
         script = ("const state = {items: []};\n" + rules + "\nconst facts = (s) => ({ asked: state.items.filter(i => i.stream === s.id && i.askedBy !== 'you') });\n"
                   "const out = JSON.parse(process.argv[1]).map(([card, items]) => { state.items = items; return ownPlace(card); }); console.log(JSON.stringify(out));")

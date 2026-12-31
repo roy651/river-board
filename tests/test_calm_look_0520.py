@@ -184,7 +184,7 @@ const ids = %s, pills = (root) => [...root.querySelectorAll(".pill")].map(p => p
 setView("split"); await wait(30); out.rows = Object.fromEntries(ids.map(id => [id, pills(byId("row-" + id))])); finish(out);
 """ % [c["id"] for c in streams], streams, items, meta=(), sessions=("home",))
         expected = {"one": ["your move"], "two": ["your move · 2"], "moved": ["your move · 2", "running (small)"], "sent": ["your move", "sent to Claude (small)"], "fin": ["finished, unread"],
-                    "done": ["done", "your move"], "quiet": ["your move"], "note-n1": ["incoming"]}
+                    "done": ["done", "your move"], "quiet": ["idle"], "note-n1": ["incoming"]}
         self.assertEqual(result["heads"], expected)
         self.assertEqual(result["rows"], expected)
 

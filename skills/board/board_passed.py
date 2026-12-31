@@ -17,7 +17,7 @@ from board_cards import Refused
 
 NOT_PASSED = "Not passed on to you."
 # What the board itself writes on a teammate's line of this kind.
-BOARDS_WORDS = {"taken": "Took it", "done": "Done", "left": "Left the team"}
+BOARDS_WORDS = {"taken": ("Made it a card", "Took it"), "done": ("Done",), "left": ("Left the team",)}  # "Took it" before 0.63.0
 PIN_RUN = 16    # letters and digits in a row that a pin shares with a teammate's text, from which it counts as theirs
 PIN_WORDS = 6   # a shorter text of theirs inside a longer pin counts from this many: "Yes" is in many texts
 WRITTEN = "The written overview is on the board. " + NOT_PASSED
@@ -53,7 +53,7 @@ class View:
         return look(doc_id, data) if look else data
 
     def line(self, _, data):
-        if data.get("who") != "team" or data.get("passedOn") or data.get("text") == BOARDS_WORDS.get(data.get("kind")):
+        if data.get("who") != "team" or data.get("passedOn") or data.get("text") in BOARDS_WORDS.get(data.get("kind"), ()):
             return data
         return dict(data, text=name_of(data.get("by")) + " wrote here. " + NOT_PASSED)
 

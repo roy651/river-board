@@ -383,7 +383,7 @@ class TeamTest(unittest.TestCase):
         self.assertEqual([reply["text"] for reply in waits()["replies"]], ["On it", "Fixed two typos"])
         self.assertEqual(alice.call("POST", "/api/team/done", {"card": card_id, "item": sent["waits"], "seen": [reply["id"] for reply in waits()["replies"]]})[0], 200)
         lines = sorted((d["data"] for d in alice.docs("talk").values() if d["data"]["stream"] == card_id and d["data"]["who"] == "team"), key=lambda t: t["at"])
-        self.assertEqual(sorted((t["by"]["name"], t["text"]) for t in lines), [("Bob", "Fixed two typos"), ("Bob", "On it"), ("Bob", "Took it")])
+        self.assertEqual(sorted((t["by"]["name"], t["text"]) for t in lines), [("Bob", "Fixed two typos"), ("Bob", "On it"), ("Bob", "Made it a card")])
         # (The person's own lines are checked apart: the hub stamps seconds and this board milliseconds, so a sort within one second is not by time.)
         self.assertEqual({d["data"]["text"] for d in alice.docs("talk").values() if d["data"]["stream"] == card_id and d["data"]["who"] == "you"},
                          {"Sent to bob: Can you check the release notes?\nThey are in docs/.", "Read."})
@@ -469,7 +469,7 @@ class TeamTest(unittest.TestCase):
         note, track = "note-" + sent["note"], sent["tracking"]
         self.assertTrue(wait_until(lambda: note in self.incoming(bob) and note in self.incoming(cara), 10))
         bob.call("POST", "/api/team/take", {"card": note})
-        self.assertTrue(wait_until(lambda: alice.card(track).get("news") == "Bob took it", 10))
+        self.assertTrue(wait_until(lambda: alice.card(track).get("news") == "Bob made it a card", 10))
         self.assertEqual(alice.card(track)["state"], "blocked")
         self.assertNotIn(track, alice.docs("items"))
 
@@ -547,7 +547,7 @@ class TeamTest(unittest.TestCase):
         card_id = "note-" + sent["note"]
         self.assertTrue(wait_until(lambda: card_id in self.incoming(bob), 10))
         self.assertEqual(bob.call("POST", "/api/team/take", {"card": card_id})[0], 200)
-        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["blocked"] == "Taken by Bob, no answer yet", 10))
+        self.assertTrue(wait_until(lambda: alice.card(sent["tracking"])["blocked"] == "Made a card by Bob, no answer yet", 10))
         bob.call("POST", "/api/write", {"writes": [{"op": "add", "collection": "talk", "data": {"stream": card_id, "item": "", "who": "claude", "kind": "answer", "text": "For you only", "at": "2026-12-17T10:00:00Z"}}]})
         for said_so in (False, True):
             status, answer = bob.call("POST", "/api/write", {"writes": [{"op": "update", "collection": "streams", "doc_id": card_id, "data": {"state": "done"}}], "personSaidSo": said_so})
@@ -875,7 +875,7 @@ class NoteLinkTest(unittest.TestCase):
                                           {"t": "p", "v": "Use a fresh clone and tell me what is in progress.", "theirs": True}])
         self.assertGreaterEqual(card["blocksAt"], card["updatedAt"])  # the store stamps blocksAt as it writes them
         self.assertEqual(card["summary"], "Bob's note: The repository moves tonight.")
-        self.assertEqual(card["news"], "Taken from Bob's note.")
+        self.assertEqual(card["news"], "Made from Bob's note.")
         self.assertEqual(card["next"], "Read Bob's note in Summary and decide what to do with it.")
 
     def test_a_taken_note_keeps_what_its_card_already_says(self):
@@ -885,7 +885,7 @@ class NoteLinkTest(unittest.TestCase):
         time.sleep(0.01)
         self.link.take({"card": "note-n9"})
         card = self.card("note-n9")
-        self.assertEqual((card["summary"], card["blocks"], card["news"]), ("Mine", [{"t": "p", "v": "Kept"}], "Taken from Bob's note."))
+        self.assertEqual((card["summary"], card["blocks"], card["news"]), ("Mine", [{"t": "p", "v": "Kept"}], "Made from Bob's note."))
         self.assertEqual(card["blocksAt"], written)  # the kept blocks keep their time
         self.assertEqual(board_notes.taken_card({}, {"blocks": []}), {})  # a note without words leaves the card as it is
         many = board_notes.taken_card({}, {"by": {"name": "Bob"}, "blocks": [{"t": "p", "v": "\n\n".join(str(n) for n in range(250))}]})
@@ -1041,13 +1041,13 @@ const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "tea
 (async () => {
   const shown = teamItem(item(track));
   const result = { track: buttons(shown), line: textOf(shown.children[1]) };
-  await button(shown, "Got it").on.click(); await tick();
+  await button(shown, "Read").on.click(); await tick();
   result.calls = calls;
   console.log(JSON.stringify(result));
 })();
 """
         result = self.run_page_code(script)
-        self.assertEqual((result["track"], result["line"]), (["Got it"], "From Bob, on your note."))
+        self.assertEqual((result["track"], result["line"]), (["Read"], "From Bob, on your note."))
         self.assertEqual(result["calls"], [["done", {"card": "track-n4", "seen": ["undefined bob"]}]])
 
     def test_move_under_leaves_out_the_current_parent_and_says_why_a_move_is_refused(self):

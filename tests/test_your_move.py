@@ -21,8 +21,12 @@ from test_layout_0380 import card, probe_in_frame
 from test_mirror import NOW, write_docs
 
 import agent_claude
+import board
+import board_digest
 import board_items
+import board_links
 import board_push
+import board_share
 import mirror
 import snapshot
 
@@ -235,7 +239,7 @@ more("b", "w2"); const asked = group("w2"); change("items", "b", { status: "clos
 change("streams", "w2", { state: "idle" }); out.folded = group("w2");
 change("streams", "w2", { state: "you" }); more("c", "w2"); press(document.body); await wait(30); press(byId("head-w2")); await wait(30); const you = group("w2");
 Object.assign(state.items.find(i => i.id === "c"), { status: "closed" }); change("streams", "w2", { state: "done" }); out.done = [you, group("w2")]; finish(out);""", folds=["idle"])
-        self.assertEqual(result["empty"], "Needs you, 2 cards")  # W3 says `you` with no ask on it, and counts
+        self.assertEqual(result["empty"], "Needs you, 1 card")  # W3 says `you` with no ask on it, and is nobody's move
         self.assertEqual((result["open"], result["folded"], result["done"]), (["running", "blocked"], "blocked", ["you", "done"]))
 
     def test_a_card_kept_for_its_words_does_not_redraw_the_page_at_every_click(self):
@@ -368,6 +372,28 @@ const out = { held: group("w1"), was: chosenId }; """ + how + """ await wait(50)
         self.assertEqual(result["up"], up)
         self.assertEqual(up, [state + "-" + kind + "-False" for state in ("running", "blocked", "idle", "parked", "claude", "None") for kind in ("open", "team")])
 
+    # A card stored as the person's move with nothing on it for them.
+
+    def test_a_card_that_is_nobodys_move_stands_where_the_server_has_it(self):
+        """Stored `you`: with each thing that can be on it, on the page and by board_items.place."""
+        at = "2026-12-01T10:00:00Z"
+        kinds = {"none": {}, "open": {}, "read": dict(board_items.finish_ask("x", "Built.", at)), "own-note": {"askedBy": "you"}, "team": {"askedBy": "team", "by": {"id": "alice", "name": "Alice"}}, "closed": {"status": "closed"},
+                 "on-its-way": {"status": "answered", "repliedAt": at}, "taken-up": {"status": "answered", "repliedAt": at, "seenAt": at}, "waiting": {"status": "waiting", "askedBy": "team", "note": {"to": [{"id": "alice", "name": "Alice"}]}}}
+        cards = [card(kind, n + 1, "you") for n, kind in enumerate(kinds)]
+        items = [dict(ask("i-" + kind, kind), **dict(fields, stream=kind)) for kind, fields in kinds.items() if kind != "none"]
+        result = self.probe(cards, items, "finish({ place: Object.fromEntries(state.streams.map(s => [s.id, ownPlace(s)])), pill: Object.fromEntries(state.streams.map(s => [s.id, pills(s.id)[0]])), band: band(), note: whyNotToTeam(state.streams.find(s => s.id === 'closed')) });")
+        self.assertEqual(result["place"], {c["id"]: board_items.place(c, items) for c in cards})
+        self.assertEqual(result["place"], {"none": "idle", "open": "you", "read": "you", "own-note": "idle", "team": "you", "closed": "idle", "on-its-way": "you", "taken-up": "running", "waiting": "parked"})
+        self.assertEqual({kind: result["pill"][kind] for kind in ("none", "closed", "waiting", "on-its-way", "read")}, {"none": "idle", "closed": "idle", "waiting": "parked", "on-its-way": "sent to Claude", "read": "finished, unread"})
+        self.assertEqual((result["band"], result["note"]), ("Needs you, 4 cards, 1 of them answered", ""))
+
+    def test_a_card_whose_last_ask_the_person_closed_goes_once_they_leave_it(self):
+        """A note to a colleague answers the ask and wakes no agent, so no agent writes a new state."""
+        result = self.probe([card("w1", 1, "you"), card("w2", 2, "you"), card("w3", 3, "running")], [ask("a", "w1"), ask("b", "w2")], self.HAND + """
+press(byId("head-w1")); await wait(50); change("items", "a", { status: "closed" }); await wait(50);
+const out = { there: place("w1") }; press(byId("head-w2")); await wait(80); out.left = [place("w1"), pills("w1")[0], band(), state.streams.find(s => s.id === "w1").state]; finish(out);""")
+        self.assertEqual((result["there"], result["left"]), ("you", ["idle", "idle", "Needs you, 1 card", "you"]))
+
 
 class PhoneTest(unittest.TestCase):
     """The phone page's copy: the tab a card is in, and the page that draws it."""
@@ -395,6 +421,16 @@ class PhoneTest(unittest.TestCase):
         cards = [card("w1", 1, "running"), card("w2", 2, "running")]
         self.assertEqual([(c["label"], c["state"], c.get("doing"), len(c["asks"])) for c in self.copy(cards, items)], [("W2", "you", "running", 1), ("W1", "running", None, 0)])
         self.assertEqual([board_items.moves_up(c, items) for c in cards], [True, True])
+
+    def test_a_card_that_is_nobodys_move_is_idle_on_the_phone_for_the_team_and_in_the_digest(self):
+        cards, items = [card("w1", 1, "you"), card("w2", 2, "you")], [ask("a", "w1", status="closed"), ask("b", "w2")]
+        self.assertEqual([(c["label"], c["state"]) for c in self.copy(cards, items)], [("W2", "you"), ("W1", "idle")])
+        for card_id, stands, digest in (("w1", "idle", "now idle"), ("w2", "you", "now needs you")):
+            one, its = next(c for c in cards if c["id"] == card_id), [i for i in items if i["stream"] == card_id]
+            self.assertEqual((board_share.shared_state(card_id, one, its), board_links.state_of(card_id, one, its), board_digest.state_words(one, items)), (stands, stands, digest))
+        self.assertEqual(board_items.state_words(cards[0], items, ""), "you (shown as idle: nothing on it waits for the person)")
+        said = board.card_findings(cards[0], {"streams": cards, "items": items, "meta": [], "talk": []}, NOW)
+        self.assertIn("waits on the person but has no open item. The board shows it as idle: give it the state it is in.", " ".join(said))
 
     def test_the_newest_change_leads_there_also_on_a_parked_card(self):
         cards = [dict(card("w1", 1, "running"), updatedAt="2026-12-02T10:00:00Z"), dict(card("w2", 2, "parked", due=DUE), updatedAt="2026-12-03T10:00:00Z"), dict(card("w3", 3, "you"), updatedAt="2026-12-01T10:00:00Z")]

@@ -153,7 +153,7 @@ line.querySelector("button").click(); await wait(50); finish(Object.assign(resul
 for (const name of ["done", "stopWaiting", "writeBack", "passOn"]) window.board.team[name] = record(name, {}); window.board.closeCard = async () => ({}); window.board.ice = async () => ({});
 byId("tab-t:team").click(); const group = groups()[0]; byId("head-ask-n6").click(); await wait(50); const ask = byId("src-ask-n6-ireply-n-ask-n6"), result = { group, buttons: buttons(ask).slice(-3), from: byId("head-ask-n6").querySelector(".relations").textContent };
 button(ask, "Read").click(); await wait(30); state.items[0].status = "waiting"; state.items[0].by = undefined; state.items[0].note.status.alice.answered = false; render(); result.then = groups()[0].slice(0, 2);
-byId("band-sent").click(); result.line = byId("head-ask-n6").querySelector(".waitline").textContent; result.menu = buttons(byId("actionsmenu-ask-n6")).filter(t => ["Move to board...", "Mark as done", "Got it"].includes(t));
+byId("band-sent").click(); result.line = byId("head-ask-n6").querySelector(".waitline").textContent; result.menu = buttons(byId("actionsmenu-ask-n6")).filter(t => ["Move to board...", "Mark as done", "Read"].includes(t));
 searchBox.value = "nothing like it"; searchChanged(); await wait(50); result.search = byId("streams").textContent; finish(result);
 """)
         self.assertEqual((result["group"], result["from"]), (["inbox", "Inbox1", ["ask-n6"]], "Sent from W9 Card w9"))

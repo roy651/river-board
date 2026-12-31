@@ -334,7 +334,7 @@ class Backlog:
         if data.get("archived") and not is_on_ice(data):
             return "is archived"
         if board_links.link_of(data):
-            return "belongs to a discussion: take it off there first"
+            return "belongs to a discussion: remove it there first"
         if any(other["data"].get("parent") == doc["id"] and (not other["data"].get("archived") or is_on_ice(other["data"])) for other in cards.values()):
             return "has cards under it"
         waiting = board_ice.waiters_of(self.store, doc)

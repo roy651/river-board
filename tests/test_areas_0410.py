@@ -263,7 +263,7 @@ finish(result);
         self.assertEqual(result["tabs"], [["tab-*", "All1", "true"], ["tab-s:", "home", "false"], ["tab-a:ops", "Ops", "false"], ["tab-s:beta", "beta", "false"], ["tab-a:lab", "Lab1", "false"]])
         self.assertEqual(result["run"], ["Run by session home, listening", "Run by session beta, listening"])
         # A card in an area is on that tab only; a name no area has leaves it on its owner's own tab.
-        self.assertEqual(result["shownOn"], {"tab-*": ["l", "a", "o", "b", "tag"], "tab-s:": ["a", "tag"], "tab-a:ops": ["o"], "tab-s:beta": ["b"], "tab-a:lab": ["l"]})
+        self.assertEqual(result["shownOn"], {"tab-*": ["l", "o", "a", "b", "tag"], "tab-s:": ["a", "tag"], "tab-a:ops": ["o"], "tab-s:beta": ["b"], "tab-a:lab": ["l"]})
         # The chosen tab is kept by the area, not by its name.
         self.assertEqual((result["kept"], result["renamed"]), ("a:lab", [["tab-a:lab", "Laboratory1", "true"]]))
 
@@ -344,7 +344,7 @@ finish(result);
 """)
         self.assertEqual(result["entries"], [["Move to board..."], [], ["Move to board..."]])
         self.assertEqual(result["form"], ["movearea-a", [["Session home (home session)", [["a:ops", "Ops"]]], ["Session beta", [["s:beta", "beta (its own board)"], ["a:lab", "Lab"]]]]])
-        self.assertEqual(result["same"], ["The card's session decides who works on it: a board of another session makes it that session's.", "Take its 1 open sub-card along"])
+        self.assertEqual(result["same"], ["The card's session decides who works on it: a board of another session makes it that session's.", "Move its 1 open sub-card along"])
         self.assertEqual(result["other"], "Session beta runs this board: the card becomes beta's, and beta wakes for it.")
         self.assertEqual(result["after"], [False, "actions-a"])
         self.assertEqual([c[1] for c in result["calls"] if c[0] == "moveToArea"], [{"card": "a", "subs": True, "area": "lab"}, {"card": "a", "subs": False, "session": "beta"}])
@@ -382,7 +382,7 @@ finish(result);
         # Undo: the owner and the area as they were, and the item that woke beta closed.
         self.assertEqual([c[1] for c in result["calls"] if c[0] == "batch"], [[
             {"op": "update", "collection": "streams", "doc_id": "a", "data": {"owner": None, "area": None}},
-            {"op": "update", "collection": "items", "doc_id": "woke", "data": {"status": "closed", "answer": "Taken back from the page."}}]])
+            {"op": "update", "collection": "items", "doc_id": "woke", "data": {"status": "closed", "answer": "Undone on the page."}}]])
         self.assertEqual(result["refused"], "Not moved: no such board.")
 
     def test_an_incoming_note_lights_no_tab_and_is_not_moved(self):

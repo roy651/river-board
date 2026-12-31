@@ -248,7 +248,7 @@ class TeamChangeTest(test_teams_board.BoardsTest):
         change()
         self.assertEqual(self.close(note)[0], 409)
         self.assertIn("is a teammate's note: its own Done asks what to tell them", self.close(note)[1]["error"])
-        self.assertIn("it ends with Stop tracking or Got it", self.close(track)[1]["error"])
+        self.assertIn("it ends with Stop tracking or Read", self.close(track)[1]["error"])
         for card_id in (note, track):
             self.ok(self.alice, "POST", "/api/team/done", {"card": card_id})
         self.assertEqual([self.alice.card(card_id)["state"] for card_id in (note, track)], ["done", "done"])

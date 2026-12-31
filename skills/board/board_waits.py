@@ -467,7 +467,7 @@ def reopen(store, body, page=True):
         if page:
             fields["readAt"] = at  # the person's own act is no news to them
         kind = "resume" if data.get("state") == "parked" else "click" if page else "update"
-        said = "Taken out of the backlog" if is_on_ice(data) else "Opened again"
+        said = "Moved out of the backlog" if is_on_ice(data) else "Opened again"
         writes = [{"op": "update", "collection": "streams", "doc_id": card["id"], "data": fields},
                   line(card["id"], "you" if page else "claude", kind, said + ("." if page else ", as you asked."), at, body.get("sid"))]
         if text:

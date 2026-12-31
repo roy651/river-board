@@ -276,8 +276,8 @@ answerKnow = () => ({ entry: whole["%s"].entry }); await saves(); result.after =
 
     def test_a_refusal_at_next_stays_on_the_first_screen(self):
         result = self.one("""
-await click("knowNew"); type(byId("knowSentence"), "Key"); refuseKnow = new Error("Not saved: the sentence looks like it holds a GitHub token. Take it out first"); await click("knowNext"); finish({ wrong: wrong(), names: names(), words: val("knowSentence") });""")
-        self.assertEqual((result["wrong"], result["names"], result["words"]), ("Not saved: the sentence looks like it holds a GitHub token. Take it out first.", ["Next", "Cancel"], "Key"))
+await click("knowNew"); type(byId("knowSentence"), "Key"); refuseKnow = new Error("Not saved: the sentence looks like it holds a GitHub token. Remove it first"); await click("knowNext"); finish({ wrong: wrong(), names: names(), words: val("knowSentence") });""")
+        self.assertEqual((result["wrong"], result["names"], result["words"]), ("Not saved: the sentence looks like it holds a GitHub token. Remove it first.", ["Next", "Cancel"], "Key"))
 
     def test_the_drawers_filter_goes_along_and_a_draft_that_is_gone_is_begun_again(self):
         self.save(title="Another")
@@ -329,8 +329,8 @@ await click("knowNew"); await click("knowCancel"); const result = { empty: [dial
 await click("knowNew"); type(byId("knowSentence"), "Half a sen"); await click("knowCancel"); result.asks = [names(), words("knowDo").includes("Drop what you typed?"), dialog.open]; await click("knowDropYes"); result.double = dialog.open; await click("knowDropNo"); result.on = [names(), val("knowSentence")];
 await escape_(); result.escape = names(); await escape_(); result.twice = [names(), dialog.open]; await cancel(); result.gone = [dialog.open, sessionStorage.getItem(KNOW_TYPED), document.activeElement.id]; await click("knowNew"); result.fresh = val("knowSentence");
 await toRest("Again."); await click("knowkind-rule"); await cancel(); result.sent = sentKnow.map(b => [b.action, b.draft]); finish(result);""")
-        self.assertEqual((result["empty"], result["asks"], result["double"], result["on"]), ([False, 0], [["Go on writing", "Drop it"], True, True], True, [["Next", "Cancel"], "Half a sen"]))
-        self.assertEqual((result["escape"], result["twice"], result["gone"], result["fresh"]), (["Go on writing", "Drop it"], [["Next", "Cancel"], True], [False, "{}", "knowNew"], ""))
+        self.assertEqual((result["empty"], result["asks"], result["double"], result["on"]), ([False, 0], [["Go on writing", "Discard"], True, True], True, [["Next", "Cancel"], "Half a sen"]))
+        self.assertEqual((result["escape"], result["twice"], result["gone"], result["fresh"]), (["Go on writing", "Discard"], [["Next", "Cancel"], True], [False, "{}", "knowNew"], ""))
         self.assertEqual(result["sent"], [["begin", None], ["drop", "b1"]])
 
     def test_what_was_typed_outlives_a_reload_of_the_page(self):

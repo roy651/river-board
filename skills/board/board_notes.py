@@ -50,7 +50,7 @@ def taken_card(card, note_item):
     fields = {  # `theirs`: a block of the sender's words, which no agent sees before the person passed them on (board_passed.py)
         "blocks": [{"t": "h", "v": heading}] + [{"t": "p", "v": part, "theirs": True} for part in paragraphs],
         "summary": sender + "'s note: " + first_line(text, 200),
-        "news": "Taken from " + sender + "'s note.",
+        "news": "Made from " + sender + "'s note.",
         "next": "Read " + sender + "'s note in Summary and decide what to do with it.",
     }
     return {key: value for key, value in fields.items() if not card.get(key)}
@@ -93,7 +93,7 @@ def reply_key(reply):
 
 
 def not_shown(item, seen):
-    """The replies of an item that the page did not show when the person pressed Got it. `seen` is the page's list of keys; None
+    """The replies of an item that the page did not show when the person pressed Read. `seen` is the page's list of keys; None
     from a page before 0.45.0, which cannot say."""
     return [] if not isinstance(seen, list) else [reply for reply in replies_of(item) if reply_key(reply) not in seen]
 
@@ -288,7 +288,7 @@ def line_of(entry, expects):
     if entry.get("answered"):
         return "Answered" + ("" if has_ended(entry, expects) else ", not done yet")
     if entry.get("taken"):
-        return "Read by " + name if expects == "read" else "Taken by " + name + (", not done yet" if expects == "done" else ", no answer yet")
+        return "Read by " + name if expects == "read" else "Made a card by " + name + (", not done yet" if expects == "done" else ", no answer yet")
     return SENT
 
 
