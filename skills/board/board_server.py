@@ -1665,7 +1665,9 @@ def count_team_action(store, action, body, answer):
         return  # the same press once more: it was counted when it came first
     if action == "send-item" and body.get("how") == "self":
         return  # the person sends it another way: the board sends nothing
-    if action == "send-item" and body.get("answer") is True:
+    # A press on Done can send further words and leave the note open (done: None), or go out as a plain reply.
+    further = action == "done" and ("replied" in answer or ("done" in answer and answer["done"] is None))
+    if further or (action == "send-item" and body.get("answer") is True):
         store.tally("rb.team.notes", action="replied")
     elif action in TEAM_NOTES:
         store.tally("rb.team.notes", action=TEAM_NOTES[action])
