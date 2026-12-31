@@ -1,0 +1,193 @@
+"""Tests of files on notes between boards: real boards and a hub on loopback, and a folder that each member has in a home of their own (teamfiles_people.py).
+
+Run from the plugin folder:
+  python3 -m unittest discover -s tests -p test_teamfiles_link_0640.py
+"""
+
+import json
+import re
+import secrets
+import unittest
+
+from test_hub import wait_until
+from test_notes_clear_0550 import SECRET, NotesCase
+from teamfiles_people import LINK, attach, lines_of, make_place, opened, place, press, set_folder, show_folder, stand_ins, sync
+import board_teamfiles
+
+PDF = b"%PDF-1.4\nprices"
+
+
+class FilesCase(NotesCase):
+    def setUp(self):
+        stand_ins(self)
+        super().setUp()
+        self.blake = self.joined("Blake")
+        self.assertEqual(self.hub.command("role", "--name", "Alice", "--admin", "on").returncode, 0)
+        self.until(lambda: self.alice.call("GET", "/api/team")[1]["link"]["admin"])
+
+    def shared(self, *members):
+        """The team has its folder, and these members said where it lies."""
+        folder_id = set_folder(self.alice)
+        for member in members:
+            make_place(member)
+            sync(self.alice, member)
+            self.until(lambda: (self.files(member)["folder"] or {}).get("id") == folder_id)
+            show_folder(member, folder_id)
+        return folder_id
+
+    def files(self, member):
+        return member.call("GET", "/api/team")[1]["files"]
+
+    def sends(self, member, *files, action="send", status=200, **body):
+        """A press on Send in a box that goes to a colleague."""
+        return press(member, "/api/team/" + action, status, **dict({"teamFiles": list(files), "clientId": secrets.token_hex(12)}, **body))
+
+    def note(self, member, text):
+        """(the note's card on this board, its words), once it came."""
+        found = lambda: next(((card, item["blocks"][0]["v"]) for card, item in self.docs(member, "items").items() if card.startswith("note-") and item["blocks"][0]["v"].startswith(text)), None)
+        self.assertTrue(wait_until(found, 10))
+        return found()
+
+
+class NoteTest(FilesCase):
+    def test_a_file_goes_out_with_a_note_and_opens_on_the_other_side(self):
+        self.shared(self.blake)
+        self.sends(self.alice, attach(self.alice, "prices.pdf", PDF), to=["blake"], text="Here are the new prices.", card="w12", first=True, expects="answer", inTeam=self.key())
+        card, words = self.note(self.blake, "Here are")
+        line, = lines_of(words)
+        self.assertEqual(words, "Here are the new prices.\n\n" + line)
+        month = board_teamfiles.Pointer(line).month
+        self.assertEqual((place(self.alice) / month / "prices.pdf").read_bytes(), PDF)
+        look = lambda: press(self.blake, "look", lines=[line])["lines"][line]
+        self.assertEqual((look()["state"], look()["seen"]), ("missing", False))
+        press(self.blake, "open", 404, line=line)
+        sync(self.alice, self.blake)
+        self.assertEqual(look()["state"], "here")
+        self.assertEqual(opened(self.blake), [])
+        press(self.blake, "open", line=line)
+        press(self.blake, "show", line=line)
+        self.assertEqual(opened(self.blake)[0], str(place(self.blake) / month / "prices.pdf"))
+        self.assertIn(opened(self.blake)[-1], (str(place(self.blake) / month / "prices.pdf"), str(place(self.blake) / month)))
+        # An answer takes a file along too, and comes to the card.
+        self.sends(self.blake, attach(self.blake, "mine.xlsx", b"PK\x03\x04"), action="done", card=card, text="With mine.", inbox=True, to=["alice"])
+        self.until(lambda: any(lines_of(line) for line in self.lines() if line.startswith("With mine.")))
+
+    def key(self):
+        return self.alice.call("GET", "/api/team")[1]["link"]["key"]
+
+    def test_no_place_on_a_computer_leaves_it(self):
+        self.shared(self.blake)
+        self.sends(self.alice, attach(self.alice, "prices.pdf", PDF), to=["blake"], text="Here.", card="w12", first=True, inTeam=self.key())
+        self.note(self.blake, "Here.")
+        kept = b"".join(path.read_bytes() for path in self.hub.root.rglob("*") if path.is_file())
+        theirs = b"".join(path.read_bytes() for path in self.blake.board_dir.rglob("*") if path.is_file())
+        own = b"".join(path.read_bytes() for path in self.alice.board_dir.rglob("*") if path.is_file())
+        for home, read in ((self.alice.home, kept + theirs + own), (self.blake.home, kept + own + theirs)):
+            self.assertNotIn(home.name.encode(), read)
+        for member in (self.alice, self.blake):  # nor does a program with the board's token hear it
+            self.assertNotIn(member.home.name, json.dumps(member.call("GET", "/api/team")[1]))
+
+    def test_only_a_press_on_the_page_reaches_the_files(self):
+        folder_id = self.shared()
+        for act, body in (("look", {"lines": []}), ("where", {}), ("find", {"id": folder_id}), ("choose", {"new": True}), ("set", {}), ("open", {}), ("show", {}), ("folder", {"id": folder_id})):
+            press(self.alice, act, 403, origin=False, **body)
+            press(self.alice, act, 403, page=False, **body)
+        press(self.alice, "/api/team/send", 403, origin=False, teamFiles=[attach(self.alice, "a.pdf", PDF)], to=["blake"], text="x")
+        self.assertEqual([path.name for path in place(self.alice).iterdir()], [board_teamfiles.MARKER])
+
+    def test_an_agent_s_line_is_no_file(self):
+        self.shared(self.blake)
+        line = board_teamfiles.pointer_line("team files", "2026-12", "prices.pdf", 5, "0" * 16, "1" * 16)
+        self.team(self.alice, "send", to=["blake"], text="Look.\n" + line, card="w12", fyi=True)
+        words = self.note(self.blake, "Look.")[1]
+        self.assertEqual((lines_of(words), "File, not attached: team files" in words), ([], True))
+
+
+class RefusedTest(FilesCase):
+    def test_what_is_refused_copies_and_sends_nothing(self):
+        good = attach(self.alice, "a.pdf", PDF)
+        note = dict(to=["blake"], card="w12", first=True, inTeam=self.alice.call("GET", "/api/team")[1]["link"]["key"])
+        self.assertIn("no folder", self.sends(self.alice, good, status=409, text="x", **note)["error"])
+        self.shared()
+        self.assertIn("program", self.sends(self.alice, good, attach(self.alice, "setup.exe", b"MZ"), status=409, text="x", **note)["error"])
+        self.assertTrue(self.sends(self.alice, good, status=409, text="The token is " + SECRET, **note)["held"])
+        self.assertEqual([path.name for path in place(self.alice).iterdir()], [board_teamfiles.MARKER])
+        self.assertEqual((self.lines(), self.docs(self.blake, "items")), ([], {}))
+        place(self.alice).rename(place(self.alice, "away"))
+        self.assertIn("not on this computer", self.sends(self.alice, good, status=409, text="x", **note)["error"])
+        self.assertEqual(self.lines(), [])
+
+    def test_a_press_that_comes_again_sends_and_copies_once(self):
+        self.shared(self.blake)
+        file, press_id = attach(self.alice, "a.pdf", PDF), secrets.token_hex(12)
+        for _ in range(2):
+            self.sends(self.alice, file, to=["blake"], text="Once.", card="w12", first=True, clientId=press_id, inTeam=self.alice.call("GET", "/api/team")[1]["link"]["key"])
+        self.note(self.blake, "Once.")
+        self.assertEqual(len([path for path in place(self.alice).rglob("*.pdf")]), 1)
+        self.assertEqual(len(self.lines()), 1)
+
+
+class FolderTest(FilesCase):
+    def test_an_admin_alone_sets_the_folder_and_every_board_hears_of_it(self):
+        self.assertEqual({key: self.files(self.blake)[key] for key in ("can", "folder", "before", "mapped")}, {"can": True, "folder": None, "before": [], "mapped": []})
+        make_place(self.blake)
+        press(self.blake, "choose", new=True, typed=str(place(self.blake)))
+        press(self.blake, "set", 403, path=str(place(self.blake)), link=LINK)
+        folder_id = self.shared()
+        self.until(lambda: self.files(self.blake)["folder"])
+        self.assertEqual({key: self.files(self.blake)["folder"][key] for key in ("id", "name", "link", "by")}, {"id": folder_id, "name": "team files", "link": LINK, "by": "Alice"})
+        self.assertEqual((self.files(self.alice)["mapped"], self.files(self.blake)["mapped"]), ([folder_id], []))
+        # It is there after a start, and gone from the page with the team.
+        self.restarted(self.alice)
+        self.until(lambda: self.alice.team_state() == "connected")
+        self.assertEqual(self.files(self.alice)["mapped"], [folder_id])
+        self.team(self.blake, "leave")
+        self.until(lambda: self.blake.team_state() == "not joined")
+        self.assertNotIn("files", self.blake.call("GET", "/api/team")[1])
+
+    def test_the_hub_takes_no_folder_that_looks_like_a_place(self):
+        token = json.loads((self.alice.board_dir / "team.json").read_text())["token"]
+        good = {"id": "0123456789abcdef", "name": "team files", "link": LINK}
+        set_to = lambda folder: self.hub.call("POST", "/api/team", {"folder": folder}, token=token)
+        for wrong in ({"name": "/Users/alice/Box"}, {"name": "C:\\Box"}, {"name": ""}, {"name": ".."}, {"name": "a\nb"}, {"name": "n" * 81}, {"link": "http://box.example"}, {"link": "javascript:alert(1)"}, {"link": "file:///x"}, {"id": "x"}, {"path": "/x"}):
+            self.assertEqual(set_to(dict(good, **wrong))[0], 400, wrong)
+        self.assertEqual(set_to("x")[0], 400)
+        self.assertEqual(set_to(good)[0], 200)
+        blake = json.loads((self.blake.board_dir / "team.json").read_text())["token"]
+        self.assertEqual(self.hub.call("POST", "/api/team", {"folder": None}, token=blake)[0], 403)
+
+    def test_a_folder_of_before_keeps_its_meaning(self):
+        self.shared(self.blake)
+        key = self.alice.call("GET", "/api/team")[1]["link"]["key"]
+        self.sends(self.alice, attach(self.alice, "a.pdf", PDF), to=["blake"], text="Old.", card="w12", first=True, inTeam=key)
+        line, = lines_of(self.note(self.blake, "Old.")[1])
+        sync(self.alice, self.blake)
+        new = set_folder(self.alice, "web shop files")
+        self.until(lambda: (self.files(self.blake)["folder"] or {}).get("id") == new)
+        files = self.files(self.blake)
+        self.assertEqual(([one["name"] for one in files["before"]], files["before"][0]["endedBy"], files["mapped"]), (["team files"], "Alice", [files["before"][0]["id"]]))
+        self.assertEqual(press(self.blake, "look", lines=[line])["lines"][line]["state"], "here")
+        press(self.blake, "open", line=line)
+        # Back to the first one: it has its id still, and is no folder of before.
+        first = set_folder(self.alice, "team files")
+        self.assertEqual(([one["name"] for one in self.files(self.alice)["before"]], first), (["web shop files"], files["before"][0]["id"]))
+
+
+class OlderHubTest(FilesCase):
+    def test_an_older_server_is_named(self):
+        """A hub that keeps no folder sends none in its team.json."""
+        self.until(lambda: self.files(self.alice)["can"])
+        self.alice.stop()
+        path = self.alice.board_dir / "data" / "team_cache.json"
+        cache = json.loads(path.read_text())
+        self.hub.stop()
+        path.write_text(json.dumps(dict(cache, folder=None)))
+        self.alice.start()
+        self.assertFalse(self.files(self.alice)["can"])
+        make_place(self.alice)
+        press(self.alice, "choose", new=True, typed=str(place(self.alice)))
+        self.assertTrue(re.search(r"older than \d", press(self.alice, "set", 409, path=str(place(self.alice)), link=LINK)["error"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

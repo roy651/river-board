@@ -13,7 +13,8 @@ goes wherever the words go, also through an older server and to an older board, 
 A pointer comes from somebody else and can say anything. So:
 - it has exactly one form (POINTER): a month and a name, and the name is one that `safe_name` leaves as it is. There is no way to write a path that leads up or out;
 - the folder is opened, its id is read, and the month and the file are opened from there without following a link (`Opened`). What was opened is asked where it lies, and
-  has to be the very file that the pointer names, in the folder. On Windows, where a file cannot be opened from a folder, the last step alone decides;
+  has to be the very file that the pointer names, in the folder. On Windows, where a file cannot be opened from a folder, both folders are held so that
+  nobody can put others in their place;
 - the kind of a file is that of its ending (`kind_of`), and Open looks at the first bytes too. Open gives documents of a closed list to the computer's own program for
   them. Anything else has only Show in Finder, and a program, a script or a shortcut has nothing;
 - only the person's press on the page opens or sends a file. No agent adds one to a note: a line in this form that no press made is made plain (`plain`).
@@ -204,17 +205,44 @@ def is_link(info):
     return stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0) in (0xA0000003, 0xA000000C)
 
 
+WINDOWS_WRITE, WINDOWS_READ_WRITE, WINDOWS_CREATE_NEW, WINDOWS_THE_LINK_ITSELF = 0x40000000, 0x1 | 0x2, 1, 0x00200000
+
+
+def windows_open(path, access, how, flags):
+    """A file or a folder on Windows, opened itself when it is a link, and so that nobody can rename or delete it until it is closed."""
+    handle = board_platform.kernel32().CreateFileW(str(path), access, WINDOWS_READ_WRITE, None, how, flags | WINDOWS_THE_LINK_ITSELF, None)
+    if handle in (None, board_platform.INVALID_HANDLE_VALUE):
+        code = board_platform.last_error()
+        raise FileExistsError(17, "it is there", str(path)) if code in (80, 183) else OSError(None, "Windows error " + str(code), str(path), code)
+    return handle
+
+
+@contextlib.contextmanager
+def windows_held(folder):
+    """Keeps a folder on Windows where it is, so that no other one takes its place, and refuses one that is a link."""
+    handle = windows_open(folder, board_platform.GENERIC_READ, board_platform.OPEN_EXISTING, board_platform.FILE_FLAG_BACKUP_SEMANTICS)
+    try:
+        info = os.lstat(folder)
+        if is_link(info) or not stat.S_ISDIR(info.st_mode):
+            raise NotADirectoryError(20, "not a folder", str(folder))
+        yield folder
+    finally:
+        board_platform.kernel32().CloseHandle(handle)
+
+
 class Opened:
     """The team's folder, held open while something is done in it. `folder_id`: the id its MARKER has to have, None to take any."""
 
     def __init__(self, path, folder_id=None):
-        self.path, self.handle, self.is_held = Path(path), None, os.open in os.supports_dir_fd
+        self.path, self.handle, self.held, self.listed, self.is_held = Path(path), None, None, {}, os.open in os.supports_dir_fd
         try:
             if self.is_held:
                 self.handle = os.open(self.path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
                 self.real = place_of(self.handle, self.path)
-            elif is_link(os.lstat(self.path)):
-                raise Away()
+            else:
+                held = windows_held(self.path)
+                held.__enter__()
+                self.held = held
             self.id = self.read_marker()
         except OSError:
             self.close()
@@ -236,6 +264,9 @@ class Opened:
         if self.handle is not None:
             os.close(self.handle)
             self.handle = None
+        if self.held is not None:
+            held, self.held = self.held, None
+            held.__exit__(None, None, None)
 
     def read_marker(self):
         """The id in the folder's MARKER, or None when it has no such file."""
@@ -256,7 +287,7 @@ class Opened:
         """Puts the MARKER into a folder that has none."""
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         try:
-            handle = os.open(MARKER, flags, 0o666, dir_fd=self.handle) if self.is_held else os.open(self.path / MARKER, flags, 0o666)
+            handle = os.open(MARKER, flags, 0o666, dir_fd=self.handle) if self.is_held else windows_new_file(self.path / MARKER)
         except FileExistsError:
             raise Refused(409, "The folder has a file with the name " + MARKER + " that River Board did not write. Choose another folder.")
         except OSError:
@@ -272,10 +303,8 @@ class Opened:
             if make:
                 with contextlib.suppress(FileExistsError):
                     os.mkdir(path)
-            info = os.lstat(path)
-            if is_link(info) or not stat.S_ISDIR(info.st_mode):
-                raise Refused(403, NOT_THIS_KIND)
-            yield path
+            with windows_held(path):
+                yield path
             return
         if make:
             with contextlib.suppress(FileExistsError):
@@ -298,6 +327,8 @@ class Opened:
 
     def look(self, pointer):
         """What the system says of the file, without opening it. NotThere when it is none, or a link."""
+        if pointer.name not in self.names(pointer.month):  # the disk would also find it by another letter case, or by Windows' short name
+            raise NotThere()
         try:
             with self.month(pointer.month) as folder:
                 info = os.stat(pointer.name, dir_fd=folder, follow_symlinks=False) if self.is_held else os.lstat(folder / pointer.name)
@@ -327,21 +358,31 @@ class Opened:
             yield file, real
 
     def names(self, month):
-        """The names in a month's folder, as a disk that does not tell upper from lower case has them."""
-        with self.month(month, make=True) as folder:
-            return {unicodedata.normalize("NFC", name).casefold() for name in os.listdir(folder)}
+        """The names in a month's folder, as they were at the first look."""
+        if month not in self.listed:
+            try:
+                with self.month(month) as folder:
+                    self.listed[month] = {unicodedata.normalize("NFC", name) for name in os.listdir(folder)}
+            except OSError:
+                self.listed[month] = set()
+        return self.listed[month]
 
     def new_file(self, month, name):
         """A new file, open for writing. FileExistsError when there is one."""
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
         with self.month(month, make=True) as folder:
-            handle = os.open(name, flags, 0o666, dir_fd=folder) if self.is_held else os.open(folder / name, flags, 0o666)
+            handle = os.open(name, flags, 0o666, dir_fd=folder) if self.is_held else windows_new_file(folder / name)
         try:
             self.lies_here(handle, month, name)
         except BaseException:
             os.close(handle)
             raise
         return open(handle, "wb")
+
+
+def windows_new_file(path):
+    import msvcrt
+    return msvcrt.open_osfhandle(windows_open(path, board_platform.GENERIC_READ | WINDOWS_WRITE, WINDOWS_CREATE_NEW, 0x80), os.O_BINARY)
 
 
 def checksum(file):
@@ -410,7 +451,7 @@ def places():
     """Where the programs that share folders show them. RIVER_BOARD_FOLDER_PLACES names others, for a folder somewhere else and for the tests."""
     named = os.environ.get("RIVER_BOARD_FOLDER_PLACES")
     if named is not None:
-        return [Path(place) for place in named.split(os.pathsep) if place]
+        return [Path(place).expanduser() for place in named.split(os.pathsep) if place]
     home = Path.home()
     if board_platform.windows():
         named = [os.environ.get(name) for name in ("OneDrive", "OneDriveCommercial", "OneDriveConsumer")]
@@ -840,7 +881,7 @@ def copy_in(opened, folder, source, name):
     with open(source, "rb") as file:
         content = checksum(file)
     stem, dot, ending = name.rpartition(".") if "." in name else (name, "", "")
-    there, number = opened.names(month), 1
+    there, number = {name.casefold() for name in opened.names(month)}, 1  # another computer's disk may not tell upper from lower case
     while True:
         called = name if number == 1 else stem + " (" + str(number) + ")" + dot + ending
         number += 1

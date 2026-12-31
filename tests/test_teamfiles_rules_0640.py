@@ -260,23 +260,15 @@ class WaysOutTest(FolderCase):
             self.assertIsInstance(self.why("show", line=line), str)
         self.assertEqual(self.showed, [])
 
-    def test_a_link_that_comes_after_the_check_is_found_where_the_file_lies(self):
-        """Windows opens by the path alone, so there the place of what was opened decides. Here with that way on every system."""
-        line, checked = self.lies("private.pdf"), []
-        if not WINDOWS:
-            self.skipTest("only Windows opens a file by its path")
-        month = teamfiles.Opened.month
-
-        @teamfiles.contextlib.contextmanager
-        def swapped(folder, name, make=False):
-            with month(folder, name, make) as path:
-                checked.append(name)
-                (self.shared / name).rename(self.base / ("away" + str(len(checked))))
-                subprocess.run(["cmd", "/c", "mklink", "/J", str(self.shared / name), str(self.outside)], check=True, stdout=subprocess.DEVNULL)
-                yield path
-        with mock.patch.object(teamfiles.Opened, "month", swapped):
-            self.assertIsInstance(self.why("open", line=line), str)
-        self.assertEqual((self.started, checked), ([], ["2026-12"]))
+    @unittest.skipUnless(WINDOWS, "the test before is the one for the other systems")
+    def test_nobody_puts_another_folder_in_the_place_of_one_in_use(self):
+        """Windows opens a file by its path alone, so the folders stay where they are meanwhile."""
+        self.lies("private.pdf")
+        with teamfiles.Opened(self.shared, TEAM) as opened, opened.month("2026-12"):
+            for folder in (self.shared / "2026-12", self.shared):
+                with self.assertRaises(PermissionError):
+                    folder.rename(self.base / "away")
+        (self.shared / "2026-12").rename(self.base / "away")
 
     def test_a_file_swapped_while_it_is_read_does_not_open(self):
         line, says = self.lies("prices.pdf"), teamfiles.is_what_it_says

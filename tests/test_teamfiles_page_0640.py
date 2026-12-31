@@ -1,0 +1,167 @@
+"""Tests of files on notes on the page: real boards and a hub, their pages in one headless Chrome, driven with a real mouse. The ways through asking for a folder, setting it, showing where it
+lies, sending a file, and what the other side sees while it cannot open it.
+
+Run from the plugin folder:
+  python3 -m unittest discover -s tests -p test_teamfiles_page_0640.py
+"""
+
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from disc_people import Person
+from test_board import CHROME
+from test_teamfiles_link_0640 import PDF, FilesCase
+from test_watch import Browser
+from teamfiles_people import attach, make_place, opened, place, sync
+
+ROWS = '[...document.querySelectorAll(".teamfile")].filter(e => e.getClientRects().length)'
+
+
+class OnePerson(Person):
+    """The page of a member, in the one browser of the test."""
+
+    def __init__(self, case, member, name, width=1280, height=900):
+        self.case, self.member, self.name, self.browser = case, member, name, case.browser
+        self.browser.let_in(member.info["port"], member.info["token"])
+        self.page = self.browser.open("about:blank")
+        self.browser.send("Page.enable", self.page)
+        self.size(width, height)
+        self.go()
+
+    def front(self):
+        self.browser.send("Page.bringToFront", self.page)
+        return self
+
+    def says(self, words):
+        self.until("document.body.innerText.includes(" + json.dumps(words) + ")")
+
+    def choose_file(self, box, name, data=PDF):
+        """What the browser's own window for choosing a file gives."""
+        self.until("document.getElementById('attach-" + box + "')")
+        self.run("const input = document.getElementById('attach-" + box + "'), files = new DataTransfer(); files.items.add(new File([new Uint8Array(" + json.dumps(list(data)) + ")], " + json.dumps(name) + ")); input.files = files.files; input.dispatchEvent(new Event('change'));")
+
+    def write_to(self, card, who, words):
+        """Opens the card, chooses the colleague for its box, and types."""
+        self.until("state.streams.some(s => s.id === '%s')" % card)
+        self.run("const s = state.streams.find(one => one.id === '%s'); openCard(s); chooseWho(boxOf(s), boxPeople(s, boxOf(s)).find(p => p.name === '%s')); render();" % (card, who))
+        self.click("#ask-" + card)
+        self.type(words)
+
+
+@unittest.skipUnless(CHROME, "needs Chrome to run the whole page")
+class PageCase(FilesCase):
+    def setUp(self):
+        super().setUp()
+        profile = Path(tempfile.mkdtemp(prefix="board-files-page-"))
+        self.browser = Browser(profile)
+        self.addCleanup(shutil.rmtree, profile, ignore_errors=True)
+        self.addCleanup(self.browser.close)
+        self.write(self.blake, "streams", "w21", no=21, title="New prices for spring", state="idle")
+
+    def page(self, member, name, **how):
+        return OnePerson(self, member, name, **how)
+
+    def arrived_card(self, page, words):
+        """Goes to the note with these words in the inbox."""
+        page.front().until("state.items.some(i => i.askedBy === 'team' && JSON.stringify(i.blocks || []).includes(" + json.dumps(words) + "))")
+        page.run("if (teamOn) showTeamPage(false); const item = state.items.find(i => i.askedBy === 'team' && JSON.stringify(i.blocks || []).includes(" + json.dumps(words) + ")); openCard(state.streams.find(s => s.id === item.stream));")
+
+
+class StoryTest(PageCase):
+    def test_from_no_folder_to_an_open_file(self):
+        make_place(self.blake)
+        shared = make_place(self.alice)
+        b = self.page(self.blake, "blake")
+        b.write_to("w21", "Alice", "Here are the new prices.")
+        b.click("#clip-ask-w21")
+        b.says("Your team has no folder for files yet")
+        self.assertEqual(b.run("return document.querySelector('#attach-ask-w21')"), None)
+        b.press("Ask Alice")
+        b.says("You asked Alice for a folder at")
+
+        # Alice gets the question, and the folder is set with the computer's own window.
+        a = self.page(self.alice, "alice")
+        self.arrived_card(a, "Can you set up a folder")
+        (self.alice.home / "chosen").write_text(str(shared) + "\n")
+        a.press("Set up the folder")
+        a.press("Choose the folder...")
+        a.says("Only you see this line.")
+        a.click("#folderLink")
+        a.type("https://box.example/s/team-files")
+        a.press("Save")
+        a.says("ready")
+        sync(self.alice, self.blake)
+
+        # Blake hears of it, shows where it lies, adds the file and sends it.
+        b.front().says("Alice set up the folder")
+        b.press("Add a file")
+        b.says("River Board found it by itself.")
+        self.assertIn(str(place(self.blake)), b.run("return document.querySelector('.tfplace').textContent"))
+        b.press("Yes, this one")
+        b.choose_file("ask-w21", "prices.pdf")
+        b.says("Only Alice gets the note.")
+        self.assertEqual(list(place(self.blake).rglob("*.pdf")), [])  # nothing goes there before Send
+        b.click("#send-w21")
+        self.until(lambda: list(place(self.blake).rglob("prices.pdf")))
+        b.click("#tab-talk-w21")
+        b.until(ROWS + ".some(e => e.textContent.includes('prices.pdf') && e.textContent.includes('Open'))")
+        self.assertEqual(b.run("return document.getElementById('ask-w21').value"), "")
+
+        # On her side it is not there yet, then it is, and it opens with her press alone.
+        self.arrived_card(a, "Here are the new prices")
+        a.says("Not on your computer yet.")
+        sync(self.alice, self.blake)
+        self.assertEqual(opened(self.alice), [])
+        a.press("Look again")
+        a.press("Open")
+        self.until(lambda: opened(self.alice))
+        self.assertEqual(opened(self.alice), [str(next(shared.rglob("prices.pdf")))])
+        self.assertNotIn("sum ", a.run("return document.querySelector('.teamfiles').closest('.item').innerText"))
+
+    def test_a_file_that_is_there_and_one_that_is_gone(self):
+        self.shared(self.blake)
+        self.sends(self.alice, attach(self.alice, "prices.pdf", PDF), attach(self.alice, "list.zip", b"PK\x05\x06"), to=["blake"], text="Two files.", card="w12", first=True, inTeam=self.alice.call("GET", "/api/team")[1]["link"]["key"])
+        sync(self.alice, self.blake)
+        b = self.page(self.blake, "blake")
+        self.arrived_card(b, "Two files.")
+        b.until(ROWS + ".length >= 2 && document.body.innerText.includes('Open')")
+        labels = b.run("return " + ROWS + ".slice(0, 2).map(e => [...e.querySelectorAll('button')].map(x => x.textContent))")
+        self.assertEqual(labels[0], ["Open"])
+        self.assertRegex(labels[1][0], "^Show ")
+        # Somebody deletes it: it says so, and Blake asks for it.
+        next(place(self.blake).rglob("prices.pdf")).unlink()
+        b.press("Open")
+        b.says("It is not in the folder any more.")
+        b.press("Ask Alice for it")
+        self.until(lambda: any("Can you send it again?" in line for line in self.lines()))
+
+
+class UnmappedTest(PageCase):
+    def test_what_a_file_shows_before_the_folder_is_shown(self):
+        folder_id = self.shared()
+        self.until(lambda: self.files(self.blake)["folder"])
+        self.sends(self.alice, attach(self.alice, "prices.pdf", PDF), to=["blake"], text="Here.", card="w12", first=True, inTeam=self.alice.call("GET", "/api/team")[1]["link"]["key"])
+        b = self.page(self.blake, "blake")
+        self.arrived_card(b, "Here.")
+        b.says("You cannot open it yet.")
+        self.assertFalse(b.run("return " + ROWS + ".some(e => [...e.querySelectorAll('button')].some(x => x.textContent === 'Open'))"))
+        b.press("I do not have this folder")
+        self.assertEqual(b.run("const a = document.querySelector('.tflink'); return [a.href, a.rel, a.target]"), ["https://box.example/s/team-files", "noopener noreferrer", "_blank"])
+        # The wrong folder is refused, and the right one, chosen in the computer's window, counts.
+        make_place(self.blake)
+        (self.blake.home / "chosen").write_text(str(place(self.blake)))
+        b.press("Choose the folder...")
+        b.says("is not on this computer yet")
+        sync(self.alice, self.blake)
+        b.press("Choose the folder...")
+        b.press("Yes, this one")
+        b.press("Open")
+        self.until(lambda: opened(self.blake))
+        self.assertEqual(self.files(self.blake)["mapped"], [folder_id])
+
+
+if __name__ == "__main__":
+    unittest.main()

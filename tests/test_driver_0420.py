@@ -32,6 +32,7 @@ import board_phone
 import board_server
 import board_share
 import board_team
+import board_teamfiles
 from acp_client import AcpClient
 
 TESTS = Path(__file__).resolve().parent
@@ -79,6 +80,7 @@ class DriverTest(BoardTest):
         self.server.token, self.server.version, self.server.project = "token", board_server.plugin_version(), self.project
         self.server.team = board_team.TeamLink(self.store, folder, lambda: 0)
         self.store.driver = board_driver.Driver(self.store, folder, self.project)
+        self.server.team_files = board_teamfiles.Folders(self.server.team, self.store.driver.trust, folder / "attachments")
         board_server.write_server_file(folder / "server.json", self.server.server_port, "token")
         self.info = {"port": self.server.server_port, "token": "token"}
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
