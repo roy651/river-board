@@ -1,4 +1,4 @@
-"""Tests of "Mark this card done" (board_close.py): what closes with a card, what the page asks first, the cards without the button, a
+"""Tests of "Mark as done" (board_close.py): what closes with a card, what the page asks first, the cards without the button, a
 turn of the fake Bob that is ended, and the button in the whole page in headless Chrome.
 
 Run from the plugin folder:
@@ -463,7 +463,7 @@ class PageTest(unittest.TestCase):
     ASKS = ["2 questions are open on it, and they close with it.", "W82 waits on this and goes on."]
     STUB = """
 let answers = []; window.board.closeCard = async (body) => { calls.push(["close", body]); const a = answers.shift() || { stay: [] }; if (a.error) throw new Error(a.error); return Object.assign({ card: body.card }, a); }; window.board.ice = record("ice", {}); window.board.team.stopWaiting = record("stopWaiting", {}); window.board.reopen = record("reopen", {}); render();
-const LABEL = "Mark this card done", menu = (id) => byId("actionsmenu-" + id), form = (id) => byId("panel-" + id);
+const LABEL = "Mark as done", menu = (id) => byId("actionsmenu-" + id), form = (id) => byId("panel-" + id);
 const press = async (id) => { if (!expanded[id] && !splitShown()) { byId("head-" + id).click(); await wait(30); } byId("actions-" + id).click(); await wait(20); button(menu(id), LABEL).click(); await wait(50); };
 """
 
@@ -479,7 +479,7 @@ const press = async (id) => { if (!expanded[id] && !splitShown()) { byId("head-"
         result = self.probe(self.board(cards, [item("q", "you"), READ_ASK]), """
 byId("archiveFold").open = byId("iceFold").open = true; for (const s of state.streams) expanded[s.id] = true; render();
 const has = {}, others = {}; for (const s of state.streams) { const found = menu(s.id) ? buttons(menu(s.id)) : []; has[s.id] = found.includes(LABEL); others[s.id] = found; }
-window.board.closeCard = undefined; render(); finish({ has, others, older: buttons(menu("idle")).includes(LABEL), note: buttons(byId("notebar-note-n2")).some(t => t.startsWith("Done, tell ")) });""")
+window.board.closeCard = undefined; render(); finish({ has, others, older: buttons(menu("idle")).includes(LABEL), note: buttons(byId("notebar-note-n2")).some(t => t.startsWith("Mark as done, tell ")) });""")
         self.assertEqual(sorted(card_id for card_id, found in result["has"].items() if found), ["blk", "idle", "park", "rep", "run", "you"])
         offered = {"done": "Open again...", "arch": "Open again...", "ice": "Take it out of the backlog", "track-card-a": "Stop tracking", "track-n3": "Stop waiting"}
         self.assertEqual({card_id: label in result["others"][card_id] for card_id, label in offered.items()}, dict.fromkeys(offered, True))
@@ -498,7 +498,7 @@ finish(result);"""
         fixture = self.board([card("w1", 1, "idle"), card("w2", 2, "you")])
         result = self.probe(fixture, script)
         self.assertEqual((result["said"], result["asked"]), ("W1 is done. Under it, W1.1, W1.2 stay.", False))
-        self.assertEqual(result["form"], ["Mark this card done" + "".join(self.ASKS) + "Yes, close itLeave it", ["Yes, close it", "Leave it"], "closeleave-w2"])
+        self.assertEqual(result["form"], ["Mark as done" + "".join(self.ASKS) + "Yes, close itLeave it", ["Yes, close it", "Leave it"], "closeleave-w2"])
         self.assertEqual((result["left"], result["again"], result["closed"]), ([False, "actions-w2"], True, [False, "W2 is done."]))
         self.assertEqual(result["refused"], "Not saved: W2 waits for your Read, which closes it.")
         self.assertEqual([c[1].get("sure") for c in result["calls"] if c[0] == "close"], [None, None, None, ["a"], ["a", "b"], None])

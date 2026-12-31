@@ -50,25 +50,24 @@ class AskCardTest(NotesCase):
         self.arrived(blake, note)
         self.team(blake, "reply", card="note-" + note, text="0.55")
         self.answered(note)
-        # Written back to, it waits again.
-        self.team(self.alice, "writeback", card=card_id, item="reply-" + note, text="And on the other one?", waits=True, seen=self.seen(note))
-        self.assertEqual((self.alice.card(card_id)["state"], self.wait(note)["status"]), ("idle", "waiting"))
-        # Stop waiting ends it, but not while the agent has something to do on it.
+        # Read ends it, but not while the agent has something to do on it.
         self.write(self.alice, "items", "q1", stream=card_id, kind="question", askedBy="you", title="Look at it", reply="Look at it", status="answered", order=1)
-        self.team(self.alice, "stopwaiting", card=card_id, item="reply-" + note)
+        self.team(self.alice, "done", card=card_id, item="reply-" + note, seen=self.seen(note))
         self.assertEqual((self.wait(note)["status"], self.alice.card(card_id)["state"]), ("closed", "idle"))
 
-    def test_stop_waiting_ends_it_and_a_late_answer_links_to_it(self):
+    def test_stop_waiting_ends_it_and_a_late_answer_brings_it_back(self):
         blake = self.joined("Blake")
         note, card_id = self.asks()
         self.arrived(blake, note)
         self.team(self.alice, "stopwaiting", card=card_id, item="reply-" + note)
         self.assertEqual(self.alice.card(card_id)["state"], "done")
         self.team(blake, "reply", card="note-" + note, text="Sorry, 0.55.")
-        self.until(lambda: "reply-" + note in self.docs(self.alice, "streams"))
-        self.assertEqual(self.alice.card("reply-" + note)["team"], {"noteId": note, "role": "answers", "passedOn": None, "sentFrom": card_id})
+        self.answered(note)
+        self.assertEqual((self.alice.card(card_id)["state"], self.wait(note)["stream"], "reply-" + note in self.docs(self.alice, "streams")), ("you", card_id, False))
+        self.team(self.alice, "done", card=card_id, item="reply-" + note, seen=self.seen(note))
+        self.assertEqual(self.alice.card(card_id)["state"], "done")
 
-    def test_a_note_from_a_finished_card_and_an_answer_to_one_say_which_it_was(self):
+    def test_a_note_from_a_finished_card_says_which_it_was_and_an_answer_to_one_brings_it_back(self):
         blake = self.joined("Blake")
         self.write(self.alice, "streams", "w13", no=13, title="Release", state="done", owner="beta", area="Lab")
         note, card_id = self.asks(card="w13")
@@ -80,8 +79,8 @@ class AskCardTest(NotesCase):
         self.arrived(blake, first)
         self.write(self.alice, "streams", "w12", op="update", state="done")
         self.team(blake, "reply", card="note-" + first, text="Yes.")
-        self.until(lambda: "reply-" + first in self.docs(self.alice, "streams"))
-        self.assertEqual(self.alice.card("reply-" + first)["team"]["sentFrom"], "w12")
+        self.answered(first)
+        self.assertEqual((self.wait(first)["stream"], self.alice.card("w12")["state"]), ("w12", "you"))
 
     def test_a_word_to_one_of_them_leaves_the_answer_of_the_other_unread(self):
         """Avery answered, Blake did not. Alice asks Blake again: Avery's answer still waits for her, and Blake's comes beside it."""
@@ -91,10 +90,10 @@ class AskCardTest(NotesCase):
         self.team(avery, "reply", card="note-" + note, text="Yes.")
         self.answered(note)
         # Also from a page that says that she saw it.
-        again = self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Blake, are you there?", to=["blake"], waits=True, seen=self.seen(note))
+        again = self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Blake, are you there?", to=["blake"], seen=self.seen(note))
         self.assertEqual((self.wait(note)["status"], [reply["text"] for reply in self.wait(note)["replies"]], again["left"]), ("open", ["Yes."], 1))
-        self.arrived(blake, again["note"])
-        self.team(blake, "reply", card="note-" + again["note"], text="Now I am.")
+        self.until(lambda: any(line["text"] == "Blake, are you there?" for line in self.docs(blake, "talk").values()))
+        self.team(blake, "reply", card="note-" + note, text="Now I am.")
         self.assertEqual([reply["text"] for reply in self.answered(note, 2)["replies"]], ["Yes.", "Now I am."])
         # Written back to, Avery's is read, and Blake's stays.
         self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Thanks", to=["avery"], waits=False, seen=self.seen(note))

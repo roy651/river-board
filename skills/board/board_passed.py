@@ -64,6 +64,8 @@ class View:
             data = data if seen is waited["blockedBy"] else dict(data, waited=dict(waited, blockedBy=seen))
         if data.get("askedBy") != "team" or not isinstance(data.get("by"), dict):
             return data
+        if "undo" in data or "received" in data:  # of a note the person added to a card (board_conversations.add): the note's own card and its words stand in it
+            data = {key: value for key, value in data.items() if key not in ("undo", "received")}
         if item_id.startswith("reply-left-"):  # the board's own words, but for the title of a card in its text, before 0.55.0
             return {key: value for key, value in data.items() if key != "blocks"}
         replies = [reply for reply in data.get("replies") or [] if isinstance(reply, dict)]

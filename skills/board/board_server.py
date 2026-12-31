@@ -138,7 +138,7 @@ STAND_IN = """
 
   // What a person's press waits for ends after WAIT_MS without an answer, so that their button comes back. A press has an id,
   // so the same one again writes nothing twice. Explain, and what asks the hub first, may take longer.
-  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "close", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/takeandsend", "team/done", "team/writeback", "team/passon", "shared/list", "shared/read", "shared/mark", "shared/line", "shared/ask", "shared/putaway"].map(name => "/api/" + name);
+  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "close", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/takeandsend", "team/done", "team/addto", "team/takeback", "team/writeback", "team/passon", "shared/list", "shared/read", "shared/mark", "shared/line", "shared/ask", "shared/putaway"].map(name => "/api/" + name);
   async function ask(path, options) {
     if (!SENDS.includes(path) && !path.startsWith("/api/docs/")) return fetch(path, options);
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), WAIT_MS);
@@ -151,7 +151,7 @@ STAND_IN = """
     const answer = await response.json().catch(() => ({}));
     // `held`: what looks like a secret in a note, which Send anyway names (board_team.refuse_secret).
     if (response.status === 403 && answer.error === "wrong token") for (const callback of keyListeners) callback();
-    if (!response.ok) throw Object.assign(new Error(answer.error || "the board's server answered " + response.status), answer.held ? { held: answer.held } : {}, answer.present ? { present: answer.present } : {}, answer.taker ? { taker: answer.taker } : {});
+    if (!response.ok) throw Object.assign(new Error(answer.error || "the board's server answered " + response.status), answer.held ? { held: answer.held } : {}, answer.changed ? { changed: answer.changed } : {}, answer.present ? { present: answer.present } : {}, answer.taker ? { taker: answer.taker } : {});
     return answer;
   }
   // `page`: the person wrote it (board_waits.note_writer).
@@ -309,6 +309,9 @@ STAND_IN = """
       // The same, and the card's agent gets the person's words with that press: {card, under or area or session, text, files, withNote, clientId}.
       takeAndSend: (body) => call("POST", "/api/team/takeandsend", Object.assign({ page: true }, body)),
       done: (body) => call("POST", "/api/team/done", body),
+      // A note in the inbox goes to one of the person's cards, {card, to}, and is taken back from there, {card, item}, while nothing was done with it.
+      addTo: (body) => call("POST", "/api/team/addto", Object.assign({ page: true }, body)),
+      takeBack: (body) => call("POST", "/api/team/takeback", Object.assign({ page: true }, body)),
       // Team phase 2: the answer to the sharing question and the admin's default. Teammates' shared cards come from
       // the board's team cache (phase 3), each answer with fetchedAt and hubOk.
       share: (body) => call("POST", "/api/team/share", Object.assign({ page: true }, body)),
@@ -324,7 +327,7 @@ STAND_IN = """
       untrack: (body) => call("POST", "/api/team/untrack", body),
       stopWaiting: (body) => call("POST", "/api/team/stopwaiting", body),  // the wait on a card ({card, item}) ends, or the card of a note I sent ({card}) is done
       keepWaiting: (body) => call("POST", "/api/team/keepwaiting", body),
-      // A further note of the same exchange, {card, item, text, waits, seen, clientId}: Write back and Write again.
+      // A further note of the same exchange, {card, item: reply-<the conversation>, text, to, seen, clientId}.
       writeBack: (body) => call("POST", "/api/team/writeback", body),
       // The person hands a teammate's words to the card's agent, {card, item or line, text, seen}.
       passOn: (body) => call("POST", "/api/team/passon", Object.assign({ page: true }, body)),
@@ -1222,6 +1225,9 @@ class Store:
         # `doneBy` says that the person marked the card done (board_close.py), until it is open again, by whatever write.
         if collection == "streams" and not restore and data.get("state") != "done":
             data = {key: value for key, value in data.items() if key not in ("doneBy", "doneAt")}
+        # `goesBackTo` says what a card was before a colleague's words brought it back (board_conversations.raised), until it is anything but the person's move.
+        if collection == "streams" and not restore and "goesBackTo" in data and (data.get("state") != "you" or data.get("archived")):
+            data = {key: value for key, value in data.items() if key != "goesBackTo"}
         # Only an archived card is on ice. One that comes back to the board, by whatever write, is off it, so that a later
         # archiving puts it in the archive, also when an older board brought it back and left the field.
         if collection == "streams" and not restore and "onIce" in data:
@@ -1721,6 +1727,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_refusal(refusal.status, {"error": str(refusal), "present": refusal.present})
         except board_shared.Taken as refusal:
             self.send_refusal(refusal.status, {"error": str(refusal), "taker": refusal.taker})
+        except board_team.Changed as refusal:
+            self.send_refusal(refusal.status, {"error": str(refusal), "changed": refusal.changed})
         except board_team.Held as refusal:
             self.send_refusal(refusal.status, {"error": str(refusal), "held": refusal.held})
         except Refused as refusal:
@@ -1948,7 +1956,7 @@ class Handler(BaseHTTPRequestHandler):
             # Open again on the page, or board.py reopen (`by` "session").
             self.send_json(200, board_waits.reopen(self.server.store, body, page=body.get("by") != "session"))
         elif url.path == "/api/close":
-            # Mark this card done, on the page. A session has board.py finish, which asks the person.
+            # Mark as done, on the page. A session has board.py finish, which asks the person.
             if body.get("page") is not True:
                 raise Refused(403, "only the person marks a card done, on the page. A session runs board.py finish")
             self.send_json(200, board_close.close(self.server.store, body))
@@ -2181,6 +2189,10 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("page") is not True and self.headers.get("Origin") is None:
                 raise Refused(403, "only the person passes a teammate's words on to an agent, on the board's page")
             return team.pass_on(body) if action == "passon" else board_team.files_tried(lambda: team.take_and_send(body))
+        if action in ("addto", "takeback"):
+            if body.get("page") is not True or self.headers.get("Origin") is None:
+                raise Refused(403, "only the person adds a note to a card, on the board's page")
+            return board_team.files_tried(lambda: team.talks.add(body) if action == "addto" else team.talks.take_back(body))
         if action in ("send", "reply", "take", "done", "writeback"):  # each writes the outbox first, so nothing is done yet when a file fails
             return board_team.files_tried(lambda: getattr(team, action)(body))
         if action == "share" and body.get("answer") == "choose" and body.get("page") is not True and self.headers.get("Origin") is None:

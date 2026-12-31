@@ -190,7 +190,7 @@ class TeamChangeTest(test_teams_board.BoardsTest):
         self.ok(self.alice, "POST", "/api/team/share", {"answer": "new-only"})
         self.assertEqual((self.alice.card("p1")["private"], self.alice.card("p1")["archived"]), (True, False))
 
-    # "Mark this card done" (board_close.py) on cards that have to do with a team.
+    # "Mark as done" (board_close.py) on cards that have to do with a team.
 
     def close(self, card_id, **body):
         return self.alice.call("POST", "/api/close", dict({"card": card_id, "page": True}, **body))
@@ -205,7 +205,7 @@ class TeamChangeTest(test_teams_board.BoardsTest):
         self.assertEqual(self.press("ask", to=["dan"], draft={"v": "One", "to": "dan"}, inTeam=self.key)[0], 200)
         self.assertEqual(self.press("followed", to=["dan"], draft={"v": "Three", "to": "dan"}, inTeam=self.key, waits=True)[0], 200)
         waits = self.close("w2")[1]
-        self.assertEqual(waits["asks"], ["It waits on Dan for an answer. That answer then comes as a card of its own."])
+        self.assertEqual(waits["asks"], ["It waits on Dan for an answer. That answer then brings this card back."])
         self.assertEqual(self.close("w2", sure=waits["sure"])[0], 200)
         answer = self.close("w1")[1]
         self.assertEqual(answer["asks"], ["1 question is open on it, and it closes with it."])

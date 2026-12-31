@@ -372,7 +372,7 @@ class WhoseWordsTest(NotesCase):
         self.assertTrue(self.team(self.alice, "passon", **press)["again"])
         self.assertTrue(self.team(self.alice, "passon", card="w12", item="reply-" + note, page=True)["there"])
         self.assertEqual(len([item for item in self.docs(self.alice, "items").values() if item.get("passed")]), 1)
-        self.assertEqual(self.wait(note)["status"], "open")  # read it is only with That is all
+        self.assertEqual(self.wait(note)["status"], "open")  # read it is only with Read
 
     def test_a_waiter_that_listens_gets_every_change_without_the_words(self):
         note = self.ask("avery")
