@@ -194,8 +194,13 @@ class HubLinksTest(HubTest):
 
     def test_a_link_opened_in_a_browser_is_not_used_up_and_says_nothing_of_itself(self):
         link, ran_out = self.made(self.mia)[1], "http://x/join/" + river_hub.new_invite(self.folder(), "Ina", "member", days=-1, team_id=self.team_id)[1]
-        found = {self.opened(one) for one in (link, ran_out, "http://x/join/made-up", "http://x/join/made-up." + self.team_id, "http://x/join/made-up.nowhere", "http://x/join/made-up.open", "http://x/join/")}
-        self.assertEqual(found, {(404, "application/json", '{"error": "no such address"}')})
+        plain, no_address = "text/plain; charset=utf-8", (404, "application/json", '{"error": "no such address"}')
+        found = {self.opened(one) for one in (link, ran_out, "http://x/join/made-up", "http://x/join/made-up." + self.team_id, "http://x/join/made-up.nowhere")}
+        self.assertEqual(found, {(200, plain, 'This is an invite to a River Board team. On your board press the plus button, choose "Join a team", and paste this link.')})
+        opens_a_team = self.ok("POST", "/api/passes", {}, self.owner)["link"]
+        self.assertEqual({self.opened(one) for one in (opens_a_team, "http://x/join/made-up.open")},
+                         {(200, plain, 'This link opens a new team on a River Board server. On your board press the plus button, choose "Open a new team", and paste this link.')})
+        self.assertEqual(self.opened("http://x/join/"), no_address)
         self.assertEqual(self.hub.join(link)[0], 200)
 
     # The links that open a team.

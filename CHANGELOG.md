@@ -7,8 +7,37 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 plugin.json has no heading here.
 
 ## Unreleased
-
 - **A server for usage statistics**, in `telemetry-server/`: a collector, ClickHouse, Grafana and a nightly backup as one Docker Compose project, for the daily usage counts that boards will send. Boards send nothing yet.
+## 0.62.0 (2026-12-31)
+- **One conversation with a colleague stays on one card.** A second word, an answer to an answer and a draft of your agent come to the card that holds the conversation, on your board and on theirs. Before, each made a new card with "Re: " in its title. What you have not read stands under "New from <name>", with Read, Reply and Send to Claude.
+- **Nobody asks you about a further word.** The tick "Send as a new note" is gone, and "I wait for an answer" or "Just so you know" stands on a first note alone.
+- **The card says who wrote last**, and whether your colleague has read it: "You wrote last, 14:52. Blake has read it." They have read it when they press Read. Opening a card tells nobody anything.
+- **A finished, archived or read card comes back when somebody writes**, and is finished again once you have read or answered it. A card in your backlog stays there and says "New from <name>".
+- **Add to a card.** A note in the inbox on a matter that has a card already goes there with one press, "Add to W149", or to any other with "Add to another card...". What comes later goes there too. Undo brings it back.
+- **With several people, a word goes to all of them**, unless you choose fewer. So does your answer in the inbox. A word that went to fewer says so, "Only to you", and your answer starts with those alone. Your words go to the names on the button and to nobody else: when one of them has left, they stay in the box and a line says who.
+- **A card you make private says who saw the earlier messages.**
+- **Less on a note.** "Make it a card" makes a plain card at once. "Under a card" and "On another board" are ticks beside it. "All replied." is gone where the card says who wrote last. "Took it", "Done", "Made it a card" and "Read." stand in the Chat only under Full.
+- **"Mark as done" on every card, in the same place of the Actions menu.** On a card made from a colleague's note it said "Got it" or "Done, tell <name>...", on others "Mark this card done". While the colleague waits for your answer it says "Mark as done, tell <name>...".
+- A colleague on an older version gets your further words as notes of their own, as before, and their answers come to your card. The team's server needs 0.55.0.
+- **The dot for a newer Claude Code stands once.** It is on the session's tab, and in the header only on a board without tabs.
+- **The restart panel says that a terminal window has a Claude Code of its own**: its notice about an update goes once that window's claude is closed and opened.
+
+## 0.61.0 (2026-12-30)
+
+- **Restart a session for a newer Claude Code.** A session that still runs on an older Claude Code than the one installed has a dot on its tab and in the header. Press it: the board says what is at work in the session, what goes on and what stops, and restarts it at your press. For a session in a terminal window, and for one that runs since before this version, it gives the line to type.
+- **A colleague's note no longer wakes your session while you are at the board.** Your phone hears of it when you leave the page.
+- **A session's listener that starts in the middle of an update tries again.** It no longer ends with an error when it finds files of two versions.
+- **A History on each card.** Under the Summary, folded: what was decided and what was learned, one line each. It stays when your agent writes the Summary anew. When you choose an option of a question, the line comes by itself, with the question and the option and without the words you typed. Another choice, or one you take back, is a line too. Agents only add lines, and you can delete one. Your team sees the History as it sees the Summary. What was written while a card was private stays with you, also when you make the card public, and has a small lock. The team's server needs 0.61.0 for it, and gets the cards without it until then.
+- **A new session knows the card it takes up.** `board.py read <card>` gives your agent the Summary, the History, the open questions, the last chat lines and the files of a card in one text. It says which words you wrote to a colleague, and which are a colleague's.
+- **"Move to the team backlog..." also with an open question of your agent.** The form says which question closes with it, and one press does both. While an answer to it is typed and not sent, the button waits. Before, the entry was grey.
+- **An invite link opened in a browser says what to do with it**: paste it on your board, under the plus button, "Join a team". Before, it said "no such address". The team's server needs 0.61.0 for this.
+- **Close a colleague's note without a reply.** A note that waits for your answer has "Mark as done (without reply)" beside "Make it a card". The note leaves your inbox, no words go out, and your colleague waits no more: their card says "Blake marked it as done, without a reply". With several receivers it ends your part only.
+- **"Reply to" on a note.** The button in the box, and the text field, say "Reply to" with the name while your words go to the one who wrote. For anybody else, and for your agent, the button says "Send to" as before.
+- **The line of a wait tells a reply from a "done" without one.** Before, somebody who had marked the note as done counted as one who replied.
+- **Fixed: "Write again" always asked for an answer.** While nobody had answered your note, a further word went out as one that waits, and the page did not say so. Now "I wait for an answer" and "Just so you know (FYI)" stand above the box there too. With the second, your card stops waiting for them.
+- **Fixed: a "done" for your first note ended the wait for your second.** When you had written again and your colleague closes the first note without a reply, your card goes on waiting for the answer to the second. The chat says that the first is done.
+- **Fixed: the divider of the split view jumped after a quick second drag.** Press it, let go, and drag it within half a second: the list went back to a third of the page. Now only a double-click without a drag does that.
+- **Fixed: the divider followed the mouse with no button pressed.** In the browser inside VS Code the page did not hear that you let go, so each pass over the divider moved it. A move without a button ends the drag now. The same holds for a card you drag by its grip: a drag whose end was not heard moves nothing.
 
 ## 0.60.3 (2026-12-29)
 

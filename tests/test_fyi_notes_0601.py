@@ -39,7 +39,7 @@ const note = () => state.streams.find(s => s.id === id), hint = () => [...bar(id
         return found
 
     def test_both_kinds_of_note_have_the_box_and_become_a_card(self):
-        for fyi, buttons in ((True, ["Read", "Make it a card"]), (False, ["Make it a card"])):
+        for fyi, buttons in ((True, ["Read", "Make it a card"]), (False, ["Mark as done (without reply)", "Make it a card"])):
             with self.subTest(fyi=fyi):
                 result = self.look(self.fixture(fyi), """
 await open(id); const result = { row: row(), look: look(id), names: names(id), boxes: document.querySelectorAll('.stream[data-stream="note-n1"] textarea').length, menu: !!byId("actions-" + id) };
@@ -47,11 +47,11 @@ for (const tab of ["updates", "talk"]) { byId("tab-" + tab + "-" + id).click(); 
 byId("tab-needs-" + id).click(); await wait(30); go(id).click(); await wait(30); result.empty = bar(id).textContent.includes("Write the answer first"); type(box(id), "Thank you"); go(id).click(); await wait(30); result.after = look(id);
 finish(Object.assign(result, { sent: sent(), said: byId("movedText").textContent }));
 """)
-                self.assertEqual(result["row"], buttons + ["Not under a card", "On home"])
-                self.assertEqual(result["look"], ["Alice", "Send to Alice", "Your answer to Alice", "", True])
+                self.assertEqual(result["row"], buttons + [" Under a card", " On another board"])
+                self.assertEqual(result["look"], ["Alice", "Reply to Alice", "Reply to Alice...", "", True])
                 self.assertEqual((result["names"], result["boxes"], result["menu"], result["updates"], result["talk"]), (["Claude", "Alice", "Cara"] + ALL, 1, False, True, True))
                 self.assertEqual((result["empty"], result["said"], result["after"]), (True, "Your answer went to Alice.", result["look"]))
-                self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "Thank you", "inbox": True}]])
+                self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "Thank you", "inbox": True, "to": ["alice"], "seen": []}]])
 
     def test_split_view_and_a_narrow_window_have_the_same(self):
         result = self.look(self.fixture(True), 'setView("split"); selectCard(id); await wait(50); finish({ row: row(), look: look(id) });')
@@ -63,13 +63,13 @@ await open(id); type(box(id), "Half a thought"); button(ask(), "Read").click(); 
 type(box(id), ""); const read = button(ask(), "Read"); read.click(); read.click(); await wait(30); finish(Object.assign(result, { sent: sent() }));
 """)
         self.assertEqual(result["kept"], [0, "Half a thought", "Your words in the box are not sent yet. Send them, or clear the box first."])
-        self.assertEqual(result["sent"], [["done", {"card": "note-n1"}]])
+        self.assertEqual(result["sent"], [["done", {"card": "note-n1", "seen": []}]])
 
     def test_the_agent_gets_the_persons_words_and_the_note_only_with_the_tick(self):
         result = self.look(self.fixture(True), """
 await open(id); choose(id, "Claude"); const result = { look: look(id), tick: [tick(id).checked, bar(id).querySelector(".check").textContent], hint: hint() };
 go(id).click(); await wait(30); result.empty = [calls2.length, bar(id).textContent.includes("Write the note first")];
-byId("takearea-" + id).value = "a:lab"; byId("takearea-" + id).dispatchEvent(new Event("change")); await wait(20); result.moved = hint();
+byId("boardon-" + id).click(); await wait(20); byId("takearea-" + id).value = "a:lab"; byId("takearea-" + id).dispatchEvent(new Event("change")); await wait(20); result.moved = hint();
 type(box(id), "Put it on the shop"); go(id).click(); await wait(80); result.said = byId("movedText").textContent; result.state = note().state; result.first = look(id); result.open = expanded[id];
 finish(Object.assign(result, { sent: sent() }));
 """)
@@ -79,7 +79,7 @@ finish(Object.assign(result, { sent: sent() }));
         self.assertEqual(result["first"][0], "Claude")  # a card like any other now
         self.assertEqual(result["sent"], [["takeAndSend", {"card": "note-n1", "text": "Put it on the shop", "area": "lab"}]])
         result = self.look(self.fixture(False), """
-await open(id); choose(id, "Claude"); tick(id).click(); await wait(20); byId("under-" + id).value = "w1"; byId("under-" + id).dispatchEvent(new Event("change")); await wait(20); const where = hint();
+await open(id); choose(id, "Claude"); tick(id).click(); await wait(20); byId("underon-" + id).click(); await wait(20); byId("under-" + id).value = "w1"; byId("under-" + id).dispatchEvent(new Event("change")); await wait(20); const where = hint();
 go(id).click(); await wait(80); finish({ where, sent: sent() });
 """)
         self.assertEqual((result["where"], result["sent"]), (["The note becomes a card first, under W1."], [["takeAndSend", {"card": "note-n1", "text": "", "under": "w1", "withNote": True}]]))
@@ -104,13 +104,13 @@ pick(id).click(); key(document.activeElement, "ArrowUp"); document.activeElement
 choose(id, "Alice"); type(box(id), "Thanks"); key(box(id), "Enter"); await wait(30); finish(Object.assign(result, { sent: sent() }));
 """)
         self.assertEqual((result["first"], result["up"], result["escape"], result["chosen"]), ("Alice", "Claude", "to-note-n1", ["Claude", "to-note-n1"]))
-        self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "Thanks", "inbox": True}]])
+        self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "Thanks", "inbox": True, "to": ["alice"], "seen": []}]])
 
     def test_once_it_is_a_card_the_box_is_the_agents_and_typed_words_stay_the_senders(self):
         script = 'await open(id); %s Object.assign(note(), { state: "idle" }); state.items = []; render(); await wait(20); const result = look(id); go(id).click(); await wait(20); finish({ look: result, sent: sent() });'
         empty, typed = (self.look(self.fixture(False), script % words) for words in ("", 'type(box(id), "For Alice");'))
         self.assertEqual((empty["look"][0], empty["sent"]), ("Claude", []))
-        self.assertEqual((typed["look"][0], typed["look"][3], typed["sent"]), ("Alice", "For Alice", [["reply", {"card": "note-n1", "text": "For Alice"}]]))
+        self.assertEqual((typed["look"][0], typed["look"][3], typed["sent"]), ("Alice", "For Alice", [["reply", {"card": "note-n1", "text": "For Alice", "to": ["alice"], "seen": []}]]))
 
     def test_words_wait_while_the_team_is_not_read_and_a_left_team_offers_the_agent_alone(self):
         fixture = self.fixture(True)
@@ -131,10 +131,10 @@ team = null; render(); byId("head-note-n1").click(); await wait(30); const resul
         said = {"id": "reply-n5", "stream": "reply-n5", "kind": "team", "askedBy": "team", "by": ALICE, "title": "When do we meet?", "blocks": [{"t": "p", "v": "When do we meet?"}], "replies": [reply], "status": "open", "order": 1, "fyi": True, "at": AT, "n": 1}
         result = self.look(self.board([answers, card("w9", 9, "done")], [said]), """
 await open("reply-n5"); const result = { look: look("reply-n5"), names: names("reply-n5"), buttons: buttons(byId("src-reply-n5-ireply-n5")).slice(-1) };
-bar("reply-n5").querySelectorAll('.waitchoice [type="radio"]')[1].click(); type(box("reply-n5"), "At noon"); go("reply-n5").click(); await wait(30); finish(Object.assign(result, { sent: sent(), after: look("reply-n5")[0] }));
+result.choice = !!bar("reply-n5").querySelector(".waitchoice"); type(box("reply-n5"), "At noon"); go("reply-n5").click(); await wait(30); finish(Object.assign(result, { sent: sent(), after: look("reply-n5")[0] }));
 """)
-        self.assertEqual((result["look"], result["names"], result["buttons"]), (["Alice", "Send to Alice", "Your note to Alice", "", True], ["Alice", "Cara"] + ALL, ["Got it"]))
-        self.assertEqual(result["sent"], [["send", {"card": "reply-n5", "to": ["alice"], "text": "At noon", "fyi": True, "track": False}]])
+        self.assertEqual((result["look"], result["names"], result["buttons"]), (["Alice", "Reply to Alice", "Reply to Alice...", "", True], ["Alice", "Cara"] + ALL, ["Read"]))
+        self.assertEqual((result["choice"], result["sent"]), (False, [["writeBack", {"card": "reply-n5", "item": "reply-n5", "text": "At noon", "to": ["alice"], "seen": ["hub-l-1"]}]]))
         self.assertEqual(result["after"], "Alice")
 
 
@@ -174,7 +174,7 @@ class EveryCardTest(BoxCase):
 
 class InboxCase(NotesCase):
     def fyi(self, *to, text="The build is green"):
-        note = self.team(self.alice, "send", to=list(to), text=text, card="w12", fyi=True)["note"]
+        note = self.team(self.alice, "send", to=list(to), text=text, card="w12", fyi=True, first=True)["note"]
         self.until(lambda: self.alice.call("GET", "/api/ping")[1]["team"]["outbox"] == 0)
         return note
 
@@ -258,18 +258,20 @@ class InboxServerTest(InboxCase):
         self.assertEqual((blake.card("note-" + other)["state"], self.notes_of(blake, "note-" + other)), ("done", []))
 
     def test_words_back_on_words_back_come_to_the_card_they_are_about(self):
-        """Blake made an FYI a card and wrote back. Alice's card is finished, so his words are in her inbox, and she answers them there."""
+        """Blake made an FYI a card and wrote back. Alice's card is finished: it comes back with his words, and she answers them there."""
         blake = self.joined("Blake")
         note = self.fyi("blake")
         self.arrived(blake, note)
         self.write(self.alice, "streams", "w12", op="update", state="done")
         self.team(blake, "take", card="note-" + note)
         self.team(blake, "reply", card="note-" + note, text="Which build?", clientId=PRESS)
-        self.arrived(self.alice, PRESS)
-        self.team(self.alice, "done", card="note-" + PRESS, text="The one of today", inbox=True)
-        item = lambda: self.docs(blake, "items").get("reply-" + PRESS) or {}
+        self.answered(note)
+        self.assertEqual((self.wait(note)["blocks"], self.alice.card("w12")["state"]), ([{"t": "p", "v": "Which build?"}], "you"))
+        self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="The one of today", seen=self.seen(note))
+        item = lambda: self.docs(blake, "items").get("reply-" + note) or {}
         self.until(lambda: item().get("status") == "open")
-        self.assertEqual((item()["stream"], item()["blocks"], [key for key in blake.docs("streams") if key.startswith("reply-")]), ("note-" + note, [{"t": "p", "v": "The one of today"}], []))
+        self.assertEqual((item()["stream"], item()["blocks"], set(blake.docs("streams")), set(self.alice.docs("streams"))), ("note-" + note, [{"t": "p", "v": "The one of today"}], {"note-" + note}, {"w12"}))
+        self.assertEqual(self.alice.card("w12")["state"], "done")
 
     def test_a_note_of_a_team_the_board_has_left_becomes_a_card_all_the_same(self):
         blake = self.joined("Blake")

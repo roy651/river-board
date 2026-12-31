@@ -499,10 +499,10 @@ class TwiceTest(LinkCase):
         answer, about = self.note(4, "n4", "Looks good"), self.note(5, "n5", "Fine")
         answer["note"].update(fyi=True, answers="orig")
         about["note"].update(fyi=True, about={"member": "alice", "card": "w12", "label": "W12", "title": "Release"})
-        for event, card_id in ((answer, "src"), (about, "track-x")):
+        for event, card_id, item_id, state in ((answer, "src", "reply-orig", "idle"), (about, "track-x", "track-x", "you")):  # a card of the person's own stands under You for its open item alone
             with self.subTest(card_id):
                 self.link.apply(event)
-                self.assertEqual(self.store.get("streams", card_id)["data"]["state"], "you")
+                self.assertEqual((self.store.get("streams", card_id)["data"]["state"], self.store.get("items", item_id)["data"]["status"]), (state, "open"))
                 self.link.done({"card": card_id})
                 self.store.write([{"op": "update", "collection": "streams", "doc_id": card_id, "data": {"state": "done"}}])
                 before = json.dumps(self.store.docs, sort_keys=True, default=str)

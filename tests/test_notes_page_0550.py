@@ -55,30 +55,30 @@ const group = (id) => byId("head-" + id).closest(".stategroup").id, held = () =>
         said = {name: result[name][0] for name, _, _ in cards}
         self.assertEqual(said, {"one": ["Waits on Alice: no answer yet."], "works": ["Waits on Alice: works on it since 12-01 10:00."], "none": ["Waits on Alice and Cara: no replies so far."], "some": ["Alice replied, Cara not yet."],
                                 "way": ["Waits on Alice: on its way, the team's server has not taken it yet."], "left": ["Waits on Alice and Cara: no replies so far, Alice left the team."], "all": ["Waits on the team: no replies so far."],
-                                "replied": ["All replied."], "single": [], "many": ["Waits on 6 people: 1 of 6 replied."]})
+                                "replied": ["All replied."], "single": [], "many": ["Waits on 6 people: no replies so far, 1 marked it as done without a reply."]})
         self.assertEqual({name: (result[name][1][0], result[name][2]) for name in ("one", "works", "none", "some", "single")},
                          {"one": ("parked", "group-parked"), "works": ("running", "group-running"), "none": ("your move", "group-you"), "some": ("blocked", "group-blocked"), "single": ("your move", "group-you")})
         self.assertLessEqual(self.small(fixture, script)["wide"], 0)
 
-    def test_an_answer_has_that_is_all_and_write_back_and_goes_to_the_agent_only_by_a_press(self):
+    def test_an_answer_has_read_and_reply_and_goes_to_the_agent_only_by_a_press(self):
         line = {"id": "hub-l-w1", "stream": "w1", "item": "", "who": "team", "kind": "reply", "by": ALICE, "text": "Yes, on both.", "at": AT, "passedOn": None}
         passed = dict(line, id="hub-old", text="Seen by the agent", passedOn=AT)
         fixture = self.board([card("w1", 1, "running")], [answer("w1", ALICE, ALICE)], talk=[line, passed, dict(line, id="hub-took", kind="taken", text="Took it")])
         result = self.probe(fixture, self.HELPERS + """
 byId("head-w1").click(); await wait(50); const root = () => byId("src-w1-ireply-n-w1"), result = { text: root().textContent, buttons: buttons(root()).slice(1) };
-button(root(), "That is all").click(); await wait(20);
+button(root(), "Read").click(); await wait(20);
 button(root(), "Send to Claude").click(); await wait(20); type(byId("ask-w1"), "Try it on the test shop"); byId("send-w1").click(); await wait(20);
-button(root(), "Write back").click(); await wait(20); result.focus = document.activeElement.id; result.form = [nameOf(byId("send-w1")), drafts["ask:w1"].whom];
+button(root(), "Reply").click(); await wait(20); result.focus = document.activeElement.id; result.form = [nameOf(byId("send-w1")), drafts["ask:w1"].whom];
 type(byId("ask-w1"), "Which version?"); refuse = held(); byId("send-w1").click(); await wait(30);
 const bar = byId("notebar-w1"); result.held = [bar.querySelector(".heldline").textContent, byId("ask-w1").value, state.error]; button(bar, "Send anyway").click(); await wait(30); result.gone = byId("ask-w1").value === "" && !drafts["ask:w1"].whom;
 byId("tab-talk-w1").click(); await wait(50); result.links = [...document.querySelectorAll('[id^="passline-"]')].map(b => b.id); byId("passline-hub-l-w1").click(); await wait(20);
 finish(Object.assign(result, { sent: calls2.map(([name, body]) => { const { clientId, ...rest } = body; return [name, rest]; }), presses: calls2.filter(c => c[0] === "writeBack").map(c => c[1].clientId) }));
 """)
-        self.assertIn("You asked: Does it work on your fork?", result["text"])
-        self.assertEqual((result["buttons"][-3:], result["form"], result["focus"]), (["That is all", "Write back", "Send to Claude"], ["Send to Alice", "write:reply-n-w1:alice"], "ask-w1"))
+        self.assertIn("Yes, on both.", result["text"])
+        self.assertEqual((result["buttons"][-3:], result["form"], result["focus"]), (["Read", "Reply", "Send to Claude"], ["Reply to Alice", "write:reply-n-w1:alice"], "ask-w1"))
         self.assertEqual(result["held"], ["Not sent: the text looks like it holds a GitHub token. Take it out, or send it as it is.Send anyway", "Which version?", ""])
         seen, item_id = ["hub-l-w1"], "reply-n-w1"
-        back = {"card": "w1", "item": item_id, "text": "Which version?", "waits": True, "to": ["alice"], "seen": seen}
+        back = {"card": "w1", "item": item_id, "text": "Which version?", "to": ["alice"], "seen": seen}
         self.assertEqual(result["sent"], [["done", {"card": "w1", "item": item_id, "seen": seen}], ["passOn", {"card": "w1", "item": item_id, "text": "Try it on the test shop", "seen": seen}],
                                           ["writeBack", back], ["writeBack", dict(back, sendAnyway=["f1"])], ["passOn", {"card": "w1", "line": "hub-l-w1"}]])
         self.assertEqual((len(set(result["presses"])), result["gone"], result["links"]), (1, True, ["passline-hub-l-w1"]))
@@ -88,13 +88,13 @@ finish(Object.assign(result, { sent: calls2.map(([name, body]) => { const { clie
         result = self.probe(self.board([card("w1", 1, "idle"), card("w2", 2, "idle"), card("w3", 3, "idle", archived=False)], [quiet, wait("w2", ALICE), wait("w3", ALICE, status="open", title="Your note was not sent", note={"refused": True}, blocks=[{"t": "p", "v": "Not sent: x"}])]), self.HELPERS + """
 for (const id of ["w1", "w2", "w3"]) byId("head-" + id).click(); await wait(50); const ask = byId("src-w1-ireply-n-w1"), result = { ask: buttons(ask).filter(t => t.length > 1).slice(-3), refused: buttons(byId("src-w3-ireply-n-w3")).slice(-2), line: buttons(byId("head-w2")).filter(t => t.includes("a")), closed: expanded.w2 };
 button(ask, "Keep waiting").click(); await wait(20); button(byId("src-w1-ireply-n-w1"), "Stop waiting").click(); await wait(20);
-button(byId("head-w2"), "Stop waiting").click(); await wait(20); button(byId("head-w2"), "Write again").click(); await wait(30); result.open = expanded.w2;
+button(byId("head-w2"), "Stop waiting").click(); await wait(20); result.open = expanded.w2; sendTo("w2", "Alice");
 type(byId("ask-w2"), "Did you see this?"); byId("send-w2").click(); await wait(30);
-finish(Object.assign(result, { sent: calls2.map(([name, body]) => [name, body.item, body.waits, body.to, body.seen].filter(x => x !== undefined)) }));
+finish(Object.assign(result, { sent: calls2.map(([name, body]) => [name, body.item, body.to, body.seen].filter(x => x !== undefined)) }));
 """)
-        self.assertEqual((result["ask"], result["refused"], result["line"]), (["Write again", "Keep waiting", "Stop waiting"], ["Write again", "Stop waiting"], ["Write again", "Stop waiting"]))
+        self.assertEqual((result["ask"], result["refused"], result["line"]), (["Write again", "Keep waiting", "Stop waiting"], ["Write again", "Stop waiting"], ["Stop waiting"]))
         self.assertEqual((result["closed"], result["open"]), (True, True))  # a press on the line does not fold the card
-        self.assertEqual(result["sent"], [["keepWaiting", "reply-n-w1"], ["stopWaiting", "reply-n-w1"], ["stopWaiting", "reply-n-w2"], ["writeBack", "reply-n-w2", True, ["alice"], []]])  # no answer was shown
+        self.assertEqual(result["sent"], [["keepWaiting", "reply-n-w1"], ["stopWaiting", "reply-n-w1"], ["stopWaiting", "reply-n-w2"], ["writeBack", "reply-n-w2", ["alice"], []]])  # no answer was shown
 
     def test_a_done_card_offers_no_write_again_and_what_went_on_no_second_send(self):
         line = {"id": "hub-l-w2", "stream": "w2", "item": "", "who": "team", "kind": "reply", "by": ALICE, "text": "Yes, on both.", "at": AT, "passedOn": AT}
@@ -107,7 +107,7 @@ const result = { done: buttons(byId("head-w1")).filter(t => t.includes("wait") |
 window.board.team.passOn = async () => ({ there: true }); byId("pass-reply-n-w3").click(); await wait(20); type(byId("ask-w3"), "Try it"); byId("send-w3").click(); await wait(30);
 finish(Object.assign(result, { kept: byId("ask-w3").value, said: byId("movedText").textContent }));
 """)
-        self.assertEqual((result["done"], result["passed"], result["links"]), (["Stop waiting"], ["That is all", "Write back"], 0))
+        self.assertEqual((result["done"], result["passed"], result["links"]), (["Stop waiting"], ["Read", "Reply"], 0))
         self.assertEqual((result["kept"], result["said"]), ("Try it", "Claude has it already. Your words did not go out: they are in the box again."))
 
     def test_a_secret_holds_a_note_from_every_form_until_send_anyway(self):
@@ -116,7 +116,7 @@ finish(Object.assign(result, { kept: byId("ask-w3").value, said: byId("movedText
         draft = item("held", "w1", title="Tell Alice", to="alice", blocks=[{"t": "note", "v": NOTE}])
         result = self.probe(self.board([card("w1", 1, "you"), card("w2", 2, "idle"), note, taken], [draft, first, second]), self.HELPERS + """
 for (const s of state.streams) expanded[s.id] = true; render(); sendTo("w2", "Alice"); await wait(20);
-const forms = { send: [() => byId("notebar-w2"), "ask-w2", "Send to Alice"], draft: [() => byId("src-w1-iheld"), "note-held", "Send to Alice"], inbox: [() => byId("notebar-note-n1"), "ask-note-n1", "Send to Alice"], card: [() => byId("notebar-note-n2"), "ask-note-n2", "Send to Alice"] }; aimBox(state.streams.find(s => s.id === "note-n2"), "sender");
+const forms = { send: [() => byId("notebar-w2"), "ask-w2", "Send to Alice"], draft: [() => byId("src-w1-iheld"), "note-held", "Send to Alice"], inbox: [() => byId("notebar-note-n1"), "ask-note-n1", "Reply to Alice"], card: [() => byId("notebar-note-n2"), "ask-note-n2", "Reply to Alice"] }; aimBox(state.streams.find(s => s.id === "note-n2"), "sender");
 const result = {};
 for (const [name, [root, id, label]] of Object.entries(forms)) {
   calls2.length = 0; type(byId(id), "The token is x"); refuse = held(); button(root(), label).click(); await wait(40);

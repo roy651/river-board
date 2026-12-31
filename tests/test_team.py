@@ -386,7 +386,7 @@ class TeamTest(unittest.TestCase):
         self.assertEqual(sorted((t["by"]["name"], t["text"]) for t in lines), [("Bob", "Fixed two typos"), ("Bob", "On it"), ("Bob", "Took it")])
         # (The person's own lines are checked apart: the hub stamps seconds and this board milliseconds, so a sort within one second is not by time.)
         self.assertEqual({d["data"]["text"] for d in alice.docs("talk").values() if d["data"]["stream"] == card_id and d["data"]["who"] == "you"},
-                         {"Sent to bob: Can you check the release notes?\nThey are in docs/.", "That is all."})
+                         {"Sent to bob: Can you check the release notes?\nThey are in docs/.", "Read."})
         self.assertEqual((waits()["status"], alice.card(card_id)["state"]), ("closed", "done"))
         # Each event landed once: nothing more after a restart of A's server, which replays nothing (lastSeq kept).
         count = len(alice.docs("talk"))
@@ -435,7 +435,7 @@ class TeamTest(unittest.TestCase):
         # Without a tracking card, Bob's answer lands on a small incoming card on A's board.
         bob.call("POST", "/api/team/done", {"card": "note-" + note, "text": "Seen, thanks"})
         self.assertTrue(wait_until(lambda: (alice.card("reply-" + note) or {}).get("state") == "incoming", 10))
-        self.assertEqual(alice.docs("items")["reply-" + note]["data"]["title"], "Seen, thanks")
+        self.assertEqual(alice.docs("items")["reply-" + note]["data"]["title"], "New from Bob")
         self.assertEqual(alice.call("POST", "/api/team/done", {"card": "reply-" + note})[0], 200)
         self.assertEqual(alice.card("reply-" + note)["state"], "done")
 
@@ -922,8 +922,8 @@ class TeamPageTest(unittest.TestCase):
 
     def team_script(self):
         page = test_board.PAGE.read_text()
-        names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "answersHere", "heldLine", "heldBack", "isUnblockAsk", "teamControls", "inboxControls", "inboxPlace", "inboxBusy", "boxOf", "boxHolds", "takenNote",
-                 "cardTeamButtons", "sendForm", "receiversButton", "sendButton", "myId", "andWords", "namesOf", "reaches", "waitChoice", "sentWords", "memberName", "isNoteAnswer", "replyKeys", "moveForm", "hasNumber", "cardLabel", "telling", "pressId", "openPanel", "closePanel", "focusFirst"]
+        names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "answersHere", "isTalkItem", "inboxTalk", "cardFor", "idsOf", "otherMembers", "inInbox", "heldLine", "heldBack", "isUnblockAsk", "teamControls", "inboxControls", "inboxPlace", "inboxBusy", "boxOf", "boxHolds", "takenNote",
+                 "cardTeamButtons", "noteDoneButton", "sendForm", "receiversButton", "sendButton", "myId", "andWords", "namesOf", "reaches", "waitChoice", "sentWords", "memberName", "isNoteAnswer", "replyKeys", "moveForm", "hasNumber", "cardLabel", "telling", "pressId", "openPanel", "closePanel", "focusFirst"]
         return self.page_helpers(page) + "\n".join(test_board.page_function(name, page) for name in names) + """
 FakeNode.prototype.addEventListener = function (type, handler) { (this.on = this.on || {})[type] = handler; };
 FakeNode.prototype.setAttribute = function (k, v) { this[k] = v; };
@@ -932,7 +932,7 @@ const rich = (tag, cls, text) => el(tag, cls, text);
 const renderBlocks = (blocks) => el("div", "blocks", blocks.map(b => b.v).join("|"));
 const said = (who, text) => el("div", "said", who + ": " + text);
 const drafts = {}, calls = [], passOn = (s, key, body) => { calls.push(["passOn", s.id, body]); };
-const state = { canWrite: true, streams: [], items: [] };
+const state = { canWrite: true, streams: [], items: [], talk: [] };
 let listening = { sessions: ["home"], home: "home" };
 let team = { link: { state: "connected", memberId: "bob", name: "Bob" }, members: [{ id: "alice", name: "Alice" }, { id: "bob", name: "Bob" }, { id: "cara", name: "Cara" }] };
 function render() {}
@@ -946,15 +946,15 @@ window.board = { team: {}, moveUnder: async (card, parent) => { calls.push(["mov
 for (const action of ["take", "reply", "done", "send"]) window.board.team[action] = async ({ clientId, ...body }) => { calls.push([action, body]); return {}; };
 const sendingTo = {}, movingUnder = {}, movingArea = {};
 panel = null;
-const pickers = {}, WAIT_NAMES_MAX = 4;
+const pickers = {}, adding = {}, WAIT_NAMES_MAX = 4;
 let picking = null;
 document.getElementById = () => null;
-const repliedLine = () => null, showTaken = () => {};
+const talksOf = () => [], onlyTo = () => "", repliedLine = () => null, showTaken = () => {};
 const find = (node, test) => { if (!(node instanceof FakeNode)) return []; return (test(node) ? [node] : []).concat(...node.children.map(c => find(c, test))); };
 const buttons = (node) => find(node, n => n.tag === "button").map(b => textOf(b));
 const button = (node, label) => find(node, n => n.tag === "button" && textOf(n) === label)[0];
 const tick = () => new Promise(r => setTimeout(r, 0));
-const menuOf = (s) => { const row = el("div"); row.append(...cardTeamButtons(s)); return row; };
+const menuOf = (s) => { const row = el("div"); row.append(...cardTeamButtons(s), ...(takenNote(s) ? [noteDoneButton(s)] : [])); return row; };
 """
 
     def test_note_items_offer_the_team_options(self):
@@ -969,12 +969,13 @@ state.streams = [group, fyi, answers, mine, finished];
 const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "team", by: { id: "alice", name: "Alice" }, title: "Review PR 12", blocks: [{ t: "p", v: "Review PR 12 please" }], status: "open" }, extra);
 (async () => {
   const groupItem = teamItem(item(group));
-  const result = { group: buttons(groupItem), line: textOf(groupItem.children[1]), under: find(groupItem, n => n.tag === "option").map(o => o.value) };
+  const result = { group: buttons(groupItem), line: textOf(groupItem.children[1]), before: find(groupItem, n => n.tag === "option").length };
+  drafts["ask:note-n1"] = { reply: "", under: "", underOn: true }; result.under = find(teamItem(item(group)), n => n.tag === "option").map(o => o.value);  // the list comes with the tick
   result.fyi = buttons(teamItem(item(fyi, { fyi: true })));
   result.answers = buttons(teamItem(item(answers, { fyi: true })));
   result.closed = buttons(teamItem(item(group, { status: "closed", reply: "Taken" })));
   // Make it a card, under W3. The answer goes out from the card's box (test_fyi_notes_0601).
-  drafts["ask:note-n1"] = { reply: "", under: "w3" };
+  drafts["ask:note-n1"] = { reply: "", under: "w3", underOn: true };
   await button(teamItem(item(group)), "Make it a card").on.click(); await tick();
   await button(teamItem(item(fyi, { fyi: true })), "Read").on.click(); await tick();
   // The card made from it has its Done in the menu, and its answers in the card's one box (test_one_box_0560).
@@ -987,13 +988,13 @@ const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "tea
 })();
 """
         result = self.run_page_code(script)
-        self.assertEqual(result["group"], ["Make it a card"])
+        self.assertEqual(result["group"], ["Mark as done (without reply)", "Make it a card"])
         self.assertEqual(result["line"], "From Alice to you, Cara. Alice waits for your answer.")
         # Under: not under a card, or one of the person's open numbered cards; never the note itself, a done card or another note.
-        self.assertEqual(result["under"], ["", "w3"])
-        self.assertEqual((result["fyi"], result["answers"], result["closed"]), (["Read", "Make it a card"], ["Got it"], []))
-        self.assertEqual(result["calls"], [["take", {"card": "note-n1", "under": "w3"}], ["done", {"card": "note-n2"}]])
-        self.assertIn("Done, tell Alice...", result["taken"])  # asks what to tell her
+        self.assertEqual((result["before"], result["under"]), (0, ["", "w3"]))
+        self.assertEqual((result["fyi"], result["answers"], result["closed"]), (["Read", "Make it a card"], ["Read"], []))
+        self.assertEqual(result["calls"], [["take", {"card": "note-n1", "under": "w3"}], ["done", {"card": "note-n2", "seen": []}]])
+        self.assertIn("Mark as done, tell Alice...", result["taken"])  # asks what to tell her
         self.assertEqual(result["whoNames"], ["Alice", "Claude", "You", "Teammate"])
 
     def test_the_note_about_a_card_and_the_move_form(self):
@@ -1028,7 +1029,7 @@ state.streams = [card, parent];
         self.assertTrue(result["readyAfterTyping"])
         self.assertEqual(result["name"], "Send to Alice and Cara")
         self.assertEqual(result["calls"], [["send", {"about": {"member": "alice", "card": "a12"}, "to": ["alice", "cara"], "text": "Can you check this?", "fyi": False, "track": True, "expects": "answer"}],
-                                           ["send", {"about": {"member": "alice", "card": "a12"}, "to": "all", "text": "Heads up", "fyi": True, "track": False}],
+                                           ["send", {"about": {"member": "alice", "card": "a12"}, "to": ["alice", "cara"], "text": "Heads up", "fyi": True, "track": False}],
                                            ["moveUnder", "w12", "w20"]])
 
     def test_a_reply_on_a_tracking_card(self):
@@ -1074,6 +1075,7 @@ window.board.moveUnder = async (card, under) => { calls.push(["moveUnder", card,
         """An incoming note, FYI included, and a tracking card a reply brought back count in the header chip, the tab
         title, the app badge, the card's Needs you tab and its frame."""
         script = self.order_script() + "".join(test_board.page_function(name) for name in ["renderBar", "cardTabs"]) + """
+const shownLines = (id) => state.talk.filter(t => t.stream === id);
 const nodes = {};
 document.getElementById = (id) => nodes[id] || (nodes[id] = Object.assign(new FakeNode("div"), { replaceChildren(...n) { this.children = []; this.append(...n); } }));
 const boardTitle = () => "Board";

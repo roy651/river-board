@@ -14,7 +14,7 @@ session id, which its shell does not have), more_checks (doctor's lines for Bob 
 name board.py works as in a Bob shell, see board.agent_session). Claude Code's has stop_failure and stop_words (why a turn failed,
 board_stops.py), sign_in_ends (board_sign_in.py), update_commands and update_environment (board_update_now.py), background_hook_session and
 running_sessions and prints_only (Connect, board_waker.py and board_found.py), and the helper_ names (the small session that reads the
-phone page, board_phone_helper.py). An adapter whose DRIVE_COMMAND is not None has the other
+phone page, board_phone_helper.py), and installed_version, session_now, restart_session and work_at_stop (board_restart.py). An adapter whose DRIVE_COMMAND is not None has the other
 DRIVE_ names too, and drive_problem: how the board runs that agent's turns (board_driver.py). Where it has conversation_file, the board looks before a turn
 whether another program has that file open. Codex's has drive_client (its own protocol), folder_place, trust_target, holds_the_home_folder and folder_question (a folder it does not know), and handed_text
 (what its hooks print, board_handover.py). One with closed_mode can answer in

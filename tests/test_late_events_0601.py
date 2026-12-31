@@ -181,9 +181,9 @@ class RulesTest(LateCase):
         self.assertEqual((self.link.full_due, self.link.reconcile_due, self.link.shared.all_due), (True, True, True))
 
     def test_a_sign_without_words_gives_way_once_the_person_asked_again(self):
-        wait = self.waits()
-        with mock.patch.object(self.link, "area_to_tell", return_value=""):
-            second = self.link.writeback({"card": "w12", "item": "reply-n9", "text": "And the font?", "to": ["bob"]})["note"]
+        """As a board before 0.62.0 left it, where a further word could wait for an answer of its own."""
+        wait, second = self.waits(), "n10"
+        self.store.write([{"op": "update", "collection": "items", "doc_id": "reply-n9", "data": {"note": {"ids": ["n9", second], "status": {"bob": {"expects": "answer", "asked": second}}}}}])
         self.assertEqual(self.late(self.sign(4, "n9", "taken"), self.sign(5, "n9", "done")), ["old", "old"])
         self.assertEqual((wait()["status"], wait()["note"]["status"]["bob"]["done"]), ("waiting", False))
         self.assertEqual(self.late(self.sign(6, second, "taken")), ["applied"])  # on the second note itself
@@ -213,7 +213,7 @@ class RulesTest(LateCase):
     def test_signs_with_nothing_newer_are_applied_also_several_together(self):
         wait = self.waits()
         self.assertEqual(self.late(self.sign(4, "n9", "taken"), self.sign(5, "n9", "done")), ["applied", "applied"])
-        self.assertEqual((wait()["status"], wait()["title"]), ("open", "Bob is done, without an answer"))
+        self.assertEqual((wait()["status"], wait()["title"]), ("open", "Bob marked it as done, without a reply"))
 
     def test_an_older_change_of_a_followed_card_is_not_put_over_a_newer_one(self):
         card = self.follows()
