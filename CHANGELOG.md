@@ -15,6 +15,8 @@ plugin.json has no heading here.
 - **A file that is not there says why**: not on your computer yet, deleted or moved, or the folder is away. A press asks the sender for it again.
 - **Claude sees a colleague's file only with a tick of its own**, "And a copy of prices.pdf", under "With Blake's note". It gets a copy, and does not hear where the folder lies.
 - Anyone who can open the shared folder can open every file in it, also one on a note to one person. The page says so before you send. The team's server needs this version. A colleague on an older version sees a line with the file's name.
+- **Fixed: the installed app stayed empty after a reload**, also after the one an update makes by itself, until its window was closed and opened again. It happened once you had gone from one open card to another in that window.
+- **A board that cannot be shown says so**, with a Reload button that opens it again at the start and keeps what you typed. What went wrong is noted in `.claude/board/not_drawn.jsonl`, without any text of your cards.
 
 ## 0.63.0 (2026-12-31)
 

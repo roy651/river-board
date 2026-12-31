@@ -2944,6 +2944,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `antigravity/`, `docs/agents/antigravity.md` | The same two for Antigravity |
 | `CHANGELOG.md` | What changed in each version, shown under What's new |
 | `skills/board/board_door.py`, `door.html` | Who gets the board's page: the keys, and what the address shows without one |
+| `skills/board/guard.js`, `skills/board/board_not_drawn.py` | A page on which nothing gets drawn: the sentence with a Reload button, and what the page says of itself in `.claude/board/not_drawn.jsonl` (error, version, sizes, no text of a card), the newest 20 |
 | `skills/board/sw.js`, `offline.html`, `icon*` | For the installed app: the service worker, the page shown when the server is not running, the icons |
 | `tests/test_board.py` | Tests for the server and `board.py`: `python3 -m unittest discover -s tests` |
 | `tests/test_mirror.py` | Tests for the phone page and `board.py mirror` |

@@ -1460,7 +1460,9 @@ const editing = new Set();  // sent items the operator reopened
 // What was typed and not sent yet, kept in this window so that a reload does not lose it (KEPT_DRAFTS). Not what only holds
 // while the page is open: an upload under way, a call that waits.
 const KEPT_DRAFTS = "board-drafts", DRAFT_FIELDS = ["reply", "choice", "files", "note", "to", "waits", "draft", "changed", "inTeam", "under", "underOn", "place", "boardOn", "open", "proposal", "sentAs", "pressId", "sentBefore", "notSent", "back", "whom", "toName", "toPeople", "shown", "withNote", "withFiles", "expect", "box", "title", "version", "was", "wasTitle", "suggest", "from", "kind", "entry", "saw", "sawAt", "choiceOfState", "private", "noChat", "give", "session", "toAgent", "unanswered"];
+let draftsRead = false;  // until then the kept ones are not in `drafts`, and nothing may be written over them
 function keepDrafts() {
+  if (!draftsRead) return;
   const fields = (d) => Object.fromEntries(DRAFT_FIELDS.filter(k => d[k] !== undefined).map(k => [k, d[k]]));
   const typed = {}, kept = (d) => Object.assign(fields(d), d.more ? { more: Object.fromEntries(Object.entries(d.more).map(([n, note]) => [n, fields(note)])) } : {});
   // What is on its way counts as not sent until the board has answered: after a reload it is in its box again, as the same press.
@@ -1485,6 +1487,7 @@ function readDrafts() {
     Object.assign(renaming, kept.renaming); Object.assign(reminding, kept.reminding);
     if (kept.form) fillNewForm(kept.form);
   } catch (e) {}
+  draftsRead = true;
 }
 // A note begun in "Send to..." of the Actions menu, on a page before 0.57.0, goes on in the card's box, for whom it was. In a box that is in use, and
 // when it was pressed and may have arrived, it stands above the box as not sent.
@@ -8180,6 +8183,7 @@ function render() {
     const anyLive = state.streams.some(x => !x.archived);
     if (!live.length && !state.error && !sb.children.length && (state.query || !isTeamKey(tab))) sb.append(!state.query && tab !== null ? noCardOnTab(tab) : el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams on this board." : noCardsYet()));
   }
+  if (state.loaded >= COLLECTIONS.length) window.boardDrawn = true;  // for guard.js
   discsDrawn(); showNewDisc();
   drawKnowledge();
   drawFirstSteps();
@@ -10765,7 +10769,9 @@ window.addEventListener("pagehide", () => {
 // An arrow is greyed out while its way shows nothing else.
 const asApp = window.matchMedia("(display-mode: standalone), (display-mode: window-controls-overlay)"), stepBack = document.getElementById("stepBack"), stepForward = document.getElementById("stepForward");
 function drawSteps() {
-  const isApp = asApp.matches || navigator.standalone === true, line = isApp ? stepLine : [], at = line.indexOf(stepAt.step), now = line.length > 1 && state.loaded >= COLLECTIONS.length ? looksOf(placeNow()) : "";
+  // At the page's start the steps of the window before a reload are there, and most of the page's program is not. keepPlaceSoon draws them once the board is read.
+  if (state.loaded < COLLECTIONS.length) return;
+  const isApp = asApp.matches || navigator.standalone === true, line = isApp ? stepLine : [], at = line.indexOf(stepAt.step), now = line.length > 1 ? looksOf(placeNow()) : "";
   const leads = (way) => way.some(step => !steps.has(step) || !isGone(steps.get(step)) && looksOf(steps.get(step)) !== now), isBack = leads(line.slice(0, Math.max(0, at))), isAhead = leads(line.slice(at + 1)), off = !isBack && !isAhead;
   stepBack.disabled = !isBack; stepForward.disabled = !isAhead;
   if (stepBack.hidden === off) return;
@@ -14742,4 +14748,5 @@ readDrafts();
   if (hashTab() && window.board && window.board.team) openTeamAddress(hashTab());
   else loadTeam();
 })();
+window.boardScriptEnded = true;  // for guard.js
 </script>

@@ -231,7 +231,7 @@ class BoardTest(unittest.TestCase):
     def run_node(self, script, *args):
         """Runs a script under node with the stand-in this server serves, its fetch pointed at the server."""
         page = self.board_page()
-        stand_in = page[page.index("<script>") + len("<script>"):page.index("</script>")]
+        stand_in = page.partition("<script>")[2].partition("</script>")[0]  # the guard before it has an id
         folder = Path(tempfile.mkdtemp(prefix="board-node-"))
         (folder / "stand_in.js").write_text(stand_in)
         (folder / "test.js").write_text(NO_DRIVE + script)
