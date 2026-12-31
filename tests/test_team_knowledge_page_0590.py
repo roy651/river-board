@@ -152,10 +152,10 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
         self.ask_board(self.blake, "suggest", card=card, version=1, press=press(), fields=dict(FINDING, text=SECOND))
         self.until(lambda: self.rows(self.alice)[card]["suggested"] == 1)
         self.ask_board(self.alice, "accept", card=card, version=1, press=press(), suggestion=self.whole(self.alice, card)["card"]["suggestions"][0]["id"])
-        a.until('document.querySelector("#sumsave-disc-%s").textContent === "Save mine in its place"' % card)
+        a.until('document.querySelector("#sumsave-disc-%s").textContent === "Replace it with mine"' % card)
         a.run('drafts["sum:disc-%s"].sawAt = Date.now(); document.querySelector("#sumsave-disc-%s").click(); await new Promise(done => setTimeout(done, 900));' % (card, card))
         self.assertEqual(self.shown(self.blake, card)["text"], SECOND)
-        a.press("Save mine in its place")
+        a.press("Replace it with mine")
         self.until(lambda: "Mine." in self.shown(self.blake, card)["text"])
 
     def test_what_is_typed_while_an_entry_is_saved_goes_on_from_it(self):
@@ -456,7 +456,7 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
         self.open(card, a)
         a.until('document.querySelector(".suggestion")')
         self.assertIn(SECOND, self.text(a, ".suggestion"))
-        a.press("Take it over")
+        a.press("Use this version")
         self.until(lambda: self.row(self.alice, card)["status"] == "changed")
         a.until('document.querySelector("#entryuse-disc-%s")' % card)   # his words are not in use for her agents either
         b.until('document.querySelector("#sumedit-disc-%s")' % card)

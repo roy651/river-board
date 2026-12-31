@@ -624,7 +624,7 @@ change.
 | `items` | one per thing that needs the person | `n` (its number on the card, written by the server, see "Naming an ask"), `order`, `stream`, `kind`, `title`, `blocks`, `options`, `recommend`, `status`, `askedBy`, `answer`, `answeredAt` (when you closed it), `seenAt`, `updated` (short time text beside the title). The page writes `choice`, `reply`, `repliedAt`, and `files` (`{id, name, type, size}` per file attached to the reply; the file is `.claude/board/attachments/<id>`). An ask that holds a note for other people has `to` and optionally `expects`, and `sent` and `sentNotes` once it went out (see "Team"). An item with status `waiting` and a `note` is a card's wait for a teammate's answer, the server's. An item with `finish` is a finished card's Read, written by `board.py finish`. An item with `drive` is an ask of an agent the board's server runs: only the person answers it and the server closes it. `board.py` refuses a write on it |
 | `talk` | one per line of a stream's transcript, which the page shows on the card's Chat tab | `stream`, `item`, `who` (`you`, `claude`, or `team` for a teammate's line, with `by`: `{id, name}`), `kind`, `text`, `at`, on the person's lines `files` as on the item, and `cost`, or `tokens` of an agent that counts those, on the line that ends a turn the board's server ran |
 | `log` | one per event that belongs to no card: the title or the countdowns changed, a snapshot restored, a card number repaired | `at`, `text` |
-| `reads` | one per stream, written by the page only | `at`: when the person last pressed "Mark read" |
+| `reads` | one per stream, written by the page only | `at`: when the person last pressed "Mark as read" |
 | `pins` | one per pin, written by the page only | `stream`, `text`, `from` (`block`, `talk` or `selection`), `block` (the block's index in the card's or the item's blocks), `blockType` (that block's `t` when the pin was made, so a `code` or `note` pin keeps its code box; a selection inside the block carries it too and still shows as plain text; absent on older pins and on chat lines), `item` (when the block is an item's), `talk` (the transcript line's id), `at`, and `by` (the id of who pinned, when the page could read it) |
 
 - Every `at`, in every collection, is an ISO time in UTC, for example `2026-12-06T17:33:00Z`. The page puts a line
@@ -856,7 +856,7 @@ and Codex's own check. So:
 - An item of kind `unblocked` says that a card you had blocked goes on (see "Blocked cards"). When it reads `closed` by the
   time you stamp it, the other card was opened again and this one waits as before: nothing is yours to do.
 - An item of kind `moved` says that the card, or an area with its cards, is now this session's. When it reads `closed` by
-  the time you stamp it ("Taken back from the page."), the person undid the move: nothing is yours to do.
+  the time you stamp it ("Undone on the page."), the person undid the move: nothing is yours to do.
 - Act. Then write `answer` on the item, set `status` to `closed` (or back to `open` with an `answer` when it still
   needs them), and add a `talk` line of kind `answer`. Write both with the structure "Writing a card" describes.
 - An answer to a note the person wrote on a card (an item with `askedBy: "you"`) is always also written as a
@@ -942,7 +942,7 @@ Parked waits on time and the clock wakes it; blocked waits on another card and a
   `you` with a talk line and one open item (`askedBy` "team"). Unblock (the page, or `POST /api/team/unblock`)
   puts it back to `idle`, clears `blocked`, `blockedBy` and `due`, and adds a `resume` line "Unblocked.".
 - A card with a wait of its own (`blockedBy`, or `due` with `waitingOn` and `atDue`) keeps it while it is `you`, and goes back to it when its
-  last ask closes with a note sent, Got it or Read. When a wait you set ended meanwhile, the card goes on then as if
+  last ask closes with a note sent or Read. When a wait you set ended meanwhile, the card goes on then as if
   it had been blocked (`running`, and your waiter wakes with `"unblocked": true`). The person is asked "Go on with this
   card?" first when they blocked it, when the board runs your session, and when the other card is gone; their Go on wakes
   you the same way. A card whose `due` passed falls due, unless `dueHandled` equals it. When a card leaves parking for
@@ -1263,8 +1263,8 @@ Tracking and blocked by (written by the server; leave their state, `blocked`, `b
 - Tracking a teammate's shared card makes `track-card-<member>-<card>`, state `blocked`, `blocked` "Tracking
   Avery's W12 (state changes)", `team.track` `{member, card, filter, label, title}`. The filter is any change, state
   changes, new decisions, a phrase in news or next, or done only; done always comes through. A change sets it to
-  `you` with one item (Got it, Stop tracking); Got it returns it to `blocked`; done or no longer shared leaves only
-  Got it, then `done`.
+  `you` with one item (Read, Stop tracking); Read returns it to `blocked`; done or no longer shared leaves only
+  Read, then `done`.
 - A card the person blocked by a card has `blockedBy`: a teammate's card (the hub follows it for done) or one of the person's
   own (the server wakes it when that card enters done). It wakes to `you` with an item (Unblock, Keep waiting). A
   card that leaves `blocked` another way (you set it `running`, or `done`) loses `blockedBy`, and the hub stops

@@ -204,7 +204,7 @@ class SendTest(NotesTest):
         card = self.arrives(bob, answer["note"])
         self.assertTrue(wait_until(lambda: alice.card(answer["tracking"])["blocked"] == "Sent, not opened yet", 10))
         bob.call("POST", "/api/team/take", {"card": card})
-        self.assertTrue(wait_until(lambda: alice.card(answer["tracking"])["blocked"] == "Taken by Bob, no answer yet", 10))
+        self.assertTrue(wait_until(lambda: alice.card(answer["tracking"])["blocked"] == "Made a card by Bob, no answer yet", 10))
         bob.call("POST", "/api/team/reply", {"card": card, "text": "Go"})
         self.assertTrue(wait_until(lambda: alice.card(answer["tracking"])["state"] == "you", 10))
         self.got_it(alice, answer["tracking"])

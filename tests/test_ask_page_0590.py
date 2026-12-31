@@ -54,7 +54,7 @@ class AskPageTest(PageCase):
                 a, b = self.page(self.alice, "alice"), self.page(self.blake, "blake")
                 self.open(card, a, view), self.open(card, b, view)
                 a.until('document.querySelector("#along-disc-%s")' % card)
-                self.assertEqual(a.run('return document.querySelector("#along-disc-%s span").textContent' % card), "Claude gets your question, the title and the newest line of the chat.")
+                self.assertEqual(a.run('return document.querySelector("#along-disc-%s span").textContent' % card), "Claude gets your question, the title and the newest message of the chat.")
                 self.assertEqual(a.run('return [...document.querySelectorAll("#notebar-disc-%s .noterow > button")].map(b => [b.textContent, b.className])' % card), [["Post to the team", "primary"], ["Ask Claude", ""]])
                 a.click("#ask-disc-" + card)
                 a.type(QUESTION)
@@ -62,7 +62,7 @@ class AskPageTest(PageCase):
                 a.until(SAID + ".length === 2")
                 self.assertEqual(a.run("return " + SAID)[0], [True, "You", QUESTION])
                 self.assertIn("Only you see this", a.run('return document.querySelector("#streams .said.mine").textContent'))
-                self.assertIn("With the title and 1 line of the chat.", a.run('return document.querySelector("#streams .said.mine").textContent'))
+                self.assertIn("With the title and 1 message of the chat.", a.run('return document.querySelector("#streams .said.mine").textContent'))
                 self.assertEqual(a.run('return document.querySelector("#ask-disc-%s").value' % card), "")
 
                 # The answer comes while she looks at another tab: a dot says so.
@@ -194,7 +194,7 @@ class AskPageTest(PageCase):
         a = self.page(self.alice, "alice")
         self.open(card, a)
         words = 'document.querySelector("#along-disc-%s span").textContent' % card
-        a.until(words + '.endsWith("the 2 newest lines of the chat. 2 lines before them are left out: together they are too long.")')
+        a.until(words + '.endsWith("the 2 newest messages of the chat. 2 messages before them are left out: together they are too long.")')
         self.ask_board(self.blake, "summary", card=card, version=1, text="y" * 5000, press=press())
         a.until(words + '.includes("The summary is cut.")')
         self.assertTrue(next(one for one in self.item(self.asks(card)["asked"])["passed"] if one["what"] == "summary")["text"].endswith(" (cut)"))
@@ -382,8 +382,8 @@ class SuggestPageTest(PageCase):
                 a.until('document.querySelector(".suggestion")')
                 self.assertEqual(a.run('return [...document.querySelectorAll(".suggestion .changed")].map(e => e.textContent)'), ["The loud one is cheap.", "The calm one is cheap."])
                 self.assertEqual(a.run("return " + TEAM_TAB + '.querySelector(".newdot").title'), "A suggestion for you in 1 discussion")
-                a.press("Take it over")
-                b.until('document.querySelector("#mysuggestion-disc-%s").textContent === "Alice took your suggestion over."' % card)
+                a.press("Use this version")
+                b.until('document.querySelector("#mysuggestion-disc-%s").textContent === "Alice used your suggestion."' % card)
                 a.until('!document.querySelector(".suggestion")')
 
                 # Another one, and the summary moves on meanwhile: she puts the two together.
@@ -395,11 +395,11 @@ class SuggestPageTest(PageCase):
                 a.type(" Until Friday.")
                 a.press("Save the summary")
                 a.until('!document.querySelector("[id^=sumtext-]") && document.querySelector("[id^=together-]")')
-                a.press("Put them together")
+                a.press("Merge")
                 self.assertIn("Until Friday.", a.run('return document.querySelector("[id^=sumpresent-]").textContent'))
                 a.type(" Until Friday.")
-                a.press("Take it over like this")
-                b.until('document.querySelector("#mysuggestion-disc-%s") && document.querySelector("#mysuggestion-disc-%s").textContent === "Alice took your suggestion over, and changed it since."' % (card, card))
+                a.press("Save the merged version")
+                b.until('document.querySelector("#mysuggestion-disc-%s") && document.querySelector("#mysuggestion-disc-%s").textContent === "Alice used your suggestion, and changed it since."' % (card, card))
                 self.assertIn("It is ready. Until Friday.", b.run('return document.querySelector("#summary-disc-%s").textContent' % card))
 
                 # And one she does not want.
@@ -436,7 +436,7 @@ class WorkCardPageTest(PageCase):
                 self.tab(b, card, "updates")
                 b.until('document.querySelector("#workcards-disc-%s")' % card)
                 row = lambda: b.run('return document.querySelector("#workcards-disc-%s li").textContent' % card)
-                self.assertRegex(row(), r"^idleW\d+ In the " + view + " viewAlice'sTake it off$")  # he opened the discussion, so he may
+                self.assertRegex(row(), r"^idleW\d+ In the " + view + " viewAlice'sRemove$")  # he opened the discussion, so he may
                 self.alice.cli("update", "streams", work, "--data", '{"state": "running"}')
                 b.until('document.querySelector("#workcards-disc-%s .pill.running")' % card)
                 # Hers opens on her board, and says what it is for. His view of it is the one on the team's page.
@@ -460,10 +460,10 @@ class WorkCardPageTest(PageCase):
         self.assertEqual(a.run('return [document.querySelector("#linkcard-disc-%s").value, document.querySelector("#panel-disc-%s .hint").textContent]' % (card, card)), ["own", "The team sees that you have a card here and how it stands, not its title."])
         a.press("Link it")
         b.until('document.querySelector("#workcards-disc-%s")' % card)
-        self.assertEqual(b.run('return document.querySelector("#workcards-disc-%s li").textContent' % card).replace("Take it off", ""), "idlea card of Alice's")
+        self.assertEqual(b.run('return document.querySelector("#workcards-disc-%s li").textContent' % card).replace("Remove", ""), "idlea card of Alice's")
         a.until('document.querySelector("#workcards-disc-%s")' % card)
         self.assertIn("W40 Salaries", a.run('return document.querySelector("#workcards-disc-%s li").textContent' % card))
-        a.press("Take it off")
+        a.press("Remove")
         b.until('!document.querySelector("#workcards-disc-%s")' % card)
         self.until(lambda: self.alice.card("own").get("teamCard") is None)
 

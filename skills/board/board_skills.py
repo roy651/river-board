@@ -455,14 +455,14 @@ def command(remove):
     """`board.py knowledge skills`: the copies on this machine, and with --remove their end. It runs with no server, for somebody who takes River Board off."""
     if not remove:
         found = written_now()
-        print("\n".join(["Your recipes stand as skills in:"] + ["  " + folder for folder in found] + ["Take them out with: knowledge skills --remove"]) if found else "No recipe of yours is a skill now.")
+        print("\n".join(["Your recipes stand as skills in:"] + ["  " + folder for folder in found] + ["Remove them with: knowledge skills --remove"]) if found else "No recipe of yours is a skill now.")
         return
     out, left = remove_all()
-    print("Taken out: " + (", ".join(out) or "nothing") + "." + (" Left, since somebody changed them or they could not be removed now: " + ", ".join(left) + "." if left else "")
+    print("Removed: " + (", ".join(out) or "nothing") + "." + (" Left, since somebody changed them or they could not be removed now: " + ", ".join(left) + "." if left else "")
           + (" The recipes themselves stay on the board. \"Write it again\" on a recipe brings its skills back." if out else ""))
 
 
 def stay_line():
     """What an uninstall that leaves the copies says of them, or ""."""
     count = len(written_now())
-    return ("Your recipes stay as skills of your agents (" + str(count) + (" copy" if count == 1 else " copies") + "). To see them: board.py knowledge skills . To take them out: board.py knowledge skills --remove") if count else ""
+    return ("Your recipes stay as skills of your agents (" + str(count) + (" copy" if count == 1 else " copies") + "). To see them: board.py knowledge skills . To remove them: board.py knowledge skills --remove") if count else ""

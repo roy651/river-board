@@ -5962,7 +5962,7 @@ class CliTest(BoardTest):
         result = self.cli("update", "streams", "mine", "--data", json.dumps({"state": "you"}))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([json.loads(line) for line in result.stdout.splitlines()], [{"id": "mine", "version": 2}])
-        self.assertEqual(result.stderr, "Check on what you just wrote:\nW1 Mine waits on the person but has no open item.\n")
+        self.assertEqual(result.stderr, "Check on what you just wrote:\nW1 Mine waits on the person but has no open item. The board shows it as idle: give it the state it is in.\n")
 
         # (b) The card and its open item in one batch: nothing on stderr. The board-wide finding on "bare" is left to check.
         result = batch({"op": "update", "collection": "streams", "doc_id": "mine", "data": {"state": "you", "next": "Pick one"}},
@@ -5972,7 +5972,7 @@ class CliTest(BoardTest):
         # (c) Closing the last open item of a card in state "you": an items write, the finding names its card.
         result = self.cli("update", "items", "pick", "--data", json.dumps({"status": "closed"}))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stderr, "Check on what you just wrote:\nW1 Mine waits on the person but has no open item.\n")
+        self.assertEqual(result.stderr, "Check on what you just wrote:\nW1 Mine waits on the person but has no open item. The board shows it as idle: give it the state it is in.\n")
 
         # (d) A batch of transcript lines only: nothing on stderr.
         result = batch({"op": "set", "collection": "talk", "doc_id": "t1", "data": {"stream": "mine", "who": "claude", "text": "x"}})
@@ -6128,7 +6128,7 @@ class CliTest(BoardTest):
         self.assertEqual(json.loads(self.cli("get", "meta", "board").stdout)["data"]["lastNo"], 7)
 
         status = self.cli("status").stdout
-        self.assertIn("W6 Old: you, 0 open, 0 answered, stale since 2026-01-01T00:00:00Z", status)
+        self.assertIn("W6 Old: you (shown as idle: nothing on it waits for the person), 0 open, 0 answered, stale since 2026-01-01T00:00:00Z", status)
         self.assertIn("Cards without a number: bare", status)
         self.assertLessEqual(len(status.splitlines()), 40)
 

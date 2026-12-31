@@ -872,7 +872,7 @@ return [await tried(async () => (await fetch('""" + self.own + """/')).status), 
                 board.click("#cog")
                 board.until("!document.getElementById('menuFilesGroup').hidden")
                 self.assertEqual(board.run("return document.querySelector('#openFolders .openfolder').textContent"), str(other))
-                board.press("Take away")
+                board.press("Remove")
                 board.until("document.getElementById('menuFilesGroup').hidden && document.querySelector('.pathchip .openfile').textContent === 'Open...'")
                 self.assertEqual(ask("open", path=path)[0], 403)
 

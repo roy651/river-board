@@ -111,7 +111,7 @@ answerKnow = () => ({ draft: %s }); await click("knowOver-0"); result.form = [va
 """ % (NAME, NAME, json.dumps(draft), NAME))
         seen = {"name": NAME, "path": str(path), "seen": board_knowledge.hash_of(path.read_text())}
         self.assertEqual((result["mark"], result["first"], result["sent"], result["form"]), (True, "knowCopy-0", [dict(seen, action="putback"), dict(seen, action="takeover")], ["Theirs", True]))
-        self.assertEqual(result["asks"], "Somebody changed the skill in ~/.claude/skills (Claude). The board does not write over that.Put mine backTake the change over")
+        self.assertEqual(result["asks"], "Somebody changed the skill in ~/.claude/skills (Claude). The board does not write over that.Restore mineUse the changed version")
         self.assertIn("The skill in ~/.claude/skills stays, since somebody changed it.", result["deletes"])
 
     def test_words_without_a_yes_offer_no_press_on_the_copies(self):
@@ -133,7 +133,7 @@ answerKnow = () => ({ draft: %s }); await click("knowOver-0"); result.form = [va
         board_skills.settle(NAME)
         board_knowledge.lay_on_ice(NAME, board_knowledge.read(NAME)["hash"], True, self.shop)   # and the copies stay, as when a folder cannot be written
         result = self.look("""await click("know-%s"); finish({ asks: words("knowCopy-0") });""" % NAME)
-        self.assertEqual(result["asks"], "The skill in ~/.agents/skills (Codex, Bob and Antigravity) should be gone, and could not be removed.Take it away")
+        self.assertEqual(result["asks"], "The skill in ~/.agents/skills (Codex, Bob and Antigravity) should be gone, and could not be removed.Remove")
 
     def test_the_yes_to_changed_words_sends_no_tick(self):
         self.recipe(skill=False)

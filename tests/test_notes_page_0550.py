@@ -76,7 +76,7 @@ finish(Object.assign(result, { sent: calls2.map(([name, body]) => { const { clie
 """)
         self.assertIn("Yes, on both.", result["text"])
         self.assertEqual((result["buttons"][-3:], result["form"], result["focus"]), (["Read", "Reply", "Send to Claude"], ["Reply to Alice", "write:reply-n-w1:alice"], "ask-w1"))
-        self.assertEqual(result["held"], ["Not sent: the text looks like it holds a GitHub token. Take it out, or send it as it is.Send anyway", "Which version?", ""])
+        self.assertEqual(result["held"], ["Not sent: the text looks like it holds a GitHub token. Remove it, or send it as it is.Send anyway", "Which version?", ""])
         seen, item_id = ["hub-l-w1"], "reply-n-w1"
         back = {"card": "w1", "item": item_id, "text": "Which version?", "to": ["alice"], "seen": seen}
         self.assertEqual(result["sent"], [["done", {"card": "w1", "item": item_id, "seen": seen}], ["passOn", {"card": "w1", "item": item_id, "text": "Try it on the test shop", "seen": seen}],

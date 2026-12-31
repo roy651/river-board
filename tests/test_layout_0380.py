@@ -39,6 +39,7 @@ BOARD = [card("w1", 1, "you"), card("w2", 2, "running"), card("w3", 3, "running"
          card("w5", 5, "idle"), card("w2-1", 2, "idle", sub=1, parent="w2"), card("w6", 6, "idle"),
          card("w7", 7, "parked", waitingOn="a run", due="2027-01-01T09:00:00Z", atDue="check"), card("w8", 8, "parked"),
          card("w9", 9, "done"), card("w10", 10, "you"), card("note-n1", 11, "incoming", team={"noteId": "n1", "role": "recipient", "from": {"id": "alice", "name": "Alice"}})]
+ASKS = [{"id": "ask-" + id, "stream": id, "kind": "question", "askedBy": "claude", "title": "Which one?", "status": "open", "order": 1, "n": 1} for id in ("w1", "w10")]
 
 
 def probe_in_frame(test, width, fixture, script, flags, extra=""):
@@ -107,7 +108,7 @@ const groups = () => [...document.querySelectorAll("#streams > .stategroup")].ma
 """
 
     def test_groups_go_by_state_with_counts_and_idle_and_parked_folded(self):
-        result = self.probe({"docs": {"streams": BOARD}, "folds": "default"}, self.GROUPS + """
+        result = self.probe({"docs": {"streams": BOARD, "items": ASKS}, "folds": "default"}, self.GROUPS + """
 const result = { groups: groups(), stored: localStorage.getItem("board-folded-states") };
 const band = byId("band-running"), r = band.getBoundingClientRect(), first = byId("group-running").querySelector(".stream").getBoundingClientRect();
 const style = getComputedStyle(band), probe = document.createElement("i"); probe.style.color = "var(--accent)"; document.body.append(probe);
@@ -141,15 +142,15 @@ byId("band-running").click(); await wait(30);
 byId("band-idle").click(); await wait(30);
 finish({ groups: groups().map(g => [g[0], g[1], g[6]]), stored: JSON.parse(localStorage.getItem("board-folded-states")) });
 """
-        first = self.probe({"docs": {"streams": BOARD[:6]}, "folds": "default"}, script)
+        first = self.probe({"docs": {"streams": BOARD[:6], "items": ASKS[:1]}, "folds": "default"}, script)
         self.assertEqual(first["groups"], [["group-you", False, ["w1"]], ["group-running", True, []], ["group-blocked", False, ["w4"]], ["group-idle", False, ["w5", "w2-1"]]])
         self.assertEqual(sorted(first["stored"]), ["parked", "running"])
         # The next load, with what this browser kept: Running folded, Idle open.
-        again = self.probe({"docs": {"streams": BOARD[:6]}, "folds": first["stored"]}, self.GROUPS + "finish({ groups: groups().map(g => [g[0], g[1]]) });")
+        again = self.probe({"docs": {"streams": BOARD[:6], "items": ASKS[:1]}, "folds": first["stored"]}, self.GROUPS + "finish({ groups: groups().map(g => [g[0], g[1]]) });")
         self.assertEqual(again["groups"], [["group-you", False], ["group-running", True], ["group-blocked", False], ["group-idle", False]])
 
     def test_a_search_shows_matches_in_their_groups_folded_ones_open_until_cleared(self):
-        result = self.probe({"docs": {"streams": BOARD}, "folds": "default"}, self.GROUPS + """
+        result = self.probe({"docs": {"streams": BOARD, "items": ASKS}, "folds": "default"}, self.GROUPS + """
 type(byId("boardSearch"), "card w"); await wait(50);
 const during = groups().map(g => [g[0], g[1], g[6].length]);
 byId("band-you").click(); await wait(30);
@@ -167,7 +168,7 @@ finish({ during, foldedDuring, after: groups().map(g => [g[0], g[1]]) });
     # 2. The parent and child lines.
 
     def test_the_child_line_and_the_parent_line_link_to_each_other(self):
-        result = self.probe({"docs": {"streams": BOARD}, "folds": "default"}, """
+        result = self.probe({"docs": {"streams": BOARD, "items": ASKS}, "folds": "default"}, """
 const result = { parent: byId("head-w2").querySelector(".childline").textContent, childShown: !!byId("head-w2-1") };
 byId("head-w2").querySelector(".childline .famlink").click(); await wait(300);
 result.child = { shown: !!byId("head-w2-1"), open: byId("head-w2-1").getAttribute("aria-expanded"), idleOpen: !byId("group-idle").classList.contains("folded"),

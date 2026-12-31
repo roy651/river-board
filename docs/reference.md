@@ -766,7 +766,7 @@ each card shows its board, or the name of its session's own tab. Its session sho
   board; the form says how many, and whether they come from another session.
 - **Move a card**: Actions, "Move to board...", or drag the card by its six dots onto a tab. Within one session only the board
   changes. A board of another session makes the card that session's, and it wakes. The form says so first; after a drop a
-  message says so and offers Undo for ten seconds. Sub-cards stay where they are unless you tick "Take its open sub-cards
+  message says so and offers Undo for ten seconds. Sub-cards stay where they are unless you tick "Move its open sub-cards
   along".
 - **A board's panel** (the i on its tab): rename it (its cards follow), give it to another session (its cards go
   along, and that session wakes once), or remove it (its cards go back to its session's own board). A rename to a name that
@@ -852,7 +852,7 @@ then "Claude is working on this", and nothing once it is closed.
 
 **The Actions menu** beside the note box's Send button holds the card's other actions: Remind me, Pause or Resume, Run now and Edit schedule
 on a recurring card, Move under..., Move to board..., Blocked by... or Unblock, Deadline...,
-Mark as done, Move to my backlog or Take it out of the backlog, Move to the team backlog..., and Move to archive or Bring back to the board. The menu opens upward near the bottom of the window. Esc or a click
+Mark as done, Move to my backlog or Move to the board, Move to the team backlog..., and Move to archive or Bring back to the board. The menu opens upward near the bottom of the window. Esc or a click
 outside closes it, and Arrow Up and Arrow Down move through it, Arrow Down also from the button.
 
 **The note box** sits at the bottom of the card, on the Chat side above the lines, and keeps what you typed when you switch sides. Drag
@@ -920,7 +920,7 @@ Next waits on another open card, an ask, a date, or something "once", "after" or
 text only waits for a run, a person or a time: idle means that nothing is planned, running that a session works on it now.
 
 A card that has such a wait of its own, `blockedBy` or a date with what it waits for, and comes to you for an ask goes back to blocked or parked when its last ask closes with a note
-sent, Got it or Read, whether you or its session blocked it. While it is with you it counts as yours and not as blocked: in `status`, `check`, the digest, for the waiter and for teammates. When the wait ended
+sent or Read, whether you or its session blocked it. While it is with you it counts as yours and not as blocked: in `status`, `check`, the digest, for the waiter and for teammates. When the wait ended
 meanwhile, a card its session blocked runs, with a line in its Chat, and its session wakes with what you answered. You are asked "W12 is finished. Go on with this card?" (Go on, Not now) when you
 blocked it yourself, when the board runs its session, and, with "The card it waited for is gone", when the other card was deleted. A card whose date has passed falls due. It is idle when the other card
 is archived unfinished or waits on this one. A card that leaves parking for anything but such an ask loses the date and what it waited for, so an old date never comes back; a recurring card keeps its own.
@@ -939,7 +939,7 @@ The button is not on every card. A card its session finished has Read. A card ma
 its buttons on Needs you while nobody took it. A card that follows a teammate's card ends with Stop tracking, or by itself.
 A card that waits for the answers to a note you sent ends with Stop waiting, or by itself: it is done, the others are told nothing, and an
 answer that still comes brings it back to you. A done or archived card has
-"Open again...", one in your backlog "Take it out of the backlog".
+"Open again...", one in your backlog "Move to the board".
 
 You finish a card, not a session. When its work is done, a session runs `board.py finish <card> --text "<the result in one
 line>"`: the card comes to Needs you, below the cards that ask something, as "finished, unread", with one button, Read. The
@@ -955,7 +955,7 @@ card out of the archive, in the state it has.
 ## Your backlog
 
 Until 0.59.1 this was called "On ice". "Move to my backlog" in the Actions menu of an idle or a parked card takes it off the board without a date. It lies in the drawer "Your backlog"
-at the bottom, above the archive, and stays there until you take it out: "Take it out of the backlog" brings it back as idle, with all its
+at the bottom, above the archive, and stays there until you move it back: "Move to the board" brings it back as idle, with all its
 text, and "Move to archive" drops it. A parked card loses its due time and what it waited on; a line in its chat keeps both. The entry is not
 there on a card that runs, is blocked or has an open ask, nor on a recurring card, which has Pause. A card with a reply its session has
 not dealt with, or one that another card waits on, is refused, with the reason. For a session that you told to, `board.py backlog <card>` does the same (`board.py ice` is its older name).
@@ -992,7 +992,7 @@ same for all your workspaces, and outside every project.
 - **A proposal**: a session can write one on its own, for example after you corrected it. It lies in the drawer with "Look at it" and "Delete", and nothing is kept before you press Save there.
 - **Changing** an item shows everything on one screen, with Save and Cancel.
 - An item has a title, a sentence that says what it is and when it matters, more text if it helps, tags, and where it holds: this workspace or everywhere. Its dialog shows
-  the card it came from and its older versions, each with "Take these words again". "Stop using it" lays an old one aside, and "Use it again" brings it back, and "Delete..." takes one away for good, with its versions, after a question.
+  the card it came from and its older versions, each with "Restore this version". "Stop using it" lays an old one aside, and "Use it again" brings it back, and "Delete..." takes one away for good, with its versions, after a question.
 - **Your rules are given to every session** of the workspace, whatever agent it is: at its start, again after its conversation was shortened, and with the next wake or prompt when one changed. The
   text says that they are yours, that a file of the project wins where both speak, and that the session says so on its card. All rules of a workspace together have the room of one message to a session, about 7,400 characters; the drawer says how much of it is taken. A rule that does not fit is refused at the yes, with the workspace where it does not. Decisions,
   recipes and findings go as a list, see [below](#the-list-a-session-is-given).
@@ -1027,7 +1027,7 @@ with its next message. For Bob 2.2.0 this was read in its program, not tried.
 - **Only your yes writes a copy**, and only of exactly those words. When something else changes the recipe's file, the copies keep the words of your last yes until the next one. A draft writes nothing.
 - **Not in use, deleted, without the tick or as another kind** its copies go, in every folder. A session that runs is told "No longer kept".
 - **The board writes over and takes out only what it wrote.** Its copy has the line `river-board: "<name>"` in its head, and the board keeps the hash of each in `~/.river-board/knowledge/.copies.json`.
-  - A copy that somebody changed stays as it is, and the drawer says "look at its skill". "Put mine back" writes your words again. "Take the change over" makes a draft of the change, which counts with your yes.
+  - A copy that somebody changed stays as it is, and the drawer says "look at its skill". "Restore mine" writes your words again. "Use the changed version" makes a draft of the change, which counts with your yes.
   - A copy in a project that is not there now, on a disk that is away for one, is not forgotten: the item says so, and it goes when the project is back.
   - What an older board on this machine left standing goes the next time this one shows the drawer.
   - When something else has the name in one of these folders, it is left alone. The form and the item say so, and the agents that read there find the recipe in the list below. A new recipe gets a name that is free, and `<name>-recipe` when its
@@ -2111,7 +2111,7 @@ team's page. The link may be `http` or `https`.
 - A note you wait for that went out from no card (from the team's page, or `team send` without `--card`), or from a card that is done, gets a small card of its own on the
   team's tab: "Ask Avery: ...". It is private, and the wait stands on it as on any card. Read, or Stop waiting, ends it. "Move to board..." or "Move under..." makes it a card
   like any other, which keeps its wait. When it was sent from a done card, it links to that one.
-- A tracking card that an older board made for such a note goes on until it ends: blocked, with a line for where each person stands, then done. A reply brings it back with Got it.
+- A tracking card that an older board made for such a note goes on until it ends: blocked, with a line for where each person stands, then done. A reply brings it back with Read.
 - **Just so you know (FYI)** makes nobody wait, and you hear nothing of it. An answer comes to the card you sent it from, or gets a small incoming card when the note went out from no card. A hub of 0.45.0
   names the note an answer is for. With an older hub, or a teammate's board before 0.45.0, the answer names it by its first line: then it goes to a card only when every note of that line which went to this
   teammate came from that card, else it gets a card of its own. The board remembers the notes in `.claude/board/team_sent.json`.
@@ -2375,9 +2375,9 @@ Since 0.58.0. A discussion is a card of the whole team, on any topic. It stands 
 older one the page shows no group and no entry for a new one.
 
 - **New discussion**, in the menu of the plus button and at the head of the group, asks for a title and a first line. Whoever opens one owns it.
-- **Chat**: everybody on the team writes there at any time, also when it is closed. The button says "Post to the team". Your own line has "Take it back": its words go on every board, and that a line was
+- **Chat**: everybody on the team writes there at any time, also when it is closed. The button says "Post to the team". Your own line has "Withdraw": its words are deleted on every board, and that a message was
   there stays.
-- **Summary**: its owner writes it, and the title. When somebody else changed it while you wrote, the present one stands beside yours, and you put the two together: "Save my text in its place" then
+- **Summary**: its owner writes it, and the title. When somebody else changed it while you wrote, the present one stands beside yours, and you put the two together: "Replace it with mine" then
   replaces the one you see.
 - **Artifacts**: each web link of the chat, the summary and the outcome. Files do not go into a discussion yet: put a link.
 - **Close...**, in the Actions menu, is the owner's too, and asks for one sentence, what came out. The sentence stands on the card and on top of its Summary. Closed ones are folded under the open ones. Anybody
@@ -2450,8 +2450,8 @@ snapshot, and does not go to your backlog. The question is an item with `reply` 
 #### Suggestions
 
 Since 0.59.0. **Suggest a change**, for everybody who may not edit the summary, is the owner's form, sent as a suggestion. Each person has one: a new one takes the place of the last. The owner sees it above the summary, the present text beside the
-other, with what differs marked: **Take it over**, or **No, thanks**. When the summary has moved on since, **Put them together** opens the form with both, and what the owner saves takes the suggestion over with their changes. The
-writer sees which of the two it became, and can take a suggestion back. "No, thanks" needs a team server of 0.59.0.
+other, with what differs marked: **Use this version**, or **No, thanks**. When the summary has moved on since, **Merge** opens the form with both, and what the owner saves is the suggestion with their changes. The
+writer sees which of the two it became, and can withdraw a suggestion. "No, thanks" needs a team server of 0.59.0.
 
 #### Work cards
 
@@ -2471,7 +2471,7 @@ What becomes of it later: a message that its writer takes back leaves the card t
 the team, or the card is removed from the discussion. Of a private card the team sees only how it stands, as before. While the team's server does not answer, your agent reads the copy of your board and is told from when it is. Colleagues on
 an older version see such a card as any work card, and the team's server needs nothing new.
 
-The Summary lists them, with whose each is and how it stands. Yours opens on your board, a teammate's shared one on the team's page. "Take it off" unties it, for you, the discussion's owner and an admin.
+The Summary lists them, with whose each is and how it stands. Yours opens on your board, a teammate's shared one on the team's page. "Remove" unties it, for you, the discussion's owner and an admin.
 
 Your board tells the hub how the card stands, at each change of its state, also later when the hub was away: an open ask counts as "waits for you", an archived card as done, a card in your backlog as "on ice", which the page shows as "in Avery's backlog", a parked one as "parked until 12-30" (of a private card without the date). Its label and title go along only while the team sees that card on the
 team's page too. Of a private card, one held back, or while you have not answered the sharing question, the team sees "a card of Avery's" and its state. A deleted card comes off.
@@ -2690,8 +2690,8 @@ backfill on a board already connected to a 0.40.0 hub counts as this week's. A h
   "state" | "decision" | "phrase" | "done", phrase}` (any change, state changes, new decisions, a phrase of 1 to 100
   characters in news or next, done only; done always comes through). It makes `track-card-<member>-<card>` on your
   board, blocked, "Tracking Avery's W12 (state changes)", and answers `{card}`. A change brings it to Needs you with
-  Got it (back to blocked, `POST /api/team/done {card}`) and Stop tracking (`POST /api/team/untrack {card}`: the card
-  is done; it works also after a leave). When the card is done or no longer shared, Got it ends the tracking card,
+  Read (back to blocked, `POST /api/team/done {card}`) and Stop tracking (`POST /api/team/untrack {card}`: the card
+  is done; it works also after a leave). When the card is done or no longer shared, Read ends the tracking card,
   unless the card was reopened since. Deleting the tracking card ends the track. Your own cards are not tracked
   (400): block a card by one instead. The hub refuses a 51st track, and takes at most 60 `POST /api/track` calls per
   member per hour (`RIVER_HUB_TRACK_CALLS_PER_HOUR`, counted in memory), then answers 429 "too many track changes,
@@ -2720,7 +2720,7 @@ The page says before you leave what stops, what stays and how many cards end. On
   and its ask stays closed, so that it does not go out twice.
 - A card that waits for an answer waits no more, with the line "You left Platform. No more answers come to this note." An answer you have not read stays.
 - A tracking card, of a note you sent or of a teammate's card, is done, with the line "You left Platform. No more answers come
-  to this note." One with a reply you have not read stays until you press Got it.
+  to this note." One with a reply you have not read stays until you press Read.
 - A card blocked by a teammate's card waits no more. It comes to Needs you, and says whose card it waited on.
 - A session's draft for teammates loses its receivers and says whom it was for. A draft is kept with the team it was written in
   (`toTeam`). In another team, and when it was written on a board without a team, nobody is ticked on it until you do. What

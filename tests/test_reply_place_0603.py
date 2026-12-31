@@ -59,7 +59,7 @@ class PlaceTest(unittest.TestCase):
     def test_a_card_stands_under_running_from_the_read_reply_to_its_end(self):
         """Whatever state is stored. Before the agent has read the reply the card stands where it was, and after it was closed again."""
         cards = [card("other", 90, "you")] + [card(st, n, st, blocked="Waiting on a run", waitingOn="a run", due=DUE, atDue="check") for n, st in enumerate(STATES, 1)]
-        items = [note("n-" + st, st) for st in STATES]
+        items = [note("n-" + st, st) for st in STATES] + [ask("o", "other")]
         script = "const ids = " + json.dumps(STATES) + """, look = () => Object.fromEntries(ids.map(id => [id, all(id)])), counts = () => Object.fromEntries(ids.map(st => [st, count(st)]));
 const out = { sent: look(), sentCounts: counts() };
 for (const id of ids) reads("n-" + id); out.read = look(); out.counts = counts(); out.dim = ids.filter(id => node(id).classList.contains("dim"));
@@ -71,7 +71,7 @@ out.stored = ids.map(id => state.streams.find(s => s.id === id).state); finish(o
             self.assertEqual(result["read"], {st: ["running", "running", "running"] for st in STATES})
             self.assertEqual(result["counts"], dict({st: None for st in STATES}, you="1", running="6"))
             self.assertEqual(result["dim"], [])  # as any running card
-            self.assertEqual(result["closed"], {st: [st, st, "your move" if st == "you" else st] for st in STATES})
+            self.assertEqual(result["closed"], {st: ["idle"] * 3 if st == "you" else [st] * 3 for st in STATES})
             # The page wrote no state.
             self.assertEqual((result["stored"], [c for c in result["calls"] if c[0].startswith(("update", "set", "batch"))]), (list(STATES), []))
 
@@ -94,7 +94,7 @@ out.sent = all("w1"); open("w2"); await wait(50); out.left = [...all("w1"), coun
 expanded.w1 = false; render(); change("items", "n", { status: "closed" }); out.first = group("w1"); change("items", "second", { status: "closed" }); out.closed = group("w1"); finish(out);""", folds="default"):
                 self.assertEqual((result["before"], result["sent"]), (["running"] * 3, ["running", "running", "sent to Claude"]), state)
                 self.assertEqual(result["left"], ["running", "running", "sent to Claude", "2", None], state)
-                self.assertEqual((result["read"], result["first"], result["closed"]), (["running"] * 3, "running", state if state in ("you", "blocked") else None), state)
+                self.assertEqual((result["read"], result["first"], result["closed"]), (["running"] * 3, "running", state if state == "blocked" else None), state)
 
     def test_another_open_ask_keeps_it_under_you(self):
         cards = [card(st, n, st) for n, st in enumerate(("you", "running", "blocked", "idle", "parked"), 1)]

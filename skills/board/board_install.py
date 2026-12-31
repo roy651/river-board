@@ -681,11 +681,11 @@ def uninstall(args):
         board_init.remove_empty(own)
         print("River Board is taken out" + (", but for " + listed(stuck) + ", which could not be removed. Take it away yourself" if stuck else "") + ".")
         if changed:
-            print("Left: " + listed(changed) + ". Somebody changed what River Board wrote there, or it could not be removed. Your agents go on reading it as a skill until you take it away.")
+            print("Left: " + listed(changed) + ". Somebody changed what River Board wrote there, or it could not be removed. Your agents go on reading it as a skill until you remove it.")
     if stays and board_skills.stay_line():
         print(board_skills.stay_line() + (". Do that before the plugin goes." if claude else ""))
     if claude:
-        print("Claude Code's plugin stays. To take it out: claude plugin uninstall river-board@" + claude[0][0])
+        print("Claude Code's plugin stays. To remove it: claude plugin uninstall river-board@" + claude[0][0])
     return 0
 
 

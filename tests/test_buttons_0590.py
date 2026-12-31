@@ -412,7 +412,7 @@ const zoom = pageZoom(), at = (e) => { const r = e.getBoundingClientRect(); retu
 const measure = (name, words, clip, last, row) => { const [b, c, s, l, r] = [words, clip, ...last, row].map(at);
   result[name] = { room: Math.round(r.right - r.left), box: Math.round(b.right - b.left), clip: Math.round(c.right - c.left), beside: c.left >= b.right && Math.abs(c.bottom - b.bottom) <= 1, line: Math.abs(middle(s) - middle(l)) <= 6, inside: Math.max(b.right, c.right, s.right, l.right) <= r.right + 1 }; };
 measure("card", box("w1"), byId("attach-ask-w1").parentElement, [go("w1").closest(".sendinto") || go("w1"), byId("actions-w1")], bar("w1").querySelector(".noterow"));
-const ask = byId("reply-q1").closest(".item"); measure("ask", byId("reply-q1"), byId("attach-reply-q1").parentElement, [button(ask, go("w1").closest(".sendinto") ? go("w1").getAttribute("aria-label") : go("w1").textContent), button(ask, "Mark done")], byId("reply-q1").parentElement);
+const ask = byId("reply-q1").closest(".item"); measure("ask", byId("reply-q1"), byId("attach-reply-q1").parentElement, [button(ask, go("w1").closest(".sendinto") ? go("w1").getAttribute("aria-label") : go("w1").textContent), button(ask, "Mark as done")], byId("reply-q1").parentElement);
 finish(result);
 """
 
