@@ -2644,7 +2644,8 @@ cards each answer in 0.32 s on Python 3.14 (Mac), 0.76 s on Python 3.9.
 asks your board's home session, which spends one turn on it. It reads the cards the team shares for that: your press, or your tick for the morning digest, is what hands them to it. While no session listens the request waits, up to 12 hours,
 for the next one. The box keeps the latest overview of each window, and the two buttons switch between them. Each stays
 until a new one of its window takes its place, with the time it was written, "from N cards" and how many cards changed
-since. A label in it (W12, or Avery's W12) opens the card.
+since. A label in it (W12, or Avery's W12) opens the card. **Copy** (since 0.63.0, also on the morning digest's card) copies it as plain text: "Overview, <date>", then the lines as bullets, without the card labels in brackets
+at their ends. A line that begins with "Only for you:" stays out, and "without the line for you" stands beside the button then. When that line is a heading of its own, what is under it stays out too.
 It stays on your board: teammates do not see it. When no answer came within 30 minutes you can press again. On a board whose
 home session is a Bob the board runs, the server writes it (`board_overview_turn.py`). It builds the same input itself and asks a
 Bob that can only answer, as Explain does: a conversation of its own, without tools, deleted afterwards, since the input holds

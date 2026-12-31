@@ -16,6 +16,7 @@ plugin.json has no heading here.
 - **A message that names you stands in your Inbox**: "Avery named you in <title>", with its first words, Open and Mark as done. It goes when you have seen the message.
 - **A discussion says who follows it** and will notice a new message. Somebody who muted it is not in that line. The team's server needs 0.63.0 for Follow and Mute, and an older one goes by who wrote and who was named.
 - **Plain words on the buttons.** "Take it off" is Remove, "Take it back" is Withdraw, "Take it over" is Use this version, "Put them together" is Merge, "Take it out of the backlog" is Move to the board, "Take it into use again" is Restore, "Got it" is Read, "Leave it" is Cancel, and "Mark done" is Mark as done. One word means one thing on the whole page, and the messages follow.
+- **Copy the written overview**, on Insights and on the morning digest's card, to paste it where your team talks. It is plain text: the title with the date, then the lines as bullets, without the card labels at their ends. The line that begins with "Only for you:" does not go along, and the button says so.
 
 ## 0.62.0 (2026-12-31)
 

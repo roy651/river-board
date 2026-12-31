@@ -2938,6 +2938,7 @@ function cardLine(b) {
 // owner: { stream, item } when the blocks belong to a card or an item, so each block gets a pin control. Paragraphs, headings and lists
 // have the inline marks of a chat line. Code, a note and the cells of a table, which are copied as they stand, show as typed.
 function renderBlocks(blocks, owner) {
+  let overviewAt = "";
   const box = el("div", "blocks"), marked = (tag, text) => { const e = el(tag); e.append(inlineText(text == null ? "" : String(text), true)); return e; };
   (Array.isArray(blocks) ? blocks : []).forEach((b, index) => {
     if (!b || typeof b !== "object") return;
@@ -2957,8 +2958,13 @@ function renderBlocks(blocks, owner) {
       node.append(t);
     }
     if (!node) return;
+    if (b.overview && b.t === "h" && b.at) overviewAt = b.at;
     if (b.overview) wordsOf(node, "own"); else if (b.theirs) wordsOf(node, "theirs");
     if (!owner) { box.append(node); return; }
+    if (b.overview && b.t === "list") {  // the written overview on a morning digest
+      const card = state.streams.find(s => s.id === owner.stream) || {};
+      box.append(overviewCopyRow(b.v || [], overviewAt || (card.run || {}).at || card.updatedAt, "digest-" + owner.stream));
+    }
     const source = owner.item ? { from: "block", item: owner.item, block: index } : { from: "block", block: index };
     // A pin from this block keeps the block's type, so the Pins tab can draw it the way the block is drawn.
     box.append(pinnable(node, owner.stream, Object.assign({ blockType: b.t }, source), blockText(b)));
@@ -12155,11 +12161,39 @@ function writtenOverview() {
   if (!shown) { box.append(el("div", "hint", "No overview of " + over + " yet.")); return box; }
   const from = Number.isInteger(shown.cards) ? ", from " + plural(shown.cards, "card") + (shown.leftOut ? " (" + shown.leftOut + " left out)" : "") : "", changed = changedSince(shown.at);
   const source = el("div", "wait", "Written " + shortStamp(logTime(shown.at)) + (shown.by ? " by " + shown.by : "") + from + (typeof shown.cost === "number" ? ", " + costWords(shown.cost) : "") + ", " + (changed ? plural(changed, "card") + " changed since" : "no card changed since") + "."); source.id = "overviewSource";
-  box.append(source);
+  box.append(source, overviewCopyRow(shown.text.split("\n"), shown.at, "insights"));
   const list = el("ul"); list.id = "overviewText";
   for (const line of shown.text.split("\n").map(l => l.trim()).filter(Boolean)) { const li = el("li"); li.append(linkLabels(line.replace(/^[-*•]\s+/, ""))); list.append(li); }
   box.append(list);
   return box;
+}
+// The written overview as plain text, to paste where a team talks: the title with the day it was written, then each line as a bullet, without the card labels in brackets at its end. The line
+// "Only for you: ..." never goes along, and when it stands alone as a heading, nor does what is under it. `hides`: there was one.
+const LABELS_AT_END = /\s*\((?:(?:[^\s(),]+(?: [^\s(),]+)?['’]s )?W\d+(?:\.\d+)?(?:-[A-Z]?\d+)?(?:\s*(?:,|;|and|&)\s*|(?=\))))+\)(?=[.!?:]*\s*$)/;
+function overviewPlain(lines, at) {
+  const day = showTime(at, "day"), found = []; let hides = false;
+  for (const line of lines) {
+    let text = String(line).trim().replace(/^[-*•]\s+/, "").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1 ($2)").replace(/\*\*|`/g, "").trim();
+    const own = /^[_*\s]*only for you\b[_*\s:.,-]*/i.exec(text);
+    if (own) { hides = true; if (own[0].length === text.length) break; continue; }
+    while (LABELS_AT_END.test(text)) text = text.replace(LABELS_AT_END, "");
+    if (text) found.push("• " + text);
+  }
+  return { text: ["Overview" + (day ? ", " + day : "")].concat(found).join("\n"), hides };
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+  const box = el("textarea"), before = document.activeElement; box.value = text; box.style.cssText = "position:fixed;left:-9999px"; document.body.append(box); box.select();
+  let done = false; try { done = document.execCommand("copy"); } catch (e) {}
+  box.remove(); if (before && before.focus) before.focus({ preventScroll: true });
+  if (!done) sayBriefly("Your browser did not let the page copy it.");
+  return done;
+}
+function overviewCopyRow(lines, at, id) {
+  const row = el("div", "row"), { text, hides } = overviewPlain(lines, at), b = el("button", "small", "Copy"); b.id = "overviewCopy-" + id; b.setAttribute("aria-label", "Copy the overview as text");
+  b.addEventListener("click", async () => { if (!await copyText(text)) return; b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1500); });
+  row.append(b); if (hides) row.append(el("span", "wait", "without the line for you"));
+  return row;
 }
 // A text with the card labels in it as links to those cards, and with the person's own asks. A label that names no card, or several teammates' cards,
 // stays text.
