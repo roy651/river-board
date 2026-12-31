@@ -1125,7 +1125,7 @@ dialog.explain.placepanel:focus { outline: none; }
 .sessionmarks .deafmark { margin-left: 6px; }
 .sessionmarks { flex: none; white-space: nowrap; }
 .sessionmarks:empty { display: none; }
-/* The dot of a session that runs on an older Claude Code than the installed one (see restartOf), on its tab and by the header's session chip. */
+/* The dot of a session that runs on an older Claude Code than the installed one (see restartOf), on its tab, or by the header's session chip on a board without tabs. */
 .restartdot { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; vertical-align: middle; }
 .restartdot::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
 .tab .restartdot { margin: -4px -4px -4px 2px; }
@@ -1751,9 +1751,9 @@ function restartDot(name) {
   const dot = el("span", "restartdot"); dot.title = restartTip(name); dot.setAttribute("role", "img"); dot.setAttribute("aria-label", dot.title);
   return [dot];
 }
-// The home session's dot, by the header's session chip.
+// The home session's dot, by the header's session chip. With tabs it is on its own tab alone.
 function drawHomeRestart() {
-  const dot = document.getElementById("homeRestart"), old = isOldVersion(listening.home);
+  const dot = document.getElementById("homeRestart"), old = isOldVersion(listening.home) && !boardTabs().length;
   dot.hidden = !old; dot.title = old ? restartTip(listening.home) : ""; dot.setAttribute("aria-label", dot.title);
 }
 // What the server found at work in the session of the open panel, asked again while the panel stays open: { name, at, found, error }.
@@ -1813,6 +1813,7 @@ function restartPart(name) {
     const steps = el("ol"), leave = el("li", null, "Type /exit there. Its helpers and its commands in the background end with it."), again = el("li", null, "Then run this line:");
     again.append(commandBox(record.record.resume + ' "Go on where you were."')); steps.append(leave, again);
     say("It runs in a terminal window, so you restart it there:"); box.append(steps);
+    say("A terminal window has a Claude Code of its own, with its own version. Its notice to restart for an update goes only when the claude in that window is closed and opened again.");
     return [box];
   }
   if (found.place !== "background") { say(found.place === "gone" ? "It does not run any more." : "Claude Code does not say now where it runs. The board asks again."); return [box]; }
@@ -5452,7 +5453,7 @@ function teamControls(s, item) {
 function inboxBusy(s) { return sendingNow.has("inbox:" + s.id) || !!onTheWay["ask:" + s.id]; }
 function inboxControls(s, item) {
   const d = boxOf(s), { to } = inboxPlace(s, d), box = el("div", "teamform"), row = el("div", "row actions");
-  const further = inboxTalk(s), first = state.items.find(i => i.id === s.id && i.status === "open");
+  const further = inboxTalk(s), first = item.id === s.id ? item : state.items.find(i => i.id === s.id && i.status === "open");
   const button = (id, label, look, press) => { const b = el("button", look, label); b.id = id + "-" + s.id; b.disabled = inboxBusy(s); b.addEventListener("click", press); row.append(b); };
   const call = (action, body, then) => sendOnce("inbox:" + s.id, async () => {
     render();

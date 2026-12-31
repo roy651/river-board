@@ -130,21 +130,22 @@ class PressIdTest(LinkCase):
         def stops(body, with_note=None):
             ids.append(body["clientId"])
             raise Refused(503, "stopped")
-        with mock.patch.object(self.link, "reply", stops), mock.patch.object(self.link, "send", stops):
-            for body in ({"answer": True}, {"answer": True}, {}):
+        with mock.patch.object(self.link, "send", stops):
+            for body in ({"answer": True}, {"answer": True}, {"first": True}):
                 self.assertRaises(Refused, self.press, **body)
         self.assertEqual((ids[0] == ids[1], ids[0] == ids[2]), (True, False))
 
-    def test_which_card_can_still_answer_its_note(self):
+    def test_which_card_goes_on_in_the_conversation_of_its_note(self):
+        """Also one that is finished, archived, or whose sender heard that it is done. Not one of a team that was left."""
         change = lambda **data: self.store.write([{"op": "update", "collection": "streams", "doc_id": "note-n1", "data": data}])
-        answers = lambda: self.link.sender_to_answer("note-n1")
-        found = [answers()]
-        for over, again in (({"state": "done"}, {"state": "idle"}), ({"archived": True}, {"archived": False}), ({"team": {"doneSent": True}}, {"team": {"doneSent": None}}), ({"team": {"teamLeft": True}}, {"team": {"teamLeft": None}})):
-            change(**over)
-            found.append(answers())
-            change(**again)
-            self.assertEqual(answers(), "bob", over)
-        self.assertEqual((found, self.link.sender_to_answer("w12"), self.link.sender_to_answer(None)), (["bob", None, None, None, None], None, None))
+        found = lambda card="note-n1": self.link.talks.newest_with(card, ["bob"])
+        for data in ({"state": "done"}, {"archived": True}, {"team": {"doneSent": True}}):
+            change(**data)
+            self.assertEqual(found(), "n1", data)
+        self.assertEqual((found("w12"), self.link.talks.newest_with("note-n1", ["bob", "cara"]), self.link.talks.newest_with("note-n1", [])), (None, None, None))
+        self.write("team.json", dict(self.read("team.json"), hub="http://127.0.0.1:8"))  # on another team
+        change(team={"teamLeft": True})
+        self.assertIsNone(found())
 
     def test_an_answer_nobody_confirmed_says_so_on_the_ask_and_the_card(self):
         self.draft()
@@ -165,9 +166,9 @@ class RealPageTest(test_draft_answers_0603.ServerTest.__mro__[1]):
         page = disc_people.Person(self, self.blake, "blake")
         page.run("setView('split'); selectCard('%s');" % card_id)
         page.click("#tab-needs-" + card_id)
-        page.until("document.querySelector('.answerline b').textContent === \"Your answer to Alice's note\"")
+        page.until("document.body.textContent.includes('Goes on in your conversation with Alice.')")
         page.click("#noteboard-ask")
-        page.until("document.getElementById('movedText').textContent.includes('as your answer to their note')")
+        page.until("document.getElementById('movedText').textContent.startsWith('Sent to Alice at ')")
         self.until(lambda: self.wait(note)["status"] == "open")
         self.assertEqual((self.wait(note)["blocks"], self.blake.card(card_id)["state"]), ([{"t": "p", "v": test_draft_answers_0603.DRAFT}], "idle"))
 

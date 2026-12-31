@@ -152,14 +152,14 @@ line.querySelector("button").click(); await wait(50); finish(Object.assign(resul
         result = self.look(self.fixture([asked, card("w9", 9, "done")], [answer("ask-n6", ALICE, ALICE)]), """
 for (const name of ["done", "stopWaiting", "writeBack", "passOn"]) window.board.team[name] = record(name, {}); window.board.closeCard = async () => ({}); window.board.ice = async () => ({});
 byId("tab-t:team").click(); const group = groups()[0]; byId("head-ask-n6").click(); await wait(50); const ask = byId("src-ask-n6-ireply-n-ask-n6"), result = { group, buttons: buttons(ask).slice(-3), from: byId("head-ask-n6").querySelector(".relations").textContent };
-button(ask, "That is all").click(); await wait(30); state.items[0].status = "waiting"; state.items[0].by = undefined; state.items[0].note.status.alice.answered = false; render(); result.then = groups()[0].slice(0, 2);
+button(ask, "Read").click(); await wait(30); state.items[0].status = "waiting"; state.items[0].by = undefined; state.items[0].note.status.alice.answered = false; render(); result.then = groups()[0].slice(0, 2);
 byId("band-sent").click(); result.line = byId("head-ask-n6").querySelector(".waitline").textContent; result.menu = buttons(byId("actionsmenu-ask-n6")).filter(t => ["Move to board...", "Mark this card done", "Got it"].includes(t));
 searchBox.value = "nothing like it"; searchChanged(); await wait(50); result.search = byId("streams").textContent; finish(result);
 """)
         self.assertEqual((result["group"], result["from"]), (["inbox", "Inbox1", ["ask-n6"]], "Sent from W9 Card w9"))
-        self.assertEqual(result["buttons"], ["That is all", "Write back", "Send to Claude"])
+        self.assertEqual(result["buttons"], ["Read", "Reply", "Send to Claude"])
         self.assertEqual([body for name, body in result["calls"] if name == "done"], [{"card": "ask-n6", "item": "reply-n-ask-n6", "seen": ["hub-l-ask-n6"]}])
-        self.assertEqual((result["then"], result["line"]), (["sent", "Sent1"], "Waits on Alice: no answer yet.Write againStop waiting"))
+        self.assertEqual((result["then"], result["line"]), (["sent", "Sent1"], "Waits on Alice: no answer yet.Stop waiting"))
         self.assertEqual((sorted(result["menu"]), result["search"]), (["Mark this card done", "Move to board..."], "No card matches the search."))
 
 

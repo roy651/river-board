@@ -2503,7 +2503,7 @@ class TeamLink:
     def ask_card(self, card_id, note_id, title, source, at):
         """The writes of the card for a note that waits and has no card to wait on: sent from none, or from one that takes no answers
         (`source`, which the page links to). Small, private and on the team's tab, with the wait on it as on any card. It ends with
-        That is all, and it is a card like any other once the person moves it to a board."""
+        Read, and it is a card like any other once the person moves it to a board."""
         cards = self.store.docs["streams"]
         card = dict({"title": first_line(title), "state": "idle", "private": True, "readAt": at, "order": next_order(cards),
                      "team": dict({"noteId": note_id, "role": "asked"}, **({"sentFrom": source} if source else {}))}, **touched(at))

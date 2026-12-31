@@ -6,6 +6,19 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- **One conversation with a colleague stays on one card.** A second word, an answer to an answer and a draft of your agent come to the card that holds the conversation, on your board and on theirs. Before, each made a new card with "Re: " in its title. What you have not read stands under "New from <name>", with Read, Reply and Send to Claude.
+- **Nobody asks you about a further word.** The tick "Send as a new note" is gone, and "I wait for an answer" or "Just so you know" stands on a first note alone.
+- **The card says who wrote last**, and whether your colleague has read it: "You wrote last, 14:52. Blake has read it." They have read it when they press Read. Opening a card tells nobody anything.
+- **A finished, archived or read card comes back when somebody writes**, and is finished again once you have read or answered it. A card in your backlog stays there and says "New from <name>".
+- **Add to a card.** A note in the inbox on a matter that has a card already goes there with one press, "Add to W149", or to any other with "Add to another card...". What comes later goes there too. Undo brings it back.
+- **With several people, a word goes to all of them**, unless you choose fewer. So does your answer in the inbox.
+- **A card you make private says who saw the earlier messages.**
+- A colleague on an older version gets your further words as notes of their own, as before, and their answers come to your card. The team's server needs 0.55.0.
+- **The dot for a newer Claude Code stands once.** It is on the session's tab, and in the header only on a board without tabs.
+- **The restart panel says that a terminal window has a Claude Code of its own**: its notice about an update goes once that window's claude is closed and opened.
+
 ## 0.61.0 (2026-12-30)
 
 - **Restart a session for a newer Claude Code.** A session that still runs on an older Claude Code than the one installed has a dot on its tab and in the header. Press it: the board says what is at work in the session, what goes on and what stops, and restarts it at your press. For a session in a terminal window, and for one that runs since before this version, it gives the line to type.

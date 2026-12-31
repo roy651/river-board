@@ -160,7 +160,7 @@ finish(Object.assign(result, { sends: sends.map(({ draft, keepOpen, ...body }) =
         self.assertEqual(result["second"], ["", "An answer to Claude about this. It does not go out with the note", 1])
         self.assertEqual((result["stranger"], result["text"], result["kept"]), ([True, 2], NOTE, "Edited here"))
         self.assertEqual((result["waiting"], result["after"]), ([True, True], ["Edited here", False]))
-        self.assertEqual(result["sends"], [{"item": "ask", "to": ["alice"], "text": "Edited here", "how": "board", "waits": True}] * 2)
+        self.assertEqual(result["sends"], [{"item": "ask", "to": ["alice"], "text": "Edited here", "how": "board", "waits": True, "first": True}] * 2)
         self.assertEqual((result["said"], result["undo"], result["line"], result["track"]), ("Sent to Alice at 14:42.", True, "Sent to Alice at 14:42. W1.1", True))
         self.assertEqual(self.small(fixture, script)["said"], "Sent to Alice at 14:42.")
 

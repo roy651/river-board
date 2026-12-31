@@ -384,7 +384,7 @@ class CrossingTest(NotesCase):
         self.team(cara, "done", card="note-" + note, text="I")
         self.answered(note, 2)
         self.team(blake, "leave")
-        self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="More?", seen=[shown["replies"][0]["id"]])
+        self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="More?", to=["blake"], seen=[shown["replies"][0]["id"]])
         self.until(lambda: any(line.startswith("Not delivered: ") for line in self.lines()))
         self.assertFalse(self.wait(note)["note"].get("onItsWay"))
         self.team(self.alice, "done", card="w12", item="reply-" + note)

@@ -7,7 +7,10 @@ Run from the plugin folder:
 
 import json
 import unittest
+from unittest import mock
 
+import test_hub
+import test_notes_older_0550
 from test_notes_clear_0550 import NotesCase
 from test_team import of_the_page
 import board_share
@@ -394,6 +397,90 @@ class ReplayTest(TalksCase):
             member.start()
             self.until(lambda: json.loads((member.board_dir / "team_state.json").read_text()).get("lastSeq") == state["lastSeq"])
             self.assertEqual([self.docs(member, name) for name in ("streams", "items", "talk")], before)
+
+
+class OlderTest(TalksCase):
+    """Real boards and a real team server of earlier versions, from this repository's history."""
+
+    older = test_notes_older_0550.OlderBoardTest.older
+    BOARDS = {"0.54.0": "e1691b3", "0.60.3": "fd29561", "0.61.0": "15d2940"}
+
+    def all_words(self, member):
+        """Every text of a colleague on this board, by its lines: nothing may be missing, and nothing twice."""
+        return sorted(line["text"] for line in self.docs(member, "talk").values() if line["who"] == "team" and line["kind"] in ("note", "reply", "done") and line["text"] != "Done")
+
+    def test_with_an_older_board_the_answers_come_to_the_card_and_nothing_is_lost(self):
+        made = []
+        for version, commit in self.BOARDS.items():
+            with self.subTest(version):
+                name, card = "Blake" + version.replace(".", ""), "w" + version.replace(".", "")
+                blake, who = self.older(name, commit), name.lower()
+                self.write(self.alice, "streams", card, no=int(card[1:]), title="Web shop", state="idle")
+                note = self.team(self.alice, "send", to=[who], text="Friday or Monday? " + version, card=card, expects="answer")["note"]
+                self.arrived(blake, note)
+                self.team(blake, "reply", card="note-" + note, text="Friday.")
+                self.answered(note)
+                # Her further word is a card of its own there, as before, and his answer to that comes to her card.
+                further = self.team(self.alice, "writeback", card=card, item="reply-" + note, text="Who signs?", seen=self.seen(note))["note"]
+                self.arrived(blake, further)
+                self.assertEqual(blake.docs("items")["note-" + further]["data"]["blocks"][0]["v"], "Re: Friday or Monday? " + version + "\n\nWho signs?")
+                self.team(blake, "reply", card="note-" + further, text="I do.")
+                self.heard(self.alice, card, "I do.")
+                self.team(blake, "done", card="note-" + note, text="On Thursday.")  # and one to the first note once more
+                self.heard(self.alice, card, "On Thursday.")
+                self.assertEqual((self.cards(self.alice) - {"w12", *made}, self.unread(self.alice, card)), ({card}, [("New from " + name, ["I do.", "On Thursday."])]))
+                self.assertEqual(self.all_words(blake), sorted(["Friday or Monday? " + version, "Re: Friday or Monday? " + version + "\n\nWho signs?"]))
+                self.read(self.alice, card, note)
+                made.append(card)
+
+    def test_an_older_board_that_asked_gets_every_answer_at_its_note(self):
+        for version, commit in self.BOARDS.items():
+            with self.subTest(version):
+                name = "Blake" + version.replace(".", "")
+                blake = self.older(name, commit)
+                self.write(blake, "streams", "b1", no=1, title="Theirs", state="idle")
+                for fyi in (False, True):
+                    before = self.cards(self.alice)
+                    note = self.team(blake, "send", to=["alice"], text="Is it out? " + str(fyi), card="b1", **({"fyi": True} if fyi else {"expects": "answer"}))["note"]
+                    hers = "note-" + note
+                    self.arrived(self.alice, note)
+                    self.team(self.alice, "take", card=hers)
+                    for text in ("Since noon." + str(fyi), "In both shops." + str(fyi)):
+                        self.team(self.alice, "reply", card=hers, text=text)
+                        self.until(lambda: sum(text in one for one in self.all_words(blake)) == 1)
+                    # Their Write back names no conversation: it is a note in the inbox here, with nothing lost. "Add to a card" puts it where it belongs.
+                    if version != "0.54.0":
+                        again = self.team(blake, "writeback", card="b1", item="reply-" + note, text="And the price?", waits=True, seen=self.seen_on(blake, "reply-" + note))["note"]
+                        self.arrived(self.alice, again)
+                        self.assertEqual(of_the_page(self.alice, "addto", card="note-" + again, to=hers)[0], 200)
+                        self.assertEqual(self.unread(self.alice, hers), [("New from " + name, ["Re: Is it out? " + str(fyi) + "\n\nAnd the price?"])])
+                        self.team(self.alice, "writeback", card=hers, item="reply-" + again, text="The same.", seen=self.seen_on(self.alice, "reply-" + again))
+                        self.until(lambda: sum("The same." in one for one in self.all_words(blake)) == 1 + fyi)
+                    self.assertEqual(self.cards(self.alice) - before, {hers})
+
+
+class OlderServerTest(TalksCase):
+    def setUp(self):
+        older = mock.patch.object(test_hub, "HUB", test_notes_older_0550.older_board("bc55de8").parent / "river_hub.py")
+        older.start()
+        self.addCleanup(older.stop)
+        super().setUp()
+
+    def test_a_team_server_of_0450_does_as_before(self):
+        """It knows no conversation: an answer still comes to its card, and a further word that answers no note is a card of its own."""
+        blake = self.joined("Blake")
+        note = self.ask("blake")
+        self.arrived(blake, note)
+        self.team(blake, "done", card="note-" + note, text="Yes.", inbox=True)
+        self.answered(note)
+        self.read(self.alice, "w12", note)  # its sign of that has no place there, and nobody hears of it
+        self.until(lambda: self.alice.call("GET", "/api/ping")[1]["team"]["outbox"] == 0)
+        self.assertEqual(self.alice.call("GET", "/api/ping")[1]["team"]["error"], "")
+        further = self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Both forks?")["note"]
+        self.arrived(blake, further)
+        self.team(blake, "done", card="note-" + further, text="Both.", inbox=True)
+        self.heard(self.alice, "w12", "Both.")
+        self.assertEqual((self.cards(self.alice), len(self.cards(blake))), ({"w12"}, 2))
 
 
 if __name__ == "__main__":

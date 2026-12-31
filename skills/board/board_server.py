@@ -326,7 +326,7 @@ STAND_IN = """
       untrack: (body) => call("POST", "/api/team/untrack", body),
       stopWaiting: (body) => call("POST", "/api/team/stopwaiting", body),  // the wait on a card ({card, item}) ends, or the card of a note I sent ({card}) is done
       keepWaiting: (body) => call("POST", "/api/team/keepwaiting", body),
-      // A further note of the same exchange, {card, item, text, waits, seen, clientId}: Write back and Write again.
+      // A further note of the same exchange, {card, item: reply-<the conversation>, text, to, seen, clientId}.
       writeBack: (body) => call("POST", "/api/team/writeback", body),
       // The person hands a teammate's words to the card's agent, {card, item or line, text, seen}.
       passOn: (body) => call("POST", "/api/team/passon", Object.assign({ page: true }, body)),
