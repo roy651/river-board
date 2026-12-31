@@ -76,14 +76,17 @@ They show counts and averages, never a single install. The default range is the 
 |---|---|
 | Overview | active installs, sends and versions per day; installs per team code; every count stat with its total and installs |
 | Counts | one chosen count stat: total and installs per day, and totals by attribute value over the range |
-| Board shape | one chosen level stat (`rb.snap.*` or `rb.use.pages_max`): average per install and number of installs per day, by attribute value |
+| Board shape | one chosen level stat (`rb.snap.*` or `rb.use.pages_max`): average per install and number of installs per day, by attribute value; the team figures (`rb.snap.team_*`): number of teams per day, by attribute value |
 
 The level stats are averaged and never added up: the `rb.snap.*` stats say how a board stands on a day, and
 `rb.use.pages_max` is the most pages one install had open on a day.
 
 A board writes no row for a count of zero. The average per install is therefore the total divided by the installs
-that took a snapshot that day (those that sent `rb.snap.version`; for `rb.snap.team_*`, `rb.snap.team_roles`), and a
+that took a snapshot that day (those that sent `rb.snap.version`), and a
 day with no row for the stat counts as 0 from the day the stat first appears. `rb.use.pages_max` is divided by the installs that sent it.
+
+The `rb.snap.team_*` stats say how a team stands, and every board of a team sends the same figures. They are never
+summed or averaged over installs: the dashboard counts the team codes (`rb.team`) with each value.
 
 A new stat needs no dashboard change: it appears in the stat list under its metric name.
 

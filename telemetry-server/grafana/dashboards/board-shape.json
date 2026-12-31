@@ -21,8 +21,8 @@
           "type": "grafana-clickhouse-datasource",
           "uid": "riverboard-clickhouse"
         },
-        "query": "SELECT DISTINCT stat FROM riverboard.rb_usage WHERE (startsWith(stat, 'rb.snap.') OR stat = 'rb.use.pages_max') ORDER BY stat",
-        "definition": "SELECT DISTINCT stat FROM riverboard.rb_usage WHERE (startsWith(stat, 'rb.snap.') OR stat = 'rb.use.pages_max') ORDER BY stat",
+        "query": "SELECT DISTINCT stat FROM riverboard.rb_usage WHERE (startsWith(stat, 'rb.snap.') AND NOT startsWith(stat, 'rb.snap.team_') OR stat = 'rb.use.pages_max') ORDER BY stat",
+        "definition": "SELECT DISTINCT stat FROM riverboard.rb_usage WHERE (startsWith(stat, 'rb.snap.') AND NOT startsWith(stat, 'rb.snap.team_') OR stat = 'rb.use.pages_max') ORDER BY stat",
         "refresh": 2,
         "sort": 1,
         "multi": false,
@@ -54,7 +54,7 @@
             "uid": "riverboard-clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT toDateTime(day) AS time, if(empty(attributes), 'all', arrayStringConcat(arrayMap((k, v) -> concat(k, '=', v), mapKeys(attributes), mapValues(attributes)), ', ')) AS attribute_value, average FROM (SELECT day, attributes, coalesce(got.total, 0) / senders AS average FROM (SELECT day, senders, attributes FROM (SELECT day, uniqExact(install) AS senders FROM riverboard.rb_usage WHERE stat = multiIf(${stat:singlequote} = 'rb.use.pages_max', 'rb.use.pages_max', startsWith(${stat:singlequote}, 'rb.snap.team_'), 'rb.snap.team_roles', 'rb.snap.version') AND $__dateFilter(day) AND day >= (SELECT min(day) FROM riverboard.rb_usage WHERE stat = ${stat:singlequote}) GROUP BY day) AS sent CROSS JOIN (SELECT DISTINCT attributes FROM riverboard.rb_stat_day WHERE stat = ${stat:singlequote} AND $__dateFilter(day)) AS seen) AS grid LEFT JOIN (SELECT day, attributes, total FROM riverboard.rb_stat_day WHERE stat = ${stat:singlequote} AND $__dateFilter(day)) AS got USING (day, attributes)) ORDER BY time, attribute_value",
+          "rawSql": "SELECT toDateTime(day) AS time, if(empty(attributes), 'all', arrayStringConcat(arrayMap((k, v) -> concat(k, '=', v), mapKeys(attributes), mapValues(attributes)), ', ')) AS attribute_value, average FROM (SELECT day, attributes, coalesce(got.total, 0) / senders AS average FROM (SELECT day, senders, attributes FROM (SELECT day, uniqExact(install) AS senders FROM riverboard.rb_usage WHERE stat = if(${stat:singlequote} = 'rb.use.pages_max', 'rb.use.pages_max', 'rb.snap.version') AND $__dateFilter(day) AND day >= (SELECT min(day) FROM riverboard.rb_usage WHERE stat = ${stat:singlequote}) GROUP BY day) AS sent CROSS JOIN (SELECT DISTINCT attributes FROM riverboard.rb_stat_day WHERE stat = ${stat:singlequote} AND $__dateFilter(day)) AS seen) AS grid LEFT JOIN (SELECT day, attributes, total FROM riverboard.rb_stat_day WHERE stat = ${stat:singlequote} AND $__dateFilter(day)) AS got USING (day, attributes)) ORDER BY time, attribute_value",
           "queryType": "timeseries",
           "format": 0
         }
@@ -150,7 +150,7 @@
             "uid": "riverboard-clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT toDateTime(day) AS time, senders AS installs FROM (SELECT day, uniqExact(install) AS senders FROM riverboard.rb_usage WHERE stat = multiIf(${stat:singlequote} = 'rb.use.pages_max', 'rb.use.pages_max', startsWith(${stat:singlequote}, 'rb.snap.team_'), 'rb.snap.team_roles', 'rb.snap.version') AND $__dateFilter(day) AND day >= (SELECT min(day) FROM riverboard.rb_usage WHERE stat = ${stat:singlequote}) GROUP BY day) ORDER BY time",
+          "rawSql": "SELECT toDateTime(day) AS time, senders AS installs FROM (SELECT day, uniqExact(install) AS senders FROM riverboard.rb_usage WHERE stat = if(${stat:singlequote} = 'rb.use.pages_max', 'rb.use.pages_max', 'rb.snap.version') AND $__dateFilter(day) AND day >= (SELECT min(day) FROM riverboard.rb_usage WHERE stat = ${stat:singlequote}) GROUP BY day) ORDER BY time",
           "queryType": "timeseries",
           "format": 0
         }
@@ -200,7 +200,7 @@
             "uid": "riverboard-clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "WITH (SELECT count() FROM (SELECT day, uniqExact(install) AS senders FROM riverboard.rb_usage WHERE stat = multiIf(${stat:singlequote} = 'rb.use.pages_max', 'rb.use.pages_max', startsWith(${stat:singlequote}, 'rb.snap.team_'), 'rb.snap.team_roles', 'rb.snap.version') AND $__dateFilter(day) AND day >= (SELECT min(day) FROM riverboard.rb_usage WHERE stat = ${stat:singlequote}) GROUP BY day)) AS days SELECT if(empty(attributes), 'all', arrayStringConcat(arrayMap((k, v) -> concat(k, '=', v), mapKeys(attributes), mapValues(attributes)), ', ')) AS attribute_value, sum(average) / days AS average_per_install FROM (SELECT day, attributes, coalesce(got.total, 0) / senders AS average FROM (SELECT day, senders, attributes FROM (SELECT day, uniqExact(install) AS senders FROM riverboard.rb_usage WHERE stat = multiIf(${stat:singlequote} = 'rb.use.pages_max', 'rb.use.pages_max', startsWith(${stat:singlequote}, 'rb.snap.team_'), 'rb.snap.team_roles', 'rb.snap.version') AND $__dateFilter(day) AND day >= (SELECT min(day) FROM riverboard.rb_usage WHERE stat = ${stat:singlequote}) GROUP BY day) AS sent CROSS JOIN (SELECT DISTINCT attributes FROM riverboard.rb_stat_day WHERE stat = ${stat:singlequote} AND $__dateFilter(day)) AS seen) AS grid LEFT JOIN (SELECT day, attributes, total FROM riverboard.rb_stat_day WHERE stat = ${stat:singlequote} AND $__dateFilter(day)) AS got USING (day, attributes)) GROUP BY attributes ORDER BY average_per_install DESC, attribute_value",
+          "rawSql": "WITH (SELECT count() FROM (SELECT day, uniqExact(install) AS senders FROM riverboard.rb_usage WHERE stat = if(${stat:singlequote} = 'rb.use.pages_max', 'rb.use.pages_max', 'rb.snap.version') AND $__dateFilter(day) AND day >= (SELECT min(day) FROM riverboard.rb_usage WHERE stat = ${stat:singlequote}) GROUP BY day)) AS days SELECT if(empty(attributes), 'all', arrayStringConcat(arrayMap((k, v) -> concat(k, '=', v), mapKeys(attributes), mapValues(attributes)), ', ')) AS attribute_value, sum(average) / days AS average_per_install FROM (SELECT day, attributes, coalesce(got.total, 0) / senders AS average FROM (SELECT day, senders, attributes FROM (SELECT day, uniqExact(install) AS senders FROM riverboard.rb_usage WHERE stat = if(${stat:singlequote} = 'rb.use.pages_max', 'rb.use.pages_max', 'rb.snap.version') AND $__dateFilter(day) AND day >= (SELECT min(day) FROM riverboard.rb_usage WHERE stat = ${stat:singlequote}) GROUP BY day) AS sent CROSS JOIN (SELECT DISTINCT attributes FROM riverboard.rb_stat_day WHERE stat = ${stat:singlequote} AND $__dateFilter(day)) AS seen) AS grid LEFT JOIN (SELECT day, attributes, total FROM riverboard.rb_stat_day WHERE stat = ${stat:singlequote} AND $__dateFilter(day)) AS got USING (day, attributes)) GROUP BY attributes ORDER BY average_per_install DESC, attribute_value",
           "queryType": "table",
           "format": 1
         }
@@ -213,6 +213,54 @@
       },
       "options": {},
       "id": 4
+    },
+    {
+      "type": "timeseries",
+      "title": "Team figures: teams with each attribute value per day (every rb.snap.team_* stat)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "riverboard-clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "riverboard-clickhouse"
+          },
+          "editorType": "sql",
+          "rawSql": "SELECT toDateTime(day) AS time, concat(stat, ' ', arrayStringConcat(arrayMap((k, v) -> concat(k, '=', v), mapKeys(attributes), mapValues(attributes)), ', ')) AS attribute_value, uniqExact(team) AS teams FROM riverboard.rb_usage WHERE startsWith(stat, 'rb.snap.team_') AND team != '' AND $__dateFilter(day) GROUP BY day, stat, attributes ORDER BY time, attribute_value",
+          "queryType": "timeseries",
+          "format": 0
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "showPoints": "always",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 5
     }
   ],
   "links": [
