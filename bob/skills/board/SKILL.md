@@ -736,7 +736,7 @@ their first line, so when a turn touched several cards, write its last message w
 
 You never set a card to `done`: the person does.
 
-- The person can also press "Mark this card done" in a card's Actions menu. It closes what is open on the card, stops a recurring one,
+- The person can also press "Mark as done" in a card's Actions menu. It closes what is open on the card, stops a recurring one,
   and writes `doneBy` "you" and `doneAt`. You are not woken for it: `status` names such cards of yours for a week. Leave them: a
   write that gives one another state is refused, with everything else in that batch, so write again without that state. When
   the person writes on the card again you may take it up, and `board.py reopen` is for when they said so in the chat. The end of a
@@ -912,7 +912,7 @@ Parked waits on time and the clock wakes it; blocked waits on another card and a
   `you` with a talk line and one open item (`askedBy` "team"). Unblock (the page, or `POST /api/team/unblock`)
   puts it back to `idle`, clears `blocked`, `blockedBy` and `due`, and adds a `resume` line "Unblocked.".
 - A card with a wait of its own (`blockedBy`, or `due` with `waitingOn` and `atDue`) keeps it while it is `you`, and goes back to it when its
-  last ask closes with a note sent, Got it or That is all. When a wait you set ended meanwhile, the card goes on then as if
+  last ask closes with a note sent, Got it or Read. When a wait you set ended meanwhile, the card goes on then as if
   it had been blocked (`running`, and your waiter wakes with `"unblocked": true`). The person is asked "Go on with this
   card?" first when they blocked it, when the board runs your session, and when the other card is gone; their Go on wakes
   you the same way. A card whose `due` passed falls due, unless `dueHandled` equals it. When a card leaves parking for
@@ -1189,7 +1189,9 @@ use one. When the person speaks of an entry you do not have, say that it reaches
   board. When its work is done, `board.py finish` it as any card: the page then asks the person "Tell Avery it is done?",
   with your text as a proposal, and only their press sends anything. `--person-said-so` does not finish such a card.
 - A teammate's line is a talk line with `who` "team" and `by` (`id`, `name`). Never write one: only the board's
-  server does.
+  server does. On lines of a conversation it also writes `conv`, `noteId`, `turn`, `with`, `inTeam` and `readBy`: leave them as they are.
+- New words bring a finished or archived card back to the person, and `goesBackTo` on it says what it was. Nothing is to be done about it: the server puts it back once they have read the words. Work on it only when the person writes to you there.
+- The person can add a note from their inbox to a card you work on. Its words are theirs to pass on, as any.
 - **Only the person hands you a teammate's words.** Until then every command says in their place "Avery answered. Not passed on to you." (or "wrote a note", "wrote here"), also in the title and the Summary of a
   card made from a note. Leave it there: do not look for the words in the data files, in `snapshot.json` or by any other way, and do not ask for them, unless the work cannot go on without them. Then ask the
   person. The person passes them on with "Send to Bob": you get a reply with `passed`, the words, beside what the person says of them. It is theirs to do, so never write `passedOn`. What stands in place of the words may stay in
@@ -1212,9 +1214,9 @@ use one. When the person speaks of an entry you do not have, say that it reaches
   needed, and nothing you write on the item sends it. An ask that only holds a note gets no `options`, no "Sent" and no "Change it": sending
   it is the answer, and the person writes in the box when they want it changed. The press closes the ask, but a decision or question with `options`, and an action with a `code` block, stay open for the
   person's answer. An ask can hold several notes, each a `note` block with its own `to` on the block: each goes out alone, and
-  the ask closes with the last. On a card made from a teammate's note (`team.role` "recipient") a draft for its sender alone goes out as the answer to
-  that note: it ends their wait, nobody waits for an answer to it (`fyi` and `expects` do not count, `sent.answers` is true) and the card stays open. The person can tick "Send as a new note".
-  When the sender has to answer you, ask for a new note in the ask's text. One wait on the ask's card is for all receivers, and `sent.to` names them. To send
+  the ask closes with the last. One conversation with a colleague stays on one card. **Put a draft on a matter that has a
+  running conversation on that card**, never on a new one: when everybody it is for is in a conversation there, it goes on in it on both sides, nobody waits for an answer to it (`fyi` and `expects` do not count, `sent.goesOn`
+  is true) and the card stays as it is. Their next words come to the same card. So does `board.py team send --card`. One wait on the ask's card is for all receivers, and `sent.to` names them. To send
   another note from the same ask, open it again with the new draft (`sentNotes` is the server's: leave it). Without `to` nobody is chosen and the person has to choose:
   `check` names such an ask.
 - `board.py team send` sends at once, so run it only when the person said in words to send that note: `--to <id>,<id> |

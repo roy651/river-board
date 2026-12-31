@@ -90,7 +90,7 @@ finish(result);
         self.assertEqual(result["form"], ["Tell Alice it is done?", "", ["Send and done", "Done without a word", "Cancel"], "telltext-note-n1"])
         self.assertEqual((result["back"], result["again"]), (["", False], "It is out"))
         self.assertEqual((result["empty"], result["waiting"], result["gone"]), (True, [[], "You, sending to AliceIt is out"], True))
-        self.assertEqual([call for call in result["calls"] if call[0] in ("done", "batch")], [["done", {"card": "note-n1", "text": "It is out", "tell": True}]])
+        self.assertEqual([call for call in result["calls"] if call[0] in ("done", "batch")], [["done", {"card": "note-n1", "text": "It is out", "tell": True, "seen": []}]])
 
     def test_open_again_on_a_done_and_an_archived_card(self):
         fixture = self.board([card("w1", 1, "done"), card("w2", 2, "idle", archived=True), card("w3", 3, "idle")])
@@ -160,7 +160,7 @@ finish(Object.assign(result, { sends: sends.map(({ draft, keepOpen, ...body }) =
         self.assertEqual(result["second"], ["", "An answer to Claude about this. It does not go out with the note", 1])
         self.assertEqual((result["stranger"], result["text"], result["kept"]), ([True, 2], NOTE, "Edited here"))
         self.assertEqual((result["waiting"], result["after"]), ([True, True], ["Edited here", False]))
-        self.assertEqual(result["sends"], [{"item": "ask", "to": ["alice"], "text": "Edited here", "how": "board", "waits": True}] * 2)
+        self.assertEqual(result["sends"], [{"item": "ask", "to": ["alice"], "text": "Edited here", "how": "board", "waits": True, "first": True}] * 2)
         self.assertEqual((result["said"], result["undo"], result["line"], result["track"]), ("Sent to Alice at 14:42.", True, "Sent to Alice at 14:42. W1.1", True))
         self.assertEqual(self.small(fixture, script)["said"], "Sent to Alice at 14:42.")
 
@@ -212,15 +212,15 @@ finish(result);
         result = self.probe(fixture, """
 window.board.team.take = record("take", { taken: "note-n1", label: "W80", area: "Lab", session: "beta" });
 goToTab("a:lab"); goToTab("t:team"); byId("head-note-n1").click(); await wait(50);
-const result = { choice: byId("takearea-note-n1").value };
+byId("boardon-note-n1").click(); await wait(20); const result = { choice: byId("takearea-note-n1").value };
 delete drafts["team:note-n1"]; goToTab(null); byId("head-note-n1").click(); await wait(50); result.inAll = byId("takearea-note-n1").value;
 byId("takearea-note-n1").value = "a:lab"; byId("takearea-note-n1").dispatchEvent(new Event("change"));
 button(byId("src-note-n1-inote-n1"), "Make it a card").click(); await wait(80);
 result.said = byId("movedText").textContent; result.open = !!byId("head-note-n1") && expanded["note-n1"];
-byId("head-note-n2").click(); await wait(50); result.about = [!!byId("takearea-note-n2"), byId("under-note-n2").value];
+byId("head-note-n2").click(); await wait(50); result.about = [!!byId("boardon-note-n2"), !!byId("under-note-n2")]; byId("underon-note-n2").click(); await wait(20); result.about.push(byId("under-note-n2").value);
 finish(result);
 """)
-        self.assertEqual((result["choice"], result["inAll"], result["said"], result["open"], result["about"]), ("s:", "s:", "It is W80 now, on Lab.", True, [False, "w1"]))
+        self.assertEqual((result["choice"], result["inAll"], result["said"], result["open"], result["about"]), ("s:", "s:", "It is W80 now, on Lab.", True, [False, False, "w1"]))
         self.assertEqual([body for name, body in result["calls"] if name == "take"], [{"card": "note-n1", "area": "lab"}])
 
     def test_a_tracking_card_shows_a_line_for_each_person(self):

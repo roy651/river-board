@@ -8,7 +8,9 @@ shared or mirrored. The token is kept there alone: no route gives it out. What w
 The server's thread (send_loop) sends one request for each complete day (before today, UTC) that is not sent yet, oldest first.
 A server that cannot be reached is tried again after 1, 2, 4, 8 and then every 24 hours, without a word. One that refuses (4xx)
 is tried at the same times, and the page says why. With RIVER_BOARD_TELEMETRY=off or DO_NOT_TRACK=1 nothing is sent and nothing
-is asked. A redirect is not followed: it would take the token elsewhere, and the 200 of a sign-in page would count as stored.
+is asked. A day is stored only when the answer is the collector's own, a JSON object: the 200 of a sign-in page does not count.
+A redirect is not followed: it would take the token elsewhere. The choice and the line are read again before each day, so a
+no stops what was not sent yet.
 """
 
 import contextlib
@@ -34,6 +36,7 @@ SENT_FILE = "sent.json"
 INSTALL_FILE = "install"
 WAKE_SECONDS = 600
 TIMEOUT_SECONDS = 10
+ANSWER_BYTES = 65536  # more than any answer of a collector
 RETRY_HOURS = (1, 2, 4, 8, 24)  # after the first failure in a row, the second, and so on; the last one from then on
 ASK_AGAIN = timedelta(days=7)
 ASK_AGAIN_AFTER_NO = timedelta(days=30)
@@ -248,13 +251,24 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def from_collector(response):
+    """Whether a 2xx answer is the collector's own: a JSON object, said to be JSON. A sign-in page or the like is not."""
+    if response.headers.get_content_type() != "application/json":
+        return False
+    try:
+        return isinstance(json.loads(response.read(ANSWER_BYTES)), dict)
+    except ValueError:
+        return False
+
+
 def post(url, token, body):
-    """The status code the server answers one day with, or None when no server answered."""
+    """200 when the collector stored the day, the status code of a server that refused or failed, or None when no collector
+    answered."""
     request = urllib.request.Request(url + "/v1/metrics", data=json.dumps(body).encode("utf-8"), method="POST",
                                      headers={"Content-Type": "application/json", "Authorization": "Bearer " + token})
     try:
         with urllib.request.build_opener(NoRedirect).open(request, timeout=TIMEOUT_SECONDS) as response:
-            return response.status
+            return 200 if from_collector(response) else None
     except urllib.error.HTTPError as error:
         error.close()
         return error.code
@@ -292,6 +306,9 @@ def send_due(board_dir, team_key, version, now=None):
         return
     url, token, _ = server
     for day in unsent_days(board_dir, sent["days"], now):
+        current = read_choices()
+        if current["choice"] != "yes" or current["line"] != choices["line"]:
+            return  # the person said no, or gave another line, while the days before were sent
         totals = board_stats.day_totals(board_dir, day)
         if totals:
             code = post(url, token, payload(day, totals, install_id(board_dir), team_key() or "", version or "", now))
