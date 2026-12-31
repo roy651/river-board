@@ -52,10 +52,12 @@ def day_of(body):
 
 
 class Collector:
-    """A statistics server of this process: answers `code` to every request and keeps them. stop() leaves the port closed."""
+    """A statistics server of this process: answers `code`, `content_type` and `body` to every request and keeps them. `heard`, when
+    set, is called after each one. stop() leaves the port closed."""
 
     def __init__(self, code=200):
         self.code, self.requests, self.headers, self.port = code, [], {}, 0
+        self.content_type, self.body, self.heard = "application/json", b"{}", None
         self.start()
 
     def start(self):
@@ -65,11 +67,15 @@ class Collector:
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["Content-Length"]))
                 collector.requests.append({"path": self.path, "authorization": self.headers["Authorization"], "body": json.loads(body)})
+                if collector.heard:
+                    collector.heard()
                 self.send_response(collector.code)
                 for name, value in collector.headers.items():
                     self.send_header(name, value)
-                self.send_header("Content-Length", "0")
+                self.send_header("Content-Type", collector.content_type)
+                self.send_header("Content-Length", str(len(collector.body)))
                 self.end_headers()
+                self.wfile.write(collector.body)
 
             def log_message(self, *arguments):
                 pass
@@ -233,6 +239,46 @@ class SendTest(Machine):
         self.assertEqual(server.days(), [day(4), day(3), day(2), day(1)])
         self.assertEqual(sorted(self.sent()["days"]), [day(6), day(4), day(3), day(2), day(1)])
         self.assertEqual((self.sent()["refused"], self.sent()["nextTryAt"], self.sent()["failures"]), (None, None, 0))
+
+    def send_five_days(self, heard):
+        """Sends five days with counts, after a yes; `heard` runs as the collector takes each request. Gives the collector."""
+        collector = self.collector()
+        for back in range(1, 6):
+            add_counts(self.board_dir, day(back))
+        board_send.change(self.board_dir, {"choice": "yes", "line": collector.line()}, NOW)
+        collector.heard = lambda: heard(collector)
+        board_send.send_due(self.board_dir, lambda: "", "1", NOW)
+        return collector
+
+    def test_a_no_said_while_sending_stops_the_rest(self):
+        def heard(collector):
+            if len(collector.requests) == 3:
+                board_send.change(self.board_dir, {"choice": "no"}, NOW)
+
+        self.assertEqual(self.send_five_days(heard).days(), [day(5), day(4), day(3)])
+
+    def test_a_new_or_removed_line_stops_the_rest(self):
+        for line in ("http://127.0.0.1:1#other", ""):
+            with self.subTest(line=line):
+                shutil.rmtree(self.board_dir, ignore_errors=True)
+                self.board_dir.mkdir(parents=True)
+                collector = self.send_five_days(lambda collector: board_send.change(self.board_dir, {"line": line}, NOW))
+                self.assertEqual(collector.days(), [day(5)])
+
+    def test_only_the_collectors_json_answer_counts_as_stored(self):
+        collector = self.collector()
+        add_counts(self.board_dir, day(1))
+        board_send.change(self.board_dir, {"choice": "yes", "line": collector.line()}, NOW)
+        refused = (("text/html", b"<html>Sign in</html>"), ("text/html", b"{}"), ("application/json", b"<html>Sign in</html>"),
+                   ("application/json", b"[]"), ("application/json", b""))
+        for tries, (content_type, body) in enumerate(refused, 1):
+            collector.content_type, collector.body = content_type, body
+            board_send.send_due(self.board_dir, lambda: "", "1", NOW + timedelta(days=tries - 1, hours=1))
+            sent = board_send.read_sent(self.board_dir, board_send.read_choices()["lineAt"])
+            self.assertEqual((day(1) in sent["days"], sent["failures"], sent["refused"]), (False, tries, None), (content_type, body))
+        collector.content_type, collector.body = "application/json; charset=utf-8", b'{"partialSuccess":{}}'
+        board_send.send_due(self.board_dir, lambda: "", "1", NOW + timedelta(days=10))
+        self.assertIn(day(1), board_send.read_sent(self.board_dir, board_send.read_choices()["lineAt"])["days"])
 
     def test_without_a_server_it_waits_and_says_nothing(self):
         server = self.collector()

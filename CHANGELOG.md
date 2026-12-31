@@ -9,7 +9,7 @@ plugin.json has no heading here.
 ## Unreleased
 
 - **Usage counters**: the board counts how its features are used, per day, in `.claude/board/stats/`.
-- **Usage statistics**: after you say yes and paste the server's line, in the settings menu or when the board asks, the board sends the counts of each finished day to a statistics server. Nothing is sent before that, and nothing with `RIVER_BOARD_TELEMETRY=off` or `DO_NOT_TRACK=1`.
+- **Usage statistics**: after you say yes and paste the server's line, in the settings menu or when the board asks, the board sends the counts of each finished day to a statistics server. Nothing is sent before that, and nothing with `RIVER_BOARD_TELEMETRY=off` or `DO_NOT_TRACK=1`. A no, or another line, stops what was not sent yet, and only the answer of a statistics server counts as sent.
 - The counters delete old days once a day too, leave colleagues' notes out of the asks, count a repeated press once, and count Add to a card, Undo and further words to a colleague.
 
 ## 0.62.0 (2026-12-31)

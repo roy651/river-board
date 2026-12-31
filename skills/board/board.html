@@ -14191,7 +14191,7 @@ if (window.board && window.board.statistics) {
   yes.type = no.type = shut.type = "button"; yes.id = "statsYes"; no.id = "statsNo"; shut.id = "statsShut";
   const buttons = el("div", "row"); buttons.append(yes, no, shut);
   statsAsk.append(title,
-    el("p", null, "River Board counts how its features are used, per day: numbers only, no text, titles, names or paths. With your yes, a statistics server gets the counts of each finished day, also those kept from the last 30 days, with a random id of the board and, on a team board, a code for the team."),
+    el("p", null, "River Board counts how its features are used, per day: numbers only, no text, titles, names or paths. With your yes, a statistics server gets the counts of each finished day, also those kept from the last 30 days, with a random id of the board and, on a team board, a code for the team. The yes holds for every board on this machine, and a later yes also sends up to 30 earlier days."),
     el("p", "hint", "Whoever runs the server gives you its line. The settings menu has this choice too."),
     statsAskLine, statsAskError, buttons);
   document.getElementById("offers").before(statsAsk);
