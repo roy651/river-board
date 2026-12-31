@@ -82,6 +82,7 @@ import agent
 import board_areas
 import board_private
 import board_close
+import board_conversations
 import board_items
 import board_late
 import board_notes
@@ -470,6 +471,7 @@ class TeamLink:
         self.pass_generation = 0
         self.shared = board_shared.SharedCards(self)
         self.late = board_late.Late(self)
+        self.talks = board_conversations.Conversations(self)
         if store is not None:
             store.team_key = self.team_key
             store.on_card_done = self.card_done
