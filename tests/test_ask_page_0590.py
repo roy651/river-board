@@ -429,10 +429,10 @@ class WorkCardPageTest(PageCase):
                 a.press("Send to Claude")
                 a.until('document.querySelector("#workcards-disc-%s")' % card)
                 work = a.run('return state.streams.find(c => c.teamCard && c.teamCard.id === "%s").id' % card)
-                # Its agent gets what she typed, and nothing else of the discussion.
-                everything = json.dumps([self.alice.card(work)] + [one for name in ("items", "talk") for one in self.docs(self.alice, name).values() if one["stream"] == work])
-                self.assertIn("Draw the calm one.", everything)
-                self.assertNotIn(WORD, everything)
+                # Its agent gets what she typed and what the form said goes along, in `passed` with its writer, and nothing of it as hers.
+                item = self.docs(self.alice, "items")[work]
+                self.assertEqual((item["reply"], [(one["what"], one["by"]) for one in item["passed"]]), ("Draw the calm one.", [("title", "Blake"), ("first", "Blake")]))
+                self.assertNotIn(WORD, json.dumps([one for one in self.docs(self.alice, "talk").values() if one["stream"] == work]))
                 self.tab(b, card, "updates")
                 b.until('document.querySelector("#workcards-disc-%s")' % card)
                 row = lambda: b.run('return document.querySelector("#workcards-disc-%s li").textContent' % card)
@@ -490,7 +490,7 @@ return [r.top >= (pane ? pane.getBoundingClientRect().top : headerBottom()) - 1,
         a.press("Make a work card...")
         a.click("#worktext-disc-" + card)
         a.type("Go on.")
-        a.run("const real = state.db.batch; state.db.batch = async (writes) => { const answer = await real.call(state.db, writes); if (!window.once) { window.once = true; throw Object.assign(new Error('no answer'), { noAnswer: true }); } return answer; };")
+        a.run("const real = window.board.shared; window.board.shared = async (act, body) => { const answer = await real(act, body); if (act === 'work' && !window.once) { window.once = true; throw Object.assign(new Error('no answer'), { noAnswer: true }); } return answer; };")
         a.press("Send to Claude")
         a.until("window.once && document.querySelector('.panel .notechanged')")
         a.click("#worktext-disc-" + card)
@@ -554,7 +554,7 @@ return [r.top >= (pane ? pane.getBoundingClientRect().top : headerBottom()) - 1,
         card = self.talk()
         a = self.page(self.alice, "alice")
         self.open(card, a)
-        a.run('const real = window.board.shared; window.board.shared = (act, body) => act === "link" ? Promise.reject(new Error("the team\'s server does not answer")) : real(act, body);')
+        a.run('const real = window.board.shared; window.board.shared = async (act, body) => Object.assign(await real(act, body), act === "work" ? { why: "a card has at most 50 work cards" } : {});')
         a.press("Actions")
         a.press("Make a work card...")
         a.click("#worktext-disc-" + card)

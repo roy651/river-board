@@ -322,7 +322,9 @@ class SharedCards:
             self.write(self.file_of(card_id), self.cards[card_id])
             for line in found["lines"]:
                 self.landed.pop(line["id"], None)
-        self.asks.taken_back(card_id, {line["id"]: line["withdrawn"]["by"]["name"] for line in found["lines"] if "withdrawn" in line})
+        taken_back = {line["id"]: line["withdrawn"]["by"]["name"] for line in found["lines"] if "withdrawn" in line}
+        self.asks.taken_back(card_id, taken_back)
+        self.work.taken_back(card_id, taken_back)
         ids = lambda card: {entry["id"] for entry in card.get("links") or []}
         off = ids(held["card"]) - ids(found["card"]) if held else set()
         if off:
@@ -574,7 +576,7 @@ class SharedCards:
                     kind=card.get("kind") or "discussion", taker=card.get("taker"),
                     key=" ".join([str(card.get("stamp"))] + [line["id"] for line in pending] + [entry["hash"] + entry["teamVersion"] for entry in entries if know and card["id"] in (entry["teamCard"], entry["teamKept"])]), summary=bool(know or card["summary"]["blocks"]),
                     lines=len(lines), writers=sorted({line["by"]["name"] for line in lines}, key=str.casefold), pending=len(pending), follows=follows, muted=mark.get("mute") is True,
-                    new=len(new), named=[line["n"] for line in named], read=mark.get("read") or 0, leads=leads,
+                    new=len(new), unread=sum(1 for line in lines if person_id(line["by"]) != me and "withdrawn" not in line and line["n"] > (mark.get("read") or 0)), named=[line["n"] for line in named], read=mark.get("read") or 0, leads=leads,
                     suggested=sum("declined" not in one and person_id(one["by"]) != me for one in card.get("suggestions") or []) if leads else 0, mayDelete=bool(admin) or person_id(card["owner"]) == me, **({"know": know, "title": know["title"]} if know else {}))
 
     @staticmethod
@@ -591,7 +593,7 @@ class SharedCards:
         if held["card"].get("kind") == board_team_knowledge.KIND:
             return {"card": held["card"], "lines": held["lines"], "pending": [line for line in pending if line["id"] not in there], "know": self.knowledge.whole(held)}
         return {"card": held["card"], "lines": held["lines"], "pending": [line for line in pending if line["id"] not in there],
-                "along": board_ask.goes_along(held)[1]}  # what would go with a question to an agent now
+                "along": board_ask.goes_along(held)[1], "toCard": board_links.takes_along(held, self.me())[1]}  # what would go with a question to an agent now, and to a card made of it
 
     def held(self, body):
         if not self.on_team():
@@ -624,7 +626,7 @@ class SharedCards:
                 "list": self.list, "read": self.one, "mark": self.mark, "create": self.create, "line": self.line, "withdraw": self.withdraw, "summary": self.summary,
                 "close": self.close, "open": self.open_again, "delete": self.delete, "drop": self.drop_refused, "people": self.people,
                 "ask": self.asks.ask, "putaway": self.asks.put_away, "suggest": self.suggest, "accept": self.accept, "decline": self.decline, "takeback": self.take_back,
-                "put": self.backlog.put, "ready": self.backlog.set_state, "take": self.backlog.take, "toteam": self.backlog.to_team, "closeback": self.close_back, "link": self.work.link, "unlink": self.work.take_off}
+                "put": self.backlog.put, "ready": self.backlog.set_state, "take": self.backlog.take, "toteam": self.backlog.to_team, "closeback": self.close_back, "link": self.work.link, "unlink": self.work.take_off, "work": self.work.make, "reads": self.work.let_read}
         if act not in acts:
             raise Refused(404, "no such address")
         if act in board_team_knowledge.NOT_HERE and self.held(body)["card"].get("kind") == board_team_knowledge.KIND:

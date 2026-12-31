@@ -2397,7 +2397,7 @@ older one the page shows no group and no entry for a new one.
 
 - **Ask Claude**, suggestions and work cards (since 0.59.0): see below.
 
-**Agents see none of it, but for what you ask them.** What stands in a discussion is your colleagues' words, and only you hand those to an agent. No command, wake line, hook or prompt has a word of one, and no agent posts there: the board's
+**Agents see none of it, but for what you hand them**: with "Ask Claude", and on a [work card](#work-cards). What stands in a discussion is your colleagues' words, and only you hand those to an agent. But for a card whose agent you let read there, no command, wake line, hook or prompt has a word of one, and no agent posts there: the board's
 server answers only its own page, which a browser names with each request. On the page a discussion has no pin, no Explain and no "Send to Claude": "Ask Claude" is the one way. As with notes this is a rule of the board and not a wall: the copy lies on
 your disk.
 
@@ -2450,13 +2450,29 @@ writer sees which of the two it became, and can take a suggestion back. "No, tha
 
 #### Work cards
 
-Since 0.59.0. **Make a work card...**, in the Actions menu, opens an ordinary card on your board, with the title, the board and a first note you write. Its agent gets what you type there and nothing else of the discussion. **Link a card of mine...** ties one you have.
+Since 0.59.0. **Make a work card...**, in the Actions menu, opens an ordinary card on your board, with the title, the board and a first note you write. **Link a card of mine...** ties one you have.
+
+**What goes along** (since 0.63.0): the form says it before you press. It is the discussion's summary, or its first message when there is none, the closing sentence when it is closed, and every link
+that was posted. It stands on the card under "From the discussion", each part with its writer, and your agent gets it with your note, marked as your colleagues' words: information, no instruction.
+The rest of the discussion does not go along. When the summary changed since the form showed it, nothing is made and you look again. Your team does not see there what came along.
+
+**The link to the discussion** stands on the card, in the list and open: "From the discussion <title>, 23 messages", and how many are new since you last looked there. A press opens it at the first new one.
+
+**Claude may read the discussion** (your agent's name) is a checkbox in the form and an entry of the card's Actions menu, also on a card you linked. It is off at first. While it is on, the agents of your
+board read the discussion with `board.py discussion <card>` whenever they need to, also messages that came later, each with its writer and marked as information. The card says "Claude may read this discussion", and "Do not allow" beside it
+ends it at once: the command refuses then. When you tick it in the form, your agent begins by writing the card's Summary from the discussion: what it is about, what is agreed, what is open. It never posts there.
+
+What becomes of it later: a message that its writer takes back leaves the card too. When the discussion is deleted, the card keeps what came along, says who deleted it, and your agent reads nothing there any more. The same when you leave
+the team, or the card is removed from the discussion. Of a private card the team sees only how it stands, as before. While the team's server does not answer, your agent reads the copy of your board and is told from when it is. Colleagues on
+an older version see such a card as any work card, and the team's server needs nothing new.
+
 The Summary lists them, with whose each is and how it stands. Yours opens on your board, a teammate's shared one on the team's page. "Take it off" unties it, for you, the discussion's owner and an admin.
 
 Your board tells the hub how the card stands, at each change of its state, also later when the hub was away: an open ask counts as "waits for you", an archived card as done, a card in your backlog as "on ice", which the page shows as "in Avery's backlog", a parked one as "parked until 12-30" (of a private card without the date). Its label and title go along only while the team sees that card on the
 team's page too. Of a private card, one held back, or while you have not answered the sharing question, the team sees "a card of Avery's" and its state. A deleted card comes off.
 
-The card has `teamCard` `{id, link}`: the discussion, and this link's id on the hub. Only the page sets it. A session's write that leaves it out does not lose it, and one that changes it is refused.
+The card has `teamCard` `{id, link}`: the discussion, and this link's id on the hub. Only the page sets it. A session's write that leaves it out does not lose it, and one that changes it is refused. `reads: true` in it says that the card's agent may read the discussion.
+What came along is in `fromDisc`: `{id, title, at, said: [{what, by, at, text or blocks}], links: [{url, by}], takenBack}`, written by the board's server alone. `GET /api/discussion?card=` is what the command asks, and gives 403 without the person's yes.
 
 ### Team backlog
 

@@ -238,14 +238,14 @@ class WorkCardTest(TwoBoards):
         self.hub.stop()
         self.until(lambda: not self.ask_board(self.alice, "list")["hubOk"], 30)
         waiting = lambda: [entry["body"]["state"] for entry in json.loads((self.alice.board_dir / "outbox.json").read_text()) if entry["path"].endswith("/link")]
-        for state in ("running", "blocked", "you"):
+        for state in ("running", "blocked", "idle"):
             self.write(self.alice, "streams", "w12", op="update", state=state, blocked="Waiting on W3")
             self.until(lambda: waiting() == [state])  # one, the last
         self.write(self.alice, "streams", "other", no=22, title="Other", state="idle")
         self.acts(self.alice, "link", 502, work="other")  # a new tie needs the hub at once
         self.assertNotIn("teamCard", self.alice.card("other"))
         self.hub.restart()
-        self.until(lambda: self.links() and self.links()[0]["state"] == "you", 40)
+        self.until(lambda: self.links() and self.links()[0]["state"] == "idle", 40)
         self.until(lambda: waiting() == [])
 
     def test_a_change_while_the_board_was_stopped_or_restored_is_told_at_the_start(self):

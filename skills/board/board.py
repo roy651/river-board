@@ -2979,6 +2979,9 @@ def parse_arguments():
     get.add_argument("collection")
     get.add_argument("doc_id")
     commands.add_parser("read").add_argument("card")
+    discussion = commands.add_parser("discussion")
+    discussion.add_argument("card")
+    discussion.add_argument("--all", action="store_true")
     commands.add_parser("list").add_argument("collection")
     query = commands.add_parser("query")
     query.add_argument("collection")
@@ -3457,6 +3460,8 @@ def main():
         print(json.dumps(doc, ensure_ascii=False))
     elif args.command == "read":
         print(card_read(server, project, args.card))
+    elif args.command == "discussion":
+        print(checked(*request(server, "GET", "/api/discussion?card=" + quote(args.card) + ("&all=1" if args.all else "")))["text"])
     elif args.command in ("list", "query"):
         conditions = [c.split("=", 1) for c in getattr(args, "conditions", [])]
         if any(len(c) != 2 for c in conditions):

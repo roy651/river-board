@@ -421,6 +421,9 @@ input.line.plandate { width: auto; padding: 2px 8px; }
 .familyline { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 4px; align-items: baseline; min-width: 0; font-size: 12px; color: var(--muted); }
 .familyline.underline { flex-wrap: nowrap; white-space: nowrap; }
 .familyline.childline { display: block; }
+.familyline .famcount { flex: none; }
+.popmenu .checkentry::before { content: "\2610"; margin-right: 6px; }
+.popmenu .checkentry[data-checked="true"]::before { content: "\2611"; }
 .childline button.famlink { max-width: 100%; vertical-align: bottom; }
 button.famlink { border: 0; background: none; padding: 0; font: inherit; color: var(--state-c, var(--muted)); text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.famlink.st-idle, .underline button.famlink { color: var(--muted); }
@@ -3896,7 +3899,7 @@ function sentFromLine(s) {
 // This row is the place for relations between cards, for good: today the parent or the recurring card, and whatever relation comes later goes
 // in here as one more line, never on top of the title or among the chips.
 function relationsRow(s) {
-  const lines = [parentLine(s), sentFromLine(s), s.teamCard ? forDiscLine(s) : null, ...usedLines(s)].filter(Boolean);
+  const lines = [parentLine(s), sentFromLine(s), s.teamCard || s.fromDisc ? forDiscLine(s) : null, ...usedLines(s)].filter(Boolean);
   if (!lines.length) return null;
   const row = el("div", "relations"); row.append(...lines);
   return row;
@@ -4597,6 +4600,7 @@ function updatesFace(s, f) {
   if (blocks) face.append(blocks);
   face.append(...historyPart(s));
   if (s.fromTeam) face.append(...fromTeamParts(s, !!blocks));
+  if (s.fromDisc) face.append(...fromDiscParts(s, !!blocks));
   const kept = keptAnswers(s, f);
   if (kept) face.append(kept);
   const owner = cardSession(s);
@@ -5147,7 +5151,7 @@ function noteBox(s, inTop) {
       if (!s.archived) actions.push(...cardTeamButtons(s));
       if (canClose(s)) actions.push(closeButton(s)); else if (takenNote(s)) actions.push(noteDoneButton(s));
       if (canGoOnIce(s)) actions.push(iceButton(s));
-      if (!s.archived) actions.push(...toTeamAction(s));
+      if (!s.archived) actions.push(...mayReadAction(s), ...toTeamAction(s));
       if (planShown(s)) actions.push(...planButtons(s));
       if (planShown(s) && planOpen[s.id]) bar.append(planForm(s));
       if (drafts["blockedby:" + s.id]) bar.append(blockedByForm(s, drafts["blockedby:" + s.id]));
@@ -5178,7 +5182,7 @@ function actionsMenu(s, entries) {
   button.setAttribute("aria-haspopup", "menu"); button.setAttribute("aria-expanded", String(open)); button.setAttribute("aria-label", "Actions on " + (s.title || s.id));
   const list = el("div", "popmenu"); list.id = "actionsmenu-" + s.id; list.setAttribute("role", "menu"); list.hidden = !open;
   // An entry has an id, so that a render while the menu is open leaves the focus on it.
-  for (const entry of entries) { entry.setAttribute("role", "menuitem"); entry.id = entry.id || "action-" + s.id + "-" + entry.textContent; list.append(entry); }
+  for (const entry of entries) { entry.setAttribute("role", entry.dataset.checked ? "menuitemcheckbox" : "menuitem"); if (entry.dataset.checked) entry.setAttribute("aria-checked", entry.dataset.checked); entry.id = entry.id || "action-" + s.id + "-" + entry.textContent; list.append(entry); }
   // The menu closes before an entry's own handler runs, so a render it causes draws the menu closed.
   list.addEventListener("click", (ev) => { if (ev.target.closest("button")) { actionsOpen = ""; list.hidden = true; button.setAttribute("aria-expanded", "false"); } }, true);
   // After the entry's handler the focus is in the form it opened, or goes back to the menu's button.
@@ -7323,6 +7327,7 @@ function renderStream(s, inPane) {
   if (s.summary) lead.append(timed("div", "stream-line", s.summary));
   const sharing = shareLine(s);
   if (sharing) lead.append(sharing);
+  lead.append(...mayReadLine(s));
   if (children) lead.append(children);
   const worked = workList(s);
   if (worked) lead.append(worked);
@@ -7586,6 +7591,7 @@ function matchCard(query, card, items, talk) {
     place("in the news", card.news, "news"), place("in Next", card.next, "next"), place("in Blocked on", card.blocked, "blocked"), place("in Waiting on", card.waitingOn, "waitingOn")];
   (Array.isArray(card.blocks) ? card.blocks : []).forEach((b, n) => { if (b) places.push(place("in the card's text", blockText(b), "block", { block: n })); });
   for (const b of card.fromTeam && card.fromTeam.text || []) places.push(place("in the text from the team backlog", blockText(b), "summary"));
+  for (const one of card.fromDisc && card.fromDisc.said || []) places.push(place("in what came from the discussion", one.text || (one.blocks || []).map(blockText).join("\n"), "summary"));
   for (const i of items) places.push(place("in an item", named(i), "item", { item: i.id }), place("in your reply", [i.choice, i.reply].filter(Boolean).join(": "), "reply", { item: i.id }),
     place("in an answer", i.answer, "answer", { item: i.id }));
   for (const line of talk) places.push(place("in a talk line, " + String(line.at || "").slice(5, 10), line.text, "talk", { talk: line.id }));
@@ -12489,7 +12495,7 @@ setInterval(() => { if (!teamOn && !teamUnreadSince && !sharingShown()) loadTeam
 // Discussions: cards that belong to the team and not to one member (board_shared.py). They stand in the team's tab, under the inbox, in their
 // own groups, and nowhere else: they are not among `state.streams`, so nothing that goes over the board's cards finds one. On the page each is
 // drawn as a card, from `{ id: "disc-<its id>", disc: its row, title, updatedAt }`, so that opening, choosing, folding and scrolling work as for any other.
-// What stands in them is the words of colleagues. None of it goes to an agent from here but by "Ask Claude" (see discAsks): no pin, no Explain, no "Send to Claude".
+// What stands in them is the words of colleagues. None of it goes to an agent from here but by "Ask Claude" (see discAsks) and to a work card (board_links.py): no pin, no Explain, no "Send to Claude".
 const DISC = "disc-", NEW_DISC = "newdisc";  // NEW_DISC: the draft of the form for a new one
 // The drafts of one: its box, its summary or a suggestion to it, its closing sentence, a work card out of it, and "say:<card id> <line id>", an agent's answer that the person changes.
 const DISC_DRAFT = /^(ask|sum|out|work|say):(disc-[\w-]+)/;
@@ -12549,6 +12555,12 @@ async function readDisc(s) {
   catch (e) { discWhole[id] = Object.assign({}, discWhole[id], { key, wrong: true }); setTimeout(() => { if (discWhole[id] && discWhole[id].wrong) { discWhole[id].key = ""; render(); } }, 3000); }
   finally { if (discReading[id] === key) delete discReading[id]; }
   renderSoon();
+}
+// Once the page has all of it as its row says, also when a drawing began to read it a moment ago.
+async function wholeDisc(s) {
+  const { id, key } = s.disc, there = () => discWhole[id] && discWhole[id].key === key;
+  if (!there()) await readDisc(s);
+  for (let tries = 0; tries < 60 && !there(); tries++) await new Promise(done => setTimeout(done, 50));
 }
 // The group of one: closed ones have their own. One that is closed while the person has it open stays where it was until they leave it.
 function discPlace(s) {
@@ -12635,7 +12647,7 @@ function discRow(s) {
 async function goToNamed(id) {
   goAsStep(() => { expanded[id] = true; chooseCard(id); tabs[id] = "talk"; render(); }, "named " + id);
   const s = discCard(id), at = stepNumber; if (!s) return;
-  if (!discWhole[s.disc.id] || discWhole[s.disc.id].key !== s.disc.key) await readDisc(s);
+  await wholeDisc(s);
   if (at === stepNumber && s.disc.named.length) goToDiscSource(s, { talk: String(s.disc.named[0]) });
 }
 // What is left of a discussion that was deleted while the person wrote there.
@@ -12941,7 +12953,7 @@ function discDeleteForm(s) {
   }));
   no.addEventListener("click", () => closePanel(true));
   row.append(yes, no);
-  form.append(el("div", "sub", "Delete the " + discWord(s)), el("div", null, (!all.length ? "Nobody wrote on it yet." : all.length === 1 ? (all[0] === "you" ? "Only you wrote on it." : "One person wrote on it: " + all[0] + ".") : all.length + " people wrote on it: " + andWords(all) + ".") + " It goes for everybody, with every line, and nobody can bring it back." + (isEntry(s) ? " Whoever uses it is asked whether to keep its words. Your own item stays." : "")), ...wrongLine(d), row);
+  form.append(el("div", "sub", "Delete the " + discWord(s)), el("div", null, (!all.length ? "Nobody wrote on it yet." : all.length === 1 ? (all[0] === "you" ? "Only you wrote on it." : "One person wrote on it: " + all[0] + ".") : all.length + " people wrote on it: " + andWords(all) + ".") + " It goes for everybody, with every line, and nobody can bring it back." + (isEntry(s) ? " Whoever uses it is asked whether to keep its words. Your own item stays." : "") + ((((discWhole[c.id] || {}).card || {}).links || []).some(link => !link.id.startsWith("backlog-")) ? " What went along to a work card stays on that card." : "")), ...wrongLine(d), row);
   return form;
 }
 // The links that came up in the chat, the summary and the outcome, as the Artifacts tab of a card has them.
@@ -13378,11 +13390,64 @@ function mySuggestion(s, whole) {
 // Work cards (board_links.py): cards of members' own boards, with how each stands. Of a private one the team sees whose it is and its state.
 function workWords(st, member) { return st === "on ice" ? "in " + (member.id === myId() ? "your" : member.name + "'s") + " backlog" : ["you", "incoming"].includes(st) ? "waits for " + (member.id === myId() ? "you" : member.name) : st; }
 function workLook(st) { const word = String(st || "").split(" ")[0]; return GROUPS.some(g => g[0] === word) ? word : "idle"; }
+// The discussion a card was made from, or was linked to later, with how many messages it has and how many of them are new to the person. Of one that is gone the line stays on a
+// card made from it, and says what became of it.
 function forDiscLine(s) {
-  const disc = discCard(DISC + s.teamCard.id); if (!disc) return null;
-  const line = el("div", "familyline underline"), link = el("button", "famlink", disc.title); link.title = "Go to the discussion"; link.id = "fordisc-" + s.id;
-  link.addEventListener("click", (ev) => { ev.stopPropagation(); showDisc(disc.id, "talk"); }); line.append("For the discussion ", link);
+  const came = s.fromDisc, id = (s.teamCard || came).id, disc = discCard(DISC + id), there = disc && !disc.disc.gone && !disc.disc.broken, title = there ? disc.title : came && came.title;
+  if (!title) return null;
+  const line = el("div", "familyline underline"), link = el(there ? "button" : "span", there ? "famlink" : null, title); line.append(came ? "From the discussion " : "For the discussion ", link);
+  if (!there) {
+    const why = !teamJoined() ? "of a team this board is not on" : !discs.read || !discs.can ? "" : discs.gone[id] ? "deleted by " + discs.gone[id] : "not on this team any more";
+    if (why) line.append(el("span", "famcount", why));
+    return line;
+  }
+  const news = disc.disc.muted ? 0 : disc.disc.unread || 0;
+  line.append(el("span", "famcount", plural(disc.disc.lines, "message")), ...(news ? [el("span", "newtag", news + " new")] : []));
+  link.title = news ? "Go to the first new message" : "Go to the discussion"; link.id = "fordisc-" + s.id;
+  link.addEventListener("click", (ev) => { ev.stopPropagation(); goToNew(disc.id); });
   return line;
+}
+// Opens a discussion at the first message the person has not seen, or at its newest.
+async function goToNew(id) {
+  const before = discCard(id), read = before ? before.disc.read : 0;
+  showDisc(id, "talk");
+  const s = discCard(id), at = stepNumber; if (!s) return;
+  await wholeDisc(s);
+  const first = ((discWhole[s.disc.id] || {}).lines || []).find(line => line.n > read && line.by.id !== myId() && !line.withdrawn);
+  if (at === stepNumber && first) goToDiscSource(s, { talk: String(first.n) });
+}
+// Whether the card's agent may read its discussion (board_links.let_read): said on the open card, with the way to end it, and a choice in the card's Actions menu.
+function mayRead(s) { return !!(s.teamCard && s.teamCard.reads); }
+function letRead(s, on) {
+  return sendOnce("letread:" + s.id, async () => {
+    try { await window.board.shared("reads", { work: s.id, on }); clearSendFailure(); if (on) sayBelow(cardAgent(s.id) + " can read the discussion now, and hears of it when you write to it here."); } catch (e) { sayNotDone(e); }
+  });
+}
+function mayReadLine(s) {
+  if (!mayRead(s)) return [];
+  const line = el("div", "wait mayread", cardAgent(s.id) + " may read this discussion."), stop = el("button", "linkbtn", "Do not allow"); line.id = "mayread-" + s.id; stop.id = "mayreadstop-" + s.id;
+  stop.addEventListener("click", () => letRead(s, false)); if (state.canWrite) line.append(" ", stop);
+  return [line];
+}
+function mayReadAction(s) {
+  const disc = s.teamCard && discCard(DISC + s.teamCard.id); if (!state.canWrite || !disc || disc.disc.gone || disc.disc.kind !== "discussion") return [];
+  const b = el("button", "checkentry", cardAgent(s.id) + " may read the discussion"); b.id = "mayreadbox-" + s.id; b.dataset.checked = String(mayRead(s)); b.addEventListener("click", () => letRead(s, !mayRead(s))); return [b];
+}
+// What came along from the discussion, under the card's own Summary: colleagues' words, each with its writer.
+const CAME_ALONG = { summary: "The summary, by ", first: "The first message, by ", outcome: "What came out" };
+function fromDiscParts(s, hasOwn) {
+  const came = s.fromDisc, box = el("div", "stack"), links = [...new Map((came.links || []).map(one => [one.url, one])).values()], who = (one) => one.mine ? "you" : one.by;
+  for (const one of came.said || []) {
+    const words = one.blocks ? renderBlocks(one.blocks) : replyText("", one.text);
+    box.append(wordsOf(words, one.mine ? "own" : "theirs"), el("div", "wait", CAME_ALONG[one.what] + (one.what === "outcome" ? "" : who(one)) + ", " + showTime(one.at, "stamp")));
+  }
+  if (links.length) {
+    const list = el("ul"); list.append(...links.map(one => { const li = el("li"); li.append(webLink(one.url), el("span", "wait", " from " + who(one))); return wordsOf(li, one.mine ? "own" : "theirs"); })); box.append(list);
+  }
+  if ((came.takenBack || []).length) box.append(el("div", "wait", andWords(came.takenBack) + " took a message back that stood here."));
+  if (!box.children.length) return [];
+  const title = "From the discussion, " + showTime(came.at, "stamp"); box.id = "fromdisc-" + s.id;
+  return hasOwn ? [fold("fromdisctext-" + s.id, title, [box])] : [el("div", "sub", title), box];
 }
 function discWorkCards(s, whole) {
   const links = whole.card.links || []; if (!links.length || isBacklog(s)) return [];
@@ -13411,15 +13476,22 @@ function takeOff(s, link) {
 // What the team sees of a card once it is here: by the same rule as on the team's page.
 function seenOfCard(isPrivate) { return !sharingShown() || team.link.sharing === "asking" || isPrivate ? "The team sees that you have a card here and how it stands, not its title." : "The team sees its title here and how it stands."; }
 async function linkCard(s, work, h) { await window.board.shared("link", { card: s.disc.id, work, press: pressId(h, "link " + work) }); }
-// An ordinary card out of a discussion. Its agent gets what the person types here and nothing else of it.
+// What goes along to a card made from a discussion (board_links.takes_along), and what its agent may read later.
+function alongWords(along, agent, reads) {
+  if (!along) return "Reading the discussion…";
+  const whose = (by) => by === team.link.name ? "you" : by, parts = [along.what === "summary" ? "the summary by " + whose(along.by) : along.what === "first" ? "the first message, by " + whose(along.by) : "", along.outcome ? "the closing sentence" : "", along.links ? plural(along.links, "link") : ""].filter(Boolean);
+  return agent + " gets what you type here" + (parts.length ? ", and as your colleagues' words " + andWords(parts) : "") + (reads ? ". It may read the whole discussion, also what is written there later, and writes the card's Summary from it. It never posts there." : ". It gets nothing else of the discussion.");
+}
+// An ordinary card out of a discussion. Its agent gets what the person types here, what alongWords says, and nothing else of it.
 function discWorkForm(s) {
   const key = "work:" + s.id, d = drafts[key] || (drafts[key] = { reply: "", title: s.title, wasTitle: s.title, files: [], open: true }), form = el("div", "teamform foragent"), title = el("input", "line"), text = el("textarea"), row = el("div", "row"), places = boardTabs();
   const toBacklog = d.place === "backlog", place = places.find(p => p.key === d.place) || places[0], session = place ? place.session : listening.home, agent = agentName(session), yes = el("button", "primary", toBacklog ? "Put it in the team backlog" : "Send to " + agent), no = el("button", null, "Cancel");
   const shut = !!place && isPrivateBoard(place.key), isPrivate = shut || privateTick(d);
+  const whole = discWhole[s.disc.id], { summary, outcome, state: stands } = whole && whole.card || {}, along = whole && whole.toCard;  // what the page shows now is what goes along
   form.setAttribute("role", "group"); form.setAttribute("aria-label", "Make a work card");
   title.id = "worktitle-" + s.id; title.type = "text"; title.maxLength = Math.max(200, s.title.length); title.value = d.title; title.setAttribute("aria-label", "Title of the card"); title.addEventListener("input", () => { d.title = title.value; ready(); });
   text.id = "worktext-" + s.id; text.rows = 4; text.value = d.reply; text.placeholder = toBacklog ? "What it is about, for whoever does it" : "What " + agent + " does, in your own words"; text.setAttribute("aria-label", text.placeholder); text.addEventListener("input", () => { d.reply = text.value; d.toName = s.title; ready(); }); noFilesHere(text);
-  const ready = () => { yes.disabled = sendingNow.has(key) || !title.value.trim() || !text.value.trim(); };
+  const ready = () => { yes.disabled = sendingNow.has(key) || !title.value.trim() || !text.value.trim() || !toBacklog && !along; };
   form.append(el("div", "sub", "Make a work card"), title);
   const pick = placePick(s, places, place, d); pick.append(Object.assign(el("option", null, "In the team backlog"), { value: "backlog", selected: toBacklog })); form.append(pick, text);
   if (toBacklog) form.append(readyPick(s, d));
@@ -13427,28 +13499,31 @@ function discWorkForm(s) {
     const label = el("label", "check"), box = el("input"); box.type = "checkbox"; box.id = "workprivate-" + s.id; box.checked = isPrivate; box.disabled = shut; box.addEventListener("change", () => { d.private = box.checked; render(); });
     label.append(box, shut ? " Private, as this board is" : " Private: only you see it"); form.append(label);
   }
+  if (!toBacklog) {
+    const label = el("label", "check"), box = el("input"); box.type = "checkbox"; box.id = "workreads-" + s.id; box.checked = d.reads === true; box.addEventListener("change", () => { d.reads = box.checked; render(); });
+    label.append(box, " " + agent + " may read the discussion"); form.append(label);
+  }
   const go = (anyway) => sendOnce(key, async () => {
     d.wrong = ""; render();
     if (!discs.hubOk) { d.wrong = "The team's server does not answer. Your text is kept."; return; }
     if (toBacklog) return putInBacklog(s, d, key, anyway);
-    const sent = draftHolds(d), note = d.reply.trim(), name = d.title.trim(), press = pressId(d, JSON.stringify([name, note, d.place, isPrivate])), at = new Date().toISOString();
+    const sent = draftHolds(d), note = d.reply.trim(), name = d.title.trim(), press = pressId(d, JSON.stringify([name, note, d.place, isPrivate, d.reads === true]));
+    let made;
     try {
       // The press before got no answer, and its card is there all the same: with other words now it would be a second one, or these would be lost.
       const before = d.unanswered && d.unanswered !== press && (await state.db.doc("streams/" + d.unanswered).get()).exists ? d.unanswered : "";
       if (before) { delete d.unanswered; d.wrong = "The work card was made at your first press, with the words you had then. What you changed since is still here: write it on that card, or press again for a second card."; linkCard(s, before, {}).then(readDiscs, () => {}); return; }
-      const fields = Object.assign({ no: await takeNumber(), title: name, state: "idle", createdBy: "you", order: 0.1, summary: boardRuns(session) ? "Opened by you." : "Opened by you. Waiting for " + agent + " to pick it up.", updated: at.slice(5, 16).replace("T", " "), updatedAt: at, readAt: at },
-        session !== listening.home ? { owner: session } : {}, place && place.entry ? { area: place.entry.name } : {}, sharingShown() && !shut && isPrivate !== (team.link.visibility === "private") ? { private: isPrivate } : {});
-      await state.db.batch([{ op: "add", collection: "streams", press, data: fields },
-        { op: "add", collection: "items", press, data: { stream: press, kind: "question", askedBy: "you", title: note.slice(0, 90), reply: note, status: "answered", order: Date.now(), repliedAt: at } },
-        { op: "add", collection: "talk", press, data: { stream: press, item: "", who: "you", kind: "note", text: note, at } }]);
-    } catch (e) { if (e && e.noAnswer || e instanceof TypeError) d.unanswered = press; discWrong(d, e); return; }
+      made = await window.board.shared("work", Object.assign({ card: s.disc.id, press, title: name, text: note, version: summary.version, outcome: stands === "closed" ? outcome : null, upTo: along.upTo, reads: d.reads === true },
+        session !== listening.home ? { owner: session } : {}, place && place.entry ? { area: place.entry.name } : {}, sharingShown() && !shut && isPrivate !== (team.link.visibility === "private") ? { private: isPrivate } : {}));
+    } catch (e) { if (e && e.noAnswer || e instanceof TypeError) d.unanswered = press; discWrong(d, e); await readDiscs(); return; }
     const done = dropSent(key, d, sent); clearSendFailure(); if (done) { closePanel(true); tabs[s.id] = "updates"; }
-    try { await linkCard(s, press, {}); await readDiscs(); sayBelow(agent + " has the card" + (done ? ". It stands under the summary." : " as you sent it." + TYPED_SINCE)); }
-    catch (e) { sayBelow("The card is made, but it is not linked here: " + (e && e.message || "the server did not answer") + ". Link it with “Link a card of mine” in the Actions menu."); }
+    await readDiscs();
+    sayBelow(made.why ? "The card is made, but it is not linked here: " + made.why + ". Link it with “Link a card of mine” in the Actions menu."
+      : agent + " has the card" + (done ? made.later ? ". It is listed here once the team's server answers." : ". It stands under the summary." : " as you sent it." + TYPED_SINCE));
   });
   yes.id = "workgo-" + s.id; no.id = "workno-" + s.id; yes.addEventListener("click", () => go()); no.addEventListener("click", () => { delete drafts[key]; closePanel(true); }); ready();
   row.append(yes, no);
-  form.append(el("div", "hint", toBacklog ? "Everybody on the team sees it. No agent hears of it before somebody moves it to their board." : "A card of your board. " + agent + " gets what you type here, and nothing else of the discussion. " + seenOfCard(isPrivate)), ...heldLine(d, go, "Post anyway"), ...wrongLine(d), row);
+  form.append(el("div", "hint", toBacklog ? "Everybody on the team sees it. No agent hears of it before somebody moves it to their board." : "A card of your board. " + alongWords(along, agent, d.reads === true) + " " + seenOfCard(isPrivate)), ...heldLine(d, go, "Post anyway"), ...wrongLine(d), row);
   return form;
 }
 function discLinkForm(s) {

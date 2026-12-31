@@ -9,6 +9,9 @@ plugin.json has no heading here.
 ## Unreleased
 
 - **A card on which nothing waits for you does not say "your move".** When you closed its last question by sending a note to a colleague, the card stayed under Needs you until your agent wrote to it again. Now it stands under Idle, or under Parked while it waits for the colleague's answer, on the page, on the phone, in the digest and for your team.
+- **A card made from a discussion takes along what matters.** "Make a work card..." brings the discussion's summary, or its first message when there is none, the closing sentence, and all links that were posted. The form says so before you press, and the card marks them as your colleagues' words.
+- **The card has a link to its discussion**: "From the discussion <title>, 23 messages, 2 new". A press opens it at the first new one.
+- **"Claude may read the discussion"**, a checkbox in that form and in the card's Actions menu, off at first. While it is on, the card's agent reads the discussion whenever it needs to, also messages that come later, and the card says so. One press ends it. Ticked in the form, your agent writes the card's Summary from the discussion. It never posts there.
 
 ## 0.62.0 (2026-12-31)
 

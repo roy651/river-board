@@ -12,6 +12,7 @@ from board_history import cut, lines_of, one_line
 
 READ_MAX = 9000      # characters board.py read prints: Claude Code cuts what a command or a hook hands on at about 10,000
 FIELD_ROOM, SUMMARY_ROOM, BACKLOG_ROOM, ASKS_ROOM, CHAT_ROOM, FILES_ROOM = 160, 2600, 1000, 1400, 1700, 400  # characters of each part of it. The History has what they leave
+DISC_LINKS = 8  # links of the discussion a card was made from
 CHAT_LINES, CHAT_CUTS = 10, (300, 120, 50)  # of the chat, and the characters of each: fewer when they do not all fit
 
 
@@ -75,7 +76,7 @@ def writer_of(card, field):
     names, without = from_the_team(card)
     if names and without.get(field) != card.get(field):
         return names
-    return str(board_passed.fields_of(card.get("fromTeam")).get("titleBy") or "") if field == "title" else ""
+    return str(board_passed.fields_of(card.get("fromTeam")).get("titleBy") or board_passed.fields_of(card.get("fromDisc")).get("titleBy") or "") if field == "title" else ""
 
 
 def with_whose(card):
@@ -105,6 +106,22 @@ def backlog_part(card):
                 "(Cut. Whole: board.py get streams " + card["id"] + ", fromTeam.text)" if len(text) > BACKLOG_ROOM else "")
 
 
+def disc_part(card):
+    """What a card brought along from the discussion it was made from, and how its agent reads the discussion itself, while the person allows that (board_links.py)."""
+    came, reads = board_passed.fields_of(card.get("fromDisc")), board_passed.fields_of(card.get("teamCard")).get("reads") is True
+    lines, room, whole = [], BACKLOG_ROOM, True
+    for one in came.get("said") or []:
+        text = one.get("text") or board_ask.text_of(one.get("blocks"))
+        whole = whole and len(text) <= room
+        lines += ([] if one.get("mine") else ["[" + words_of(one.get("by")) + "]"]) + [{"outcome": "Closed with: ", "first": "Its first message: "}.get(one.get("what"), "") + cut(text, max(room, 80))]
+        room = max(0, room - len(text))
+    urls = list(dict.fromkeys(str(one.get("url")) for one in came.get("links") or []))
+    lines += ["- " + url for url in urls[:DISC_LINKS]]
+    more = "" if whole and len(urls) <= DISC_LINKS else "(Cut. Whole: board.py get streams " + card["id"] + ", fromDisc)"
+    lines += ["The person lets you read the discussion: board.py discussion " + (label_of(card) or card["id"])] if reads else []
+    return part("From the discussion" + (" " + cut(one_line(came["title"]), 120) if came.get("title") else ""), lines, more) if lines else []
+
+
 def part(title, lines, more=""):
     return ["", "## " + title] + lines + ([more] if more else [])
 
@@ -125,6 +142,7 @@ def card_text(board, card, agent_of, sent=()):
     whole = "board.py get streams " + card["id"]
 
     summary, backlog = "\n".join(summary_lines(card)).strip(), backlog_part(card)
+    backlog += disc_part(card)
     room = SUMMARY_ROOM - (BACKLOG_ROOM if backlog else 0)
     head += part("Summary", [cut(summary, room) or "None yet."], "(Cut. Whole: " + whole + ")" if len(summary) > room else "") + backlog
 

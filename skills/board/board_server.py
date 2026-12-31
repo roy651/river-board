@@ -390,7 +390,7 @@ STAND_IN = """
     // out is `reopen` without a text.
     ice: (body) => call("POST", "/api/ice", body),
     // The team's discussions (board_shared.py), one address per act: list, read, mark, create, line, withdraw, summary, close, open, delete, drop, people, ask, putaway
-    // (board_ask.py), suggest, accept, decline, takeback, link, unlink (board_links.py), put, ready, take, toteam (board_backlog.py).
+    // (board_ask.py), suggest, accept, decline, takeback, link, unlink, work, reads (board_links.py), put, ready, take, toteam (board_backlog.py).
     shared: (act, body) => call("POST", "/api/shared/" + act, Object.assign({ page: true }, body)),
     onShared(callback) { sharedListeners.push(callback); },
     // What the person keeps (board_keep.py): the drawer, or one entry whole by its name, and {action: keep, draft, save, drop, ice, unice}.
@@ -1115,7 +1115,7 @@ class Store:
         if collection == "streams" and not by_page:
             data = board_share.with_tick(current["data"] if current else self.private_gone.get(doc_id, {}), data)
             if current or not restore:
-                data = board_backlog.keep_from_team(current["data"] if current else {}, data)
+                data = board_links.keep_from_disc(current["data"] if current else {}, board_backlog.keep_from_team(current["data"] if current else {}, data))
         # meta/order is the page's manual order of the cards: one field, `ids`, the card ids top first.
         if collection == "meta" and doc_id == "order" and not is_card_order(data):
             raise Refused(400, "meta/order holds only ids, a list of card ids")
@@ -1768,6 +1768,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, board_uses.asked_for(self.server, {key: values[0] for key, values in parse_qs(url.query, keep_blank_values=True).items()}))
         elif url.path == "/api/doctor":
             self.send_json(200, self.server.store.doctor(self.server.project, self.server.version))
+        elif url.path == "/api/discussion":
+            # board.py discussion: the discussion of a card, for its agent, while the person allows it (board_links.for_agent).
+            asked = parse_qs(url.query)
+            self.send_json(200, {"text": self.server.team.shared.work.for_agent(asked.get("card", [""])[0], asked.get("all") == ["1"])})
         elif url.path == "/api/sessions":
             # board.py sessions: the session rows, and the record as the page reads it.
             self.send_json(200, {"home": store.home_session(), "listening": store.waiting_sessions(), "rows": store.session_rows(),
