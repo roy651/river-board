@@ -2,7 +2,7 @@
 
 What is counted: events only, each a stat name from STATS with attributes from its small fixed lists, and a number.
 No text, title, name, path or id is ever written. Where it is kept: <project>/.claude/board/stats/<UTC day>.jsonl,
-one line per count, for 30 days. Nothing leaves the machine in this version.
+one line per count, for 30 days. board_send.py sends them to a statistics server, only after the person said yes.
 
 The server and board.py both append, one line at a time under a lock on stats/lock: Windows does not keep the appends
 of two processes apart by itself, and lines are lost without it. A count that does not get the lock soon is dropped. With

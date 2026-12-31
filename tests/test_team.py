@@ -126,7 +126,7 @@ def older(member, sent, expects=None, fyi=False, to=None):
 def board_environment(test):
     home = Path(tempfile.mkdtemp(prefix="team-registry-"))
     environment = mock.patch.dict(os.environ, {"RIVER_BOARD_HOME": str(home), "CLAUDE_PLUGIN_OPTION_CHECK_UPDATES": "false", "RIVER_BOARD_DIGEST_CARD": "off", "RIVER_BOARD_SIGN_IN_CHECK": "off",
-                                               "RIVER_BOARD_TEAM_QUIET_SECONDS": "0.5", "RIVER_HUB_PING_SECONDS": "1"})
+                                               "RIVER_BOARD_TEAM_QUIET_SECONDS": "0.5", "RIVER_HUB_PING_SECONDS": "1", "RIVER_BOARD_TELEMETRY": "off"})
     environment.start()
     test.addCleanup(environment.stop)
 

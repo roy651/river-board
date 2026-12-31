@@ -1342,6 +1342,32 @@ panel. A click opens it. Escape or a click elsewhere closes it.
 The board keeps the changes of Claude's two figures for 8 days in `.claude/board/usage/quota.jsonl`, and the coins by day in
 `.claude/board/usage/coins.json`. Both stay on your machine: nothing of the panel is on the phone page or the team server.
 
+## Usage statistics
+
+River Board counts how its features are used, per day: numbers only, such as how many asks were made and answered, never a text,
+title, name, path or id. The counts stay in `.claude/board/stats/<day>.jsonl` of each board for 30 days. Nothing leaves your machine
+until you say yes.
+
+- **The question.** A board page asks once, above the cards: "Send usage statistics?", with Yes, No and a field for the server line. The
+  settings menu has the same choice, "Send usage statistics", and the line, at any time. A yes counts only from a press on the page:
+  an agent cannot give it for you.
+- **The server line.** Whoever runs the statistics server gives you one line, `<address>#<token>`, for example
+  `http://stats.example.com:4340#abc123`. Paste it as it is. The token stays in `stats.json` in the shared folder (see [Files](#files)). It is never written into a board, shown on the page, put on the phone page or sent to your team.
+- **What is sent.** With a yes and a line, each board sends the counts of every finished day (UTC) it has not sent yet, also those kept from
+  the last 30 days, one request a day, as OpenTelemetry metrics. With them go a random id of that board, made at its first send, the board's
+  version and, on a team board, a short code for the team (a hash, not its name). Today is sent after it ends.
+- **No server.** Without the server, for example away from its network, the board tries again after 1 hour, then 2, 4 and 8, then once a
+  day, and says nothing. Once the server answers, the missing days go.
+- **A refusal.** When the server answers with a refusal (a wrong token or address), the header shows "statistics not sent", with the reason, and
+  the board keeps trying at the same times. The chip goes when a send works or when you change the line.
+- **Asked again.** Without an answer, or with a yes and no line, the question comes back a week after you closed it; after a no, a month later.
+  With a yes and a line it does not come back.
+- **Off for good.** Set `RIVER_BOARD_TELEMETRY=off` or `DO_NOT_TRACK=1` in the environment the board starts in: nothing is counted or sent,
+  the question does not come, and the settings row says so.
+
+All boards of a machine share the one choice and line. Each board keeps what it sent in `.claude/board/stats/sent.json` and its id in
+`.claude/board/stats/install`.
+
 ## Session meters
 
 The board's header can show Claude's quotas of 5 hours and of 7 days, and the usage panel each session's context window. Claude
@@ -2864,6 +2890,8 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_skills.py` | A recipe as a skill of the agents: the copies in the folders of other programs, whose the board writes over, and whose it leaves alone |
 | `skills/board/board_knowledge.py`, `skills/board/board_keep.py` | The person's knowledge: the files, the yes for the exact words, the rules a session is given, and saving an item, with the drawer (see Knowledge) |
 | `skills/board/board_items.py` | The readable id of an ask: its number, its letter, and finding an ask by it |
+| `skills/board/board_stats.py` | Usage counters: the stats there are, and the day files a board counts in (see Usage statistics) |
+| `skills/board/board_send.py` | Usage statistics: your choice and server line, the daily send, its retries, and when the question comes again |
 | `skills/board/board.py` | The session's command line: reads, writes, the waiter, status, new cards, checks, snapshot, restore, the list of boards, join, and the board's sessions |
 | `skills/board/board_meters.py` | The meters' feed: the status line passes its input to it, and it writes the numbers for the board's server |
 | `skills/board/snapshot.py` | Writes the md files, and the snapshot of a claude.ai board when one is moved here |
