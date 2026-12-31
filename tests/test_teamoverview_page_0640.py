@@ -134,12 +134,12 @@ class PageTest(TeamOverviewCase):
         b.run('window.copied = []; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { copied.push(text); } } }); expanded.dig = true; tabs.dig = "updates"; render();')
         b.until('document.querySelector(".foryou")')
         self.assertIn(ONLY_LINES[0], b.run('return document.querySelector(".foryou").innerText'))
-        self.assertEqual(b.run('return document.getElementById("overviewCopy-digest-dig").parentElement.innerText.replace(/\\s+/g, " ")'), "Copy without the line for you")
+        self.assertEqual(b.run('return document.getElementById("overviewCopy-digest-dig").parentElement.parentElement.innerText.replace(/\\s+/g, " ")'), "Copy Without the line only for you")
         b.click("#overviewCopy-digest-dig")
         b.until("copied.length")
         day = self.read(blake)["view"]["today"]
         [copied] = b.run("return copied")
-        self.assertEqual((copied.split("\n")[0][:9], copied.split("\n")[1:]), ("Overview,", ["• Checkout: the form is done."]), day)
+        self.assertEqual(copied, "Overview, " + day + "\n• Checkout: the form is done.")
         # Neither part has a pin, which every session could read.
         self.assertEqual(b.run('return [document.querySelector(".foryou"), document.querySelector(".blocks .overcards")].map(e => !!e.closest(".pinrow"))'), [False, False])
 

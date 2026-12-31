@@ -381,7 +381,8 @@ const out = { held: group("w1"), was: chosenId }; """ + how + """ await wait(50)
                  "on-its-way": {"status": "answered", "repliedAt": at}, "taken-up": {"status": "answered", "repliedAt": at, "seenAt": at}, "waiting": {"status": "waiting", "askedBy": "team", "note": {"to": [{"id": "alice", "name": "Alice"}]}}}
         cards = [card(kind, n + 1, "you") for n, kind in enumerate(kinds)]
         items = [dict(ask("i-" + kind, kind), **dict(fields, stream=kind)) for kind, fields in kinds.items() if kind != "none"]
-        result = self.probe(cards, items, "finish({ place: Object.fromEntries(state.streams.map(s => [s.id, ownPlace(s)])), pill: Object.fromEntries(state.streams.map(s => [s.id, pills(s.id)[0]])), band: band(), note: whyNotToTeam(state.streams.find(s => s.id === 'closed')) });")
+        result = self.probe(cards, items, "finish({ place: Object.fromEntries(state.streams.map(s => [s.id, ownPlace(s)])), pill: Object.fromEntries(state.streams.map(s => [s.id, pills(s.id)[0]])), band: band(), note: whyNotToTeam(state.streams.find(s => s.id === 'closed')), shared: Object.fromEntries(state.streams.map(s => [s.id, sharedState(s)])) });")
+        self.assertEqual(result["shared"], {c["id"]: board_share.shared_state(c["id"], c, items) for c in cards})
         self.assertEqual(result["place"], {c["id"]: board_items.place(c, items) for c in cards})
         self.assertEqual(result["place"], {"none": "idle", "open": "you", "read": "you", "own-note": "idle", "team": "you", "closed": "idle", "on-its-way": "you", "taken-up": "running", "waiting": "parked"})
         self.assertEqual({kind: result["pill"][kind] for kind in ("none", "closed", "waiting", "on-its-way", "read")}, {"none": "idle", "closed": "idle", "waiting": "parked", "on-its-way": "sent to Claude", "read": "finished, unread"})
@@ -421,6 +422,8 @@ class PhoneTest(unittest.TestCase):
         cards = [card("w1", 1, "running"), card("w2", 2, "running")]
         self.assertEqual([(c["label"], c["state"], c.get("doing"), len(c["asks"])) for c in self.copy(cards, items)], [("W2", "you", "running", 1), ("W1", "running", None, 0)])
         self.assertEqual([board_items.moves_up(c, items) for c in cards], [True, True])
+        # Stored as the person's move, it is theirs on the phone as well: the answer waits for them on the board.
+        self.assertEqual([c["state"] for c in self.copy([card("w1", 1, "you")], items[:1]) if c["label"] == "W1"], ["you"])
 
     def test_a_card_that_is_nobodys_move_is_idle_on_the_phone_for_the_team_and_in_the_digest(self):
         cards, items = [card("w1", 1, "you"), card("w2", 2, "you")], [ask("a", "w1", status="closed"), ask("b", "w2")]

@@ -408,7 +408,10 @@ class BoardLinksTest(PersonsBoard):
 
     def file(self, member):
         path = member.board_dir / "team_links.json"
-        return json.loads(path.read_text()) if path.exists() else {}
+        try:
+            return json.loads(path.read_text())
+        except FileNotFoundError:  # no link is left. The board's poll can remove the file at any moment
+            return {}
 
     def invite(self, member, name="Blake", role="member"):
         made = self.page(member, "invite", name=name, role=role)

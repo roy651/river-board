@@ -12,7 +12,7 @@ Files, all readable by the owner only:
   data/team_cards.json             {can, declines, fetchedAt, gone, moved}: whether the hub keeps discussions, whether it knows "No, thanks" to a suggestion,
                                    when it last answered, who deleted which discussion ({<card id>: name}), and which cards have left the
                                    backlog, with who moved each to their board ({<card id>: {id, name}})
-  team_marks.json                  the person's own: {cards: {<card id>: {read, line, names, follow, mute, seen, used, words, entry, aside}}, refused: [...], left: [...], moving: {<card id>: press}, leaving: {<own card id>: press}, back: {<card id>: title}}. `read` is
+  team_marks.json                  the person's own: {cards: {<card id>: {read, line, names, follow, mute, told, seen, used, words, entry, aside}}, refused: [...], left: [...], moving: {<card id>: press}, leaving: {<own card id>: press}, back: {<card id>: title}}. `read` is
                                    the number of the last chat line they saw and `line` its id, `names` the ids of the lines naming them
                                    that they saw, `refused` holds their lines that the hub did not take, with why, and what they had asked their agent on a
                                    discussion that is gone, with whose answer it is (`agent`), and `left` those from a team the board has left since. `moving`: backlog cards the hub was asked for, until they are on the board (board_backlog.unfinished), `leaving`: own cards on their way to the backlog, `back`: cards that came back to it by themselves, until the person closed the line. `seen`, `used` and `aside`
@@ -21,6 +21,8 @@ Files, all readable by the owner only:
 The copy follows the hub by each card's `stamp`: the list is compared at each connect and on `resync`, and one card is read at an event
 `shared`. A chat line goes out through the outbox of the link, with the page's press as its id, so it also waits for a hub that is away.
 All else needs the hub's answer at once.
+
+`told` in a mark is the Follow or Mute that this board last told the hub (tell_follows).
 
 The person follows a card they started, wrote on or were named in, and one they pressed Follow on. Its lines by others are new until the
 page showed them. Mute stops that, but never for a line that names the person, which is read once that very line was on the screen. Such a line goes to their phone: meta/named has who and
@@ -118,7 +120,7 @@ class SharedCards:
         self.can, self.declines, self.fetched_at, self.gone, self.moved = False, False, None, {}, {}
         self.asks, self.work, self.backlog = board_ask.Asks(self), board_links.WorkCards(self), board_backlog.Backlog(self)
         self.knowledge = board_team_knowledge.TeamKnowledge(self)
-        self.keeps_follows, self.not_followed = False, set()  # whether the hub keeps who follows, and the cards for which it did not take that
+        self.keeps_follows, self.telling = False, threading.Lock()  # whether the hub keeps who follows. One at a time tells it
         self.own_due = True                 # a card of the board that has to do with a discussion changed, or may have before this start
         self.load()
 
@@ -240,28 +242,25 @@ class SharedCards:
         self.tell_follows()
 
     def tell_follows(self):
-        """Tells the hub, through the outbox, of each card that the person follows or muted by a press and that the hub has otherwise. An older hub does not hear of it: the others see then
-        who follows by what they wrote."""
+        """Tells the hub, through the outbox, of each Follow, Mute or Unmute it has not heard of from this board (`told`). It never compares with what the hub holds: the same member can be on two
+        boards, and each would put its own back without end. An older hub does not hear of it: the others see then who follows by what they wrote."""
         if not self.keeps_follows or not self.on_team():
             return
-        waiting = {entry["body"]["card"]: entry["body"]["on"] for entry in self.link.read_outbox() if entry["path"] == board_links.FOLLOW}
-        with self.lock:
-            marks, me = self.marks()["cards"], self.me()
-            stands = [(card_id, follows_by_press(marks.get(card_id) or {}), (held["card"].get("follows") or {}).get(me)) for card_id, held in self.cards.items()]
-        for card_id, wanted, on_hub in stands:
-            if wanted == waiting.get(card_id, on_hub) or (card_id, wanted) in self.not_followed:
-                continue
-            self.link.change_outbox(lambda outbox: [entry for entry in outbox if entry["path"] != board_links.FOLLOW or entry["body"]["card"] != card_id])  # the last press counts
-            if wanted != on_hub:
-                self.work.to_outbox(board_links.FOLLOW, {"card": card_id, "on": wanted})
+        with self.telling:
+            with self.lock:
+                marks = self.marks()["cards"]
+                presses = [(card_id, follows_by_press(marks[card_id])) for card_id in self.cards if card_id in marks and follows_by_press(marks[card_id]) != marks[card_id].get("told")]
+            for card_id, on in presses:
+                self.link.change_outbox(lambda outbox: [entry for entry in outbox if entry["path"] != board_links.FOLLOW or entry["body"]["card"] != card_id])  # the last press counts
+                self.work.to_outbox(board_links.FOLLOW, {"card": card_id, "on": on})
+                self.note(card_id, told=on)
 
     def followers(self, held):
-        """The other members of the team who follow this card, by name, as far as this board knows: who started it, keeps it, wrote in it or was named in it, but not who muted it, and who
-        pressed Follow. Somebody whose board shows no such cards notices nothing, and is not among them."""
+        """The other members of the team who follow this card, by name, as far as this board knows: who started it, keeps it, wrote in it or was named in it, and who pressed
+        Follow. That somebody muted it the hub tells nobody else. Somebody whose board shows no such cards notices nothing, and is not among them."""
         card, me = held["card"], self.me()
         found = {person_id(card["createdBy"]), person_id(card["owner"])} | {person_id(line["by"]) for line in held["lines"]} | {name for line in held["lines"] for name in line["names"]}
-        pressed = card.get("follows") or {}
-        found = {member for member in found if pressed.get(member) is not False} | {member for member, on in pressed.items() if on is True}
+        found |= {member for member, on in (card.get("follows") or {}).items() if on is True}
         shows = {"backlog": "backlog", "knowledge": "knowledge"}.get(card.get("kind"), "shared")
         with self.link.cache_lock:
             members = list(self.link.cache["members"] or [])
@@ -697,7 +696,6 @@ class SharedCards:
                 marks["cards"][card_id] = mark
                 self.keep_marks(marks)
         if body.get("follow") is True or isinstance(body.get("mute"), bool):
-            self.not_followed = {(card, on) for card, on in self.not_followed if card != card_id}
             self.tell_follows()
         self.said_changed()
         return {}
@@ -770,7 +768,7 @@ class SharedCards:
         if line is None:
             raise Refused(404, "no such line")
         if person_id(line["by"]) != self.me():
-            raise Refused(403, "only " + str(line["by"]["name"]) + " takes this line back")
+            raise Refused(403, "only " + str(line["by"]["name"]) + " withdraws this message")
         return self.change("withdraw", body, line=number)
 
     def summary(self, body):

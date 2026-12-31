@@ -174,7 +174,7 @@ import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 BEGIN_AGAIN_SECONDS = float(os.environ.get("RIVER_BOARD_BEGIN_AGAIN_SECONDS", 5))
 SECOND_TRY = "RIVER_BOARD_SECOND_TRY"   # set for the second try of a waiter alone
@@ -3461,7 +3461,8 @@ def main():
     elif args.command == "read":
         print(card_read(server, project, args.card))
     elif args.command == "discussion":
-        print(checked(*request(server, "GET", "/api/discussion?card=" + quote(args.card) + ("&all=1" if args.all else "")))["text"])
+        asked = {"card": args.card, "session": default_session or "", "sid": agent.current().session_id() or "", **({"all": "1"} if args.all else {})}
+        print(checked(*request(server, "GET", "/api/discussion?" + urlencode(asked)))["text"])
     elif args.command in ("list", "query"):
         conditions = [c.split("=", 1) for c in getattr(args, "conditions", [])]
         if any(len(c) != 2 for c in conditions):

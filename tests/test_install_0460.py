@@ -409,7 +409,7 @@ class InstallTest(unittest.TestCase):
             for _ in range(50):
                 os.kill(pid, 0)
                 time.sleep(0.1)
-        self.assertIn("there is nothing to take out", machine.run("--uninstall", "--yes")[1])
+        self.assertIn("there is nothing to remove", machine.run("--uninstall", "--yes")[1])
 
     def test_no_board_in_the_home_folder_nor_in_its_own(self):
         machine = Machine(self)

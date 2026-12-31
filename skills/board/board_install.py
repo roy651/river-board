@@ -640,7 +640,7 @@ def uninstall(args):
     skills = [] if stays else board_skills.written_now()
     stopped = leftovers(app)
     if not record and not connected and not projects and not launchers and not skills and not stopped:
-        print("River Board is not in " + tilde(app) + ": there is nothing to take out.")
+        print("River Board is not in " + tilde(app) + ": there is nothing to remove.")
     else:
         takes = ["its files in " + tilde(app)] if record else ["what an earlier try left in " + tilde(app.parent)] if stopped else []
         takes += [CONNECTS[name] for name in connected] + [CONNECTS["antigravity"] + " in " + tilde(project) for project in projects] + launchers
@@ -649,7 +649,7 @@ def uninstall(args):
         if args.dry_run:
             print("Nothing was changed: this was a dry run.")
             return 0
-        answer = "y" if args.yes else ask("Take River Board out? [y/N]")
+        answer = "y" if args.yes else ask("Remove River Board? [y/N]")
         if answer is None:
             raise Stop("Nothing was changed: there is no terminal here to ask you. To go on without the question, add --yes to the options of the line.")
         if answer not in ("y", "yes"):
@@ -662,7 +662,7 @@ def uninstall(args):
             run_board(HERE.parents[1], project, "init", "--undo", "--agent", "antigravity", "--yes")
         left = [name for name in connected if board_init.copy_in_use(name)]
         if left:
-            raise Stop("The hooks of " + listed([agent.AGENTS[name].DISPLAY_NAME for name in left]) + " were not taken out. Look at " + listed([tilde(path) for name in left for path in board_init.places(name)]) + ".")
+            raise Stop("The hooks of " + listed([agent.AGENTS[name].DISPLAY_NAME for name in left]) + " were not removed. Look at " + listed([tilde(path) for name in left for path in board_init.places(name)]) + ".")
         for project, server in list(running_boards(plugin)):
             board.stop_server(project, server)
         stuck = board_launcher.remove() if launchers else []
@@ -679,7 +679,7 @@ def uninstall(args):
                 board_platform.remove_tree(own / board_trust.FOLDER, ignore_errors=True)  # so a board that is opened again asks as at first
                 board_platform.patiently((own / board_updates.CACHE_FILE).unlink, missing_ok=True)
         board_init.remove_empty(own)
-        print("River Board is taken out" + (", but for " + listed(stuck) + ", which could not be removed. Take it away yourself" if stuck else "") + ".")
+        print("River Board is removed" + (", but for " + listed(stuck) + ", which could not be removed. Delete it yourself" if stuck else "") + ".")
         if changed:
             print("Left: " + listed(changed) + ". Somebody changed what River Board wrote there, or it could not be removed. Your agents go on reading it as a skill until you remove it.")
     if stays and board_skills.stay_line():
