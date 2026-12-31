@@ -4048,7 +4048,9 @@ function waitWords(note) {
 }
 // With one person the ask that came says all there is to say. Stop waiting stands at the line on the open card.
 function waitLines(s, isOpen) {
-  return waitsOf(s).filter(item => item.status === "waiting" || (item.by && (item.note.to || []).length > 1)).map(item => {
+  // Once everybody has replied, the line that says who wrote last says enough.
+  const talked = isOpen ? new Set(talksOf(s).filter(one => one.said && one.last).map(one => "reply-" + one.id)) : new Set();
+  return waitsOf(s).filter(item => item.status === "waiting" || (item.by && (item.note.to || []).length > 1)).filter(item => !(talked.has(item.id) && waitWords(item.note) === "All replied")).map(item => {
     const line = el("span", "stream-line waitline", waitWords(item.note) + "."); line.title = "You asked: " + item.note.title;
     if (!isOpen || !state.canWrite || item.status !== "waiting" || !(window.board && window.board.team && window.board.team.writeBack)) return line;
     const button = (id, label, press) => { const b = el("button", "linkbtn", label); b.type = "button"; b.id = id + "-" + item.id; b.addEventListener("click", (ev) => { ev.stopPropagation(); press(b); }); line.append(b); };
@@ -5504,16 +5506,24 @@ function inboxControls(s, item) {
   if (item.fyi || !first || first.fyi) button("inboxread", "Read", "primary", close); else button("inboxdone", "Mark as done (without reply)", null, close);
   const choices = window.board.team.addTo && !(s.team || {}).teamLeft ? addChoices(s, "") : [], near = cardFor(s, choices);
   if (near) { button("addto", "Add to " + cardLabel(near), null, () => addTo(s, near)); row.lastChild.title = near.title || ""; }
-  if (choices.length > (near ? 1 : 0)) button("addother", near ? "Add to another card..." : "Add to a card...", null, () => { adding[s.id] = adding[s.id] ? null : { find: "" }; render(); focusFirst("addfind-" + s.id); });
-  button("inboxtake", "Make it a card", null, () => call("take", to, (answer) => showTaken(s, answer)));
-  row.append(underSelect(s, d.under, (v) => { d.under = v; render(); }));
-  if (!d.under && !(s.team.about && s.team.about.mine) && boardTabs().length > 1) row.append(takeArea(s, d));
+  if (choices.length > (near ? 1 : 0)) button("addother", near ? "Add to another card..." : "Add to a card...", null, () => { adding[s.id] = adding[s.id] ? null : { find: "" }; delete placing[s.id]; render(); focusFirst("addfind-" + s.id); });
+  // Where the card goes is asked after the press, and only where there is a choice.
+  const boards = !(s.team.about && s.team.about.mine) && boardTabs().length > 1, take = () => call("take", to, (answer) => { delete placing[s.id]; showTaken(s, answer); });
+  if (!placing[s.id]) button("inboxtake", "Make it a card", null, () => { if (!boards && !underChoices(s).length) { take(); return; } placing[s.id] = true; adding[s.id] = null; render(); focusFirst("under-" + s.id); });
   box.append(row);
+  if (placing[s.id]) {
+    const place = el("div", "row actions placerow"), b = (id, label, look, press) => { const one = el("button", look, label); one.id = id + "-" + s.id; one.disabled = inboxBusy(s); one.addEventListener("click", press); place.append(one); };
+    place.setAttribute("role", "group"); place.setAttribute("aria-label", "Where the card goes");
+    place.append(underSelect(s, d.under, (v) => { d.under = v; render(); })); if (!d.under && boards) place.append(takeArea(s, d));
+    b("inboxtake", "Make it a card", "primary", take); b("inboxstay", "Cancel", null, () => { delete placing[s.id]; render(); focusFirst("inboxtake-" + s.id); });
+    box.append(place);
+  }
   if (adding[s.id]) box.append(addForm(s));
   return box;
 }
 // Add to a card: the note goes to one of the person's cards, and so does what comes in its conversation. The cards it can go to, by what is typed: first those that have to do with its
 // sender, the one with the newest word on top, then the others, the last changed on top.
+const placing = {};  // note card id -> true while "Make it a card" asks where it goes
 const adding = {};  // note card id -> { find: what is typed } while its list is open
 // When the newest word to or from this colleague came, by card.
 function newestWith(who) {
@@ -6056,7 +6066,10 @@ const CHAT_LAST = 5, CHAT_STEP = 10;
 const chats = {};  // stream id -> { first, find, at, matches, rest }
 function chatOf(id) { return chats[id] || (chats[id] = { first: "", find: "", at: -1, matches: [], rest: 0 }); }
 // The card's lines, newest first. Lines of one time keep the later one on top.
-function chatLines(id) { return discCard(id) ? discLines(id) : state.talk.filter(t => t.stream === id).sort((a, b) => String(a.at).localeCompare(String(b.at))).reverse(); }
+// What only says that a button was pressed, on a note or on a colleague's words, stands under Full alone.
+function isSmall(t) { return t.who === "team" ? t.kind === "taken" : t.who === "you" && (t.kind === "click" && /^Made it a card/.test(t.text) || t.kind === "done" && t.text === "Read."); }
+function shownLines(id) { const all = viewOf(id) === "full"; return state.talk.filter(t => t.stream === id && (all || !isSmall(t))); }
+function chatLines(id) { return discCard(id) ? discLines(id) : shownLines(id).sort((a, b) => String(a.at).localeCompare(String(b.at))).reverse(); }
 // How many of the lines are shown, for a card's `first`. A line id no longer there means the last five.
 function chatEnd(lines, first) {
   const at = first === "all" ? lines.length - 1 : first ? lines.findIndex(t => t.id === first) : -1;
@@ -7179,7 +7192,7 @@ async function saveTitle(id) {
 // A card's tabs, each [key, label, count, hot]. Artifacts only with something in it (`things`), Pins only with "Show pins" on.
 function cardTabs(s, f, things) {
   const shown = [["updates", "Summary", f.unread ? "•" : "", false], ["needs", "Needs you", f.open.length || "", f.open.length > 0],
-    ["talk", "Chat", state.talk.filter(t => t.stream === s.id).length || "", false]];
+    ["talk", "Chat", shownLines(s.id).length || "", false]];
   if (things.length) shown.push(["artifacts", "Artifacts", things.length, false]);
   if (pinsOn) shown.push(["pins", "Pins", state.pins.filter(p => p.stream === s.id).length || "", false]);
   return shown;

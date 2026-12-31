@@ -15,6 +15,7 @@ plugin.json has no heading here.
 - **Add to a card.** A note in the inbox on a matter that has a card already goes there with one press, "Add to W149", or to any other with "Add to another card...". What comes later goes there too. Undo brings it back.
 - **With several people, a word goes to all of them**, unless you choose fewer. So does your answer in the inbox. A word that went to fewer says so, "Only to you", and your answer starts with those alone. Your words go to the names on the button and to nobody else: when one of them has left, they stay in the box and a line says who.
 - **A card you make private says who saw the earlier messages.**
+- **Less on a note.** "Make it a card" asks where the card goes only after the press. "All replied." is gone where the card says who wrote last. "Took it", "Made it a card" and "Read." stand in the Chat only under Full.
 - A colleague on an older version gets your further words as notes of their own, as before, and their answers come to your card. The team's server needs 0.55.0.
 - **The dot for a newer Claude Code stands once.** It is on the session's tab, and in the header only on a board without tabs.
 - **The restart panel says that a terminal window has a Claude Code of its own**: its notice about an update goes once that window's claude is closed and opened.

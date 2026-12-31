@@ -87,7 +87,7 @@ finish(result);
         note, first = team_note("note-n1")
         result = self.look(self.fixture([note, card("w1", 1, "idle")], [first], ("home", "beta"), meta=[{"id": "areas", "areas": [LAB]}]), """
 window.board.team.take = record("take", { taken: "note-n1", label: "W80", area: "Lab", session: "beta" });
-byId("tab-t:team").click(); byId("head-note-n1").click(); await wait(50); const pick = byId("takearea-note-n1"), result = { choices: [...pick.options].map(o => o.textContent), first: pick.value };
+byId("tab-t:team").click(); byId("head-note-n1").click(); await wait(50); byId("inboxtake-note-n1").click(); await wait(20); const pick = byId("takearea-note-n1"), result = { choices: [...pick.options].map(o => o.textContent), first: pick.value };
 pick.value = "a:lab"; pick.dispatchEvent(new Event("change")); button(byId("src-note-n1-inote-n1"), "Make it a card").click(); await wait(80);
 finish(Object.assign(result, { said: byId("movedText").textContent, chosen: chosen(), open: expanded["note-n1"], left: tabsNow()[1] }));
 """)

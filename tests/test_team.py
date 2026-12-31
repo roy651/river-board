@@ -946,7 +946,7 @@ window.board = { team: {}, moveUnder: async (card, parent) => { calls.push(["mov
 for (const action of ["take", "reply", "done", "send"]) window.board.team[action] = async ({ clientId, ...body }) => { calls.push([action, body]); return {}; };
 const sendingTo = {}, movingUnder = {}, movingArea = {};
 panel = null;
-const pickers = {}, adding = {}, WAIT_NAMES_MAX = 4;
+const pickers = {}, adding = {}, placing = {}, WAIT_NAMES_MAX = 4;
 let picking = null;
 document.getElementById = () => null;
 const talksOf = () => [], onlyTo = () => "", repliedLine = () => null, showTaken = () => {};
@@ -969,7 +969,8 @@ state.streams = [group, fyi, answers, mine, finished];
 const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "team", by: { id: "alice", name: "Alice" }, title: "Review PR 12", blocks: [{ t: "p", v: "Review PR 12 please" }], status: "open" }, extra);
 (async () => {
   const groupItem = teamItem(item(group));
-  const result = { group: buttons(groupItem), line: textOf(groupItem.children[1]), under: find(groupItem, n => n.tag === "option").map(o => o.value) };
+  const result = { group: buttons(groupItem), line: textOf(groupItem.children[1]), before: find(groupItem, n => n.tag === "option").length };
+  await button(groupItem, "Make it a card").on.click(); result.under = find(teamItem(item(group)), n => n.tag === "option").map(o => o.value);  // where it goes is asked after the press
   result.fyi = buttons(teamItem(item(fyi, { fyi: true })));
   result.answers = buttons(teamItem(item(answers, { fyi: true })));
   result.closed = buttons(teamItem(item(group, { status: "closed", reply: "Taken" })));
@@ -990,7 +991,7 @@ const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "tea
         self.assertEqual(result["group"], ["Mark as done (without reply)", "Make it a card"])
         self.assertEqual(result["line"], "From Alice to you, Cara. Alice waits for your answer.")
         # Under: not under a card, or one of the person's open numbered cards; never the note itself, a done card or another note.
-        self.assertEqual(result["under"], ["", "w3"])
+        self.assertEqual((result["before"], result["under"]), (0, ["", "w3"]))
         self.assertEqual((result["fyi"], result["answers"], result["closed"]), (["Read", "Make it a card"], ["Read"], []))
         self.assertEqual(result["calls"], [["take", {"card": "note-n1", "under": "w3"}], ["done", {"card": "note-n2", "seen": []}]])
         self.assertIn("Done, tell Alice...", result["taken"])  # asks what to tell her
@@ -1074,6 +1075,7 @@ window.board.moveUnder = async (card, under) => { calls.push(["moveUnder", card,
         """An incoming note, FYI included, and a tracking card a reply brought back count in the header chip, the tab
         title, the app badge, the card's Needs you tab and its frame."""
         script = self.order_script() + "".join(test_board.page_function(name) for name in ["renderBar", "cardTabs"]) + """
+const shownLines = (id) => state.talk.filter(t => t.stream === id);
 const nodes = {};
 document.getElementById = (id) => nodes[id] || (nodes[id] = Object.assign(new FakeNode("div"), { replaceChildren(...n) { this.children = []; this.append(...n); } }));
 const boardTitle = () => "Board";

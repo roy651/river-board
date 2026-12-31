@@ -2142,7 +2142,7 @@ team's page. The link may be `http` or `https`.
     of the one who wrote, and the note leaves your inbox. On a note for information it counts as read.
   - With your agent chosen in it, one press makes the note a card, on the place chosen, and gives your words to the agent there. The colleague's words go along only with the tick "With Avery's note". A line above
     the box says where the card will be.
-  - **Make it a card** puts it on your board, under one of your cards (it is numbered under that card and goes to
+  - **Make it a card** asks where it goes, when there is a choice, and puts it on your board, under one of your cards (it is numbered under that card and goes to
     that card's session), else on the board of your card it is about, or the board you choose. The page opens the card and says where it is, and the one who asked sees
     that you work on it. You answer from the card's own box then (see [One box](#one-box)), which leaves the card where it is.
   - **Add to W149** puts the note on a card you have already: the one it is about, else the open card with the newest word to or from its sender. **Add to another card...** opens a list with a search, first the cards that have to do with

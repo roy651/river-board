@@ -130,6 +130,22 @@ await open("w1"); const out = { shared: facts_("w1") }; state.streams[0].private
         self.assertEqual((result["shared"], result["private"], result["none"]), (["Alice wrote last, 12-01 14:02."], ["Alice wrote last, 12-01 14:02.", "Alice and Cara saw the earlier messages."], []))
 
 
+class QuietTest(TalkPage):
+    def test_the_small_lines_stand_under_full_alone_and_all_replied_goes_where_the_last_word_is_named(self):
+        lines = [said("w1", "c1", 1, None, "Sent to Alice and Cara: Hall 2?", [ALICE, CARA]), said("w1", "c1", 2, ALICE, "Yes", [CARA]), said("w1", "c1", 3, CARA, "Yes", [ALICE])]
+        small = [{"id": "s" + str(n), "stream": "w1", "item": "", "at": TODAY % (15, n), **line} for n, line in enumerate(({"who": "team", "by": ALICE, "kind": "taken", "text": "Took it"}, {"who": "you", "kind": "click", "text": "Made it a card under W2"},
+                 {"who": "you", "kind": "done", "text": "Read."}, {"who": "you", "kind": "click", "text": "Keep waiting."}))]
+        status = {one["id"]: {"name": one["name"], "answered": True, "taken": True, "done": False} for one in (ALICE, CARA)}
+        item = came("w1", "c1", *lines[1:], note={"ids": ["c1"], "to": [ALICE, CARA], "title": "Hall 2?", "expects": "answer", "status": status})
+        result = self.look(self.board([card("w1", 1, "idle")], [item], talk=lines + small), """
+const out = {}, texts = () => [...document.querySelectorAll("#talk-w1 .said .txt")].map(e => e.textContent), count = () => byId("tab-talk-w1").textContent; window.board.turns = async () => [];
+out.closed = lines("w1"); await open("w1"); out.open = [lines("w1"), facts_("w1")]; byId("tab-talk-w1").click(); for (const view of ["short", "full"]) { chatView = view; chatOf("w1").first = "all"; render(); await wait(30); out[view] = [texts(), count()]; } finish(out);
+""")
+        self.assertEqual((result["closed"], result["open"]), (["All replied."], [[], ["Cara wrote last, 12-01 14:03."]]))
+        self.assertEqual(result["short"], [["Keep waiting.", "Yes", "Yes", "Sent to Alice and Cara: Hall 2?"], "Chat4"])
+        self.assertEqual(result["full"], [["Keep waiting.", "Read.", "Made it a card under W2", "Took it", "Yes", "Yes", "Sent to Alice and Cara: Hall 2?"], "Chat7"])
+
+
 class InboxTest(TalkPage):
     def inbox(self, to=(BOB,), further=(), first_open=True, **team):
         """A note from Alice in the inbox, and what else came in its conversation."""
@@ -185,6 +201,19 @@ byId("addto-" + id).click(); await wait(30); out.said = byId("movedText").textCo
         note, items, lines = self.inbox()
         self.assertEqual(self.look(self.board([note] + self.CARDS, items, talk=lines), look)["buttons"], ["Add to a card..."])
         self.assertEqual(self.look(self.board([note], items, talk=lines), look)["buttons"], [])
+
+    def test_where_a_note_goes_is_asked_after_the_press_on_make_it_a_card(self):
+        note, items, lines = self.inbox()
+        result = self.look(self.board([note] + self.CARDS, items, talk=lines), """
+const id = "note-n1"; window.board.team.take = async (body) => { calls2.push(["take", body]); return { area: "", session: "home", label: "W80" }; }; await open(id);
+const out = { before: !!byId("under-" + id) }; byId("inboxtake-" + id).click(); await wait(20); out.asked = [!!byId("under-" + id), document.activeElement.id, calls2.length]; byId("inboxstay-" + id).click(); await wait(20); out.shut = [!!byId("under-" + id), document.activeElement.id];
+byId("inboxtake-" + id).click(); await wait(20); byId("under-" + id).value = "w9"; byId("under-" + id).dispatchEvent(new Event("change")); await wait(20); byId("inboxtake-" + id).click(); await wait(30); finish(Object.assign(out, { sent: sent() }));
+""")
+        self.assertEqual((result["before"], result["asked"], result["shut"]), (False, [True, "under-note-n1", 0], [False, "inboxtake-note-n1"]))
+        self.assertEqual(result["sent"], [["take", {"card": "note-n1", "under": "w9"}]])
+        # With nothing to choose from the press alone does it.
+        alone = self.look(self.board([note], items, talk=lines), 'window.board.team.take = async (body) => { calls2.push(["take", body]); return { label: "W80" }; }; await open("note-n1"); byId("inboxtake-note-n1").click(); await wait(30); finish({ sent: sent().length });')
+        self.assertEqual(alone["sent"], 1)
 
     def test_an_added_note_has_undo_on_the_card(self):
         line = dict(said("w9", "c1", 1, ALICE, "About the release", []), noteId="c1")
