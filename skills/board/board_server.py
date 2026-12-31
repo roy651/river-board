@@ -55,6 +55,7 @@ import board_hooks
 import board_ice
 import board_items
 import board_late
+import board_not_drawn
 import board_notes
 import board_overview
 import board_phone_helper
@@ -1808,6 +1809,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, self.save_attachment())
             return
         body = self.read_json()
+        if url.path == "/api/not-drawn":
+            board_not_drawn.note(self.server.store.data_dir.parent, body, self.server.version, self.headers.get("User-Agent"))
+            self.send_json(200, {})
+            return
         if url.path == "/api/write":
             writes = body.get("writes")
             if not isinstance(writes, list) or not all(isinstance(w, dict) for w in writes):
@@ -2248,7 +2253,8 @@ class Handler(BaseHTTPRequestHandler):
         head += ('<link rel="manifest" href="' + manifest + '">\n<link rel="icon" href="/icon.svg" type="image/svg+xml">\n'
                  '<link rel="apple-touch-icon" href="/icon-180.png">\n<meta name="theme-color" content="' + PAGE_BACKGROUND + '">\n')
         stand_in = "<script>" + STAND_IN.replace("__TOKEN__", json.dumps(key)).replace("__VERSION__", json.dumps(self.server.version)) + "</script>\n"
-        return head + stand_in + PAGE.read_text(encoding="utf-8")
+        guard = "<script>" + PAGE.with_name("guard.js").read_text(encoding="utf-8").replace("__TOKEN__", json.dumps(key)) + "</script>\n"
+        return head + guard + stand_in + PAGE.read_text(encoding="utf-8")
 
     def send_html(self, text, headers={}):
         body = text.encode("utf-8")

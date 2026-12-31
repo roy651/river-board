@@ -19,6 +19,8 @@ plugin.json has no heading here.
 - **Copy the written overview**, on Insights and on the morning digest's card, to paste it where your team talks. It is plain text: the title with the date, then the lines as bullets, without the card labels in brackets. A line that is only for you does not go along, and the page says so under the button.
 - **Fixed: an answer to all right after somebody joined** was refused with "not on the team any more" for up to a minute. The board reads the members again before it says so.
 - **Fixed: one member on two boards.** With a copied project folder, the two boards told the team's server in turns how a linked card stands, without end. A board tells it now only what changed on itself.
+- **Fixed: the installed app stayed empty after a reload**, also after the one an update makes by itself, until its window was closed and opened again. It happened once you had gone from one open card to another in that window.
+- **A board that cannot be shown says so**, with a Reload button that opens it again at the start and keeps what you typed. What went wrong is noted in `.claude/board/not_drawn.jsonl`, without any text of your cards.
 
 ## 0.62.0 (2026-12-31)
 
