@@ -1,4 +1,4 @@
-"""The team's morning overview on this board (0.64.0): the person's yes to write it, the task when the team server asks this board,
+"""The team's morning overview on this board (0.65.0): the person's yes to write it, the task when the team server asks this board,
 the copy everybody has, and the line "Only for you". The team server decides who writes and when, and keeps the texts
 (river_hub.TeamOverviews).
 
@@ -46,7 +46,7 @@ SEND_FOR_SECONDS = 15 * 60       # the server gives the task to another board af
 PAUSE_SECONDS, PAUSE_MOST_SECONDS = 15, 15 * 60  # after a refusal of the team's server the board asks again after a pause, twice as long each time
 TAKE_TRIES = 3
 TURNS_A_DAY = 3                  # of the agent, for the team and for "Only for you" each, whatever the team's server asks
-OLDER_SERVER = "The team's server needs an update for this: river-board 0.64.0."
+OLDER_SERVER = "The team's server needs an update for this: river-board 0.65.0."
 NOT_ASKED = "The board's server stopped while the overview was written."
 
 
@@ -110,7 +110,7 @@ class TeamOverview:
     # What the team server says.
 
     def heard(self, view):
-        """With each roster. None from a server before 0.64.0: then the page shows nothing of this."""
+        """With each roster. None from a server before 0.65.0: then the page shows nothing of this."""
         try:
             if view != self.kept().get("view"):
                 self.change(view=view)
@@ -437,7 +437,7 @@ class TeamOverview:
     @staticmethod
     def blocks(one, own, zone):
         """The overview as a digest card's blocks. `overview` keeps them from every agent, `day` says that they are the team's, `cards` are those of each line
-        and `own` marks what is for the person alone. A page before 0.64.0 shows them as a plain list."""
+        and `own` marks what is for the person alone. A page before 0.65.0 shows them as a plain list."""
         mark = {"overview": True, "day": one["day"]}
         blocks = [dict(mark, t="h", v="The team's overview", at=one["at"]), dict(mark, t="list", v=[line["text"] for line in one["lines"]], cards=[line["cards"] for line in one["lines"]]),
                   dict(mark, t="p", v=source_words(one, zone))]

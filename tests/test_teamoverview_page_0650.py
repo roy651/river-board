@@ -1,8 +1,8 @@
-"""Tests of the team's morning overview on the page (0.64.0): the person's yes and its end, what the team's page says at each time, the notice while the
+"""Tests of the team's morning overview on the page (0.65.0): the person's yes and its end, what the team's page says at each time, the notice while the
 agent writes, removing it, the digest's card with Copy, and the admin's settings. Boards and a hub on loopback, with the pages in headless Chrome.
 
 Run from the plugin folder:
-  python3 -m unittest discover -s tests -p test_teamoverview_page_0640.py
+  python3 -m unittest discover -s tests -p test_teamoverview_page_0650.py
 """
 
 import json
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import disc_people
 from test_board import CHROME
-from test_teamoverview_link_0640 import ONLY_LINES, TeamOverviewCase
+from test_teamoverview_link_0650 import ONLY_LINES, TeamOverviewCase
 from test_watch import Browser
 
 BOX = 'document.getElementById("morningBox")'

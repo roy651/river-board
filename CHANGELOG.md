@@ -13,6 +13,16 @@ plugin.json has no heading here.
 - **The agent that writes it has no tools** and gets only what every member can see already. Private cards, chats and discussions are never in it.
 - **"Only for you" in your morning digest**, if you want it: a line or two from your own cards. They stay on your board, and Copy leaves them out.
 - **An admin sets the days and the time, and can turn it off for the team.** Anyone who is an admin, and the person whose agent wrote it, can remove an overview for everybody. The team's server needs an update for all of this, and with an older one everything works as before.
+- **Files on notes to colleagues and in discussions.** The paper clip is there too now, for up to 100 MB. When you send, River Board copies the file into a folder that your team shares through Box, OneDrive, Google Drive or a network drive. The note carries the file's name and its place in that folder, never a path of your computer, and River Board signs in nowhere.
+- **An admin sets the folder** in the team's settings, or while they open a new team: the folder itself, and its link on the web for those who do not have it yet. Without one, the paper clip offers to ask the admin. An admin can change or remove it: nothing in it is moved or deleted, and the files sent before still open.
+- **You show once where the folder lies on your computer.** River Board looks for it where Box, OneDrive and Google Drive show their folders, and asks before it takes it. Only your board keeps the path.
+- **Open gives a file to your computer's own program for it**, at your press alone. That is for PDF, pictures, text, Markdown, CSV, Word, Excel and PowerPoint, when it is a plain document: one with macros, formulas in a CSV, or anything that it loads from another place is only shown, and the page says why. Any other file has "Show in Finder" or "Show in Explorer". Programs, scripts and shortcuts are not sent, and have no button when they come.
+- **A file that is not there says why**: not on your computer yet, deleted or moved, or the folder is away. A press asks the sender for it again.
+- **Claude sees a colleague's file only with a tick of its own**, "And a copy of prices.pdf", under "With Blake's note". It gets a copy, and does not hear where the folder lies.
+- Anyone who can open the shared folder can open every file in it, also one on a note to one person. The page says so before you send. The team's server needs this version. A colleague on an older version sees a line with the file's name.
+
+## 0.63.0 (2026-12-31)
+
 - **A card on which nothing waits for you does not say "your move".** When you closed its last question by sending a note to a colleague, the card stayed under Needs you until your agent wrote to it again. Now it stands under Idle, or under Parked while it waits for the colleague's answer, on the page, on the phone, in the digest and for your team.
 - **A card made from a discussion takes along what matters.** "Make a work card..." brings the discussion's summary, or its first message when there is none, the closing sentence, and all links that were posted. The form says so before you press, and the card marks them as your colleagues' words.
 - **The card has a link to its discussion**: "From the discussion <title>, 23 messages, 2 new". A press opens it at the first new one.

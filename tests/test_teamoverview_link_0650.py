@@ -1,8 +1,8 @@
-"""Tests of the boards behind the team's morning overview (0.64.0, board_team_overview.py): whose agent is used and when, what it is given, that a
+"""Tests of the boards behind the team's morning overview (0.65.0, board_team_overview.py): whose agent is used and when, what it is given, that a
 yes taken back holds at once, the digest's card, "Only for you", older hubs and boards. Boards and a hub on loopback, and a stand-in for `claude`.
 
 Run from the plugin folder:
-  python3 -m unittest discover -s tests -p test_teamoverview_link_0640.py
+  python3 -m unittest discover -s tests -p test_teamoverview_link_0650.py
 """
 
 import http.client

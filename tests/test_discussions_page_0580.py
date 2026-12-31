@@ -8,6 +8,7 @@ Run from the plugin folder:
 
 import json
 import os
+import time
 import unittest
 from unittest import mock
 
@@ -119,9 +120,22 @@ class PressTest(PeopleCase):
         b = self.page(self.blake, "blake")
         self.discussion(self.blake, card, b)
         b.until(LINES + ".length === 1")
-        b.press("Actions", during=lambda: (self.says(self.alice, card, "One more."), b.until('discCards()[0].disc.lines === 2'), b.run("await new Promise(done => setTimeout(done, 200))")))
-        self.assertFalse(b.run('return document.getElementById("actionsmenu-disc-%s").hidden' % card))
-        b.until(LINES + ".length === 2")  # and the line shows once the button is up
+        for lines in range(2, 6):
+            held = []
+
+            def comes():
+                held.append(time.monotonic())
+                self.says(self.alice, card, "One more.")
+                b.until('discCards()[0].disc.lines === %d' % lines)
+                b.run("await new Promise(done => setTimeout(done, 200))")
+                held.append(time.monotonic())
+            b.press("Actions", during=comes)
+            b.until(LINES + ".length === %d" % lines)  # the line shows once the button is up
+            if not b.run('return document.getElementById("actionsmenu-disc-%s").hidden' % card):
+                return
+            # The page waits a second for the button to come up (PRESS_HOLDS_MS). On a slow machine the line takes longer: once more.
+            self.assertGreater(held[1] - held[0], 0.8, "the press was lost")
+        self.fail("no line came within a second")
 
     def test_a_line_below_the_window_is_not_read(self):
         cards = [self.opened(self.alice, "Topic " + str(n)) for n in range(3)]

@@ -1,8 +1,8 @@
-"""Tests of the team's morning overview on the team server (0.64.0, river_hub.TeamOverviews): whose yes counts, that a day has exactly one overview whatever
+"""Tests of the team's morning overview on the team server (0.65.0, river_hub.TeamOverviews): whose yes counts, that a day has exactly one overview whatever
 happens to boards, clocks and the server, what the writer's agent is given, and what the team gets. In one process, with a clock the tests set.
 
 Run from the plugin folder:
-  python3 -m unittest discover -s tests -p test_teamoverview_hub_0640.py
+  python3 -m unittest discover -s tests -p test_teamoverview_hub_0650.py
 """
 
 import json

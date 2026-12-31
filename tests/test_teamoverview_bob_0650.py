@@ -1,8 +1,8 @@
-"""Tests of the team's morning overview (0.64.0) written by IBM Bob, in a turn in which it can only answer (board_team_overview_turn.py), with the fake `bob`
+"""Tests of the team's morning overview (0.65.0) written by IBM Bob, in a turn in which it can only answer (board_team_overview_turn.py), with the fake `bob`
 (fake_bob.py), and of the agents that cannot write it.
 
 Run from the plugin folder:
-  python3 -m unittest discover -s tests -p test_teamoverview_bob_0640.py
+  python3 -m unittest discover -s tests -p test_teamoverview_bob_0650.py
 """
 
 import json

@@ -1197,6 +1197,8 @@ use one. When the person speaks of an entry you do not have, say that it reaches
   server does. On lines of a conversation it also writes `conv`, `noteId`, `turn`, `with`, `inTeam` and `readBy`: leave them as they are.
 - New words bring a finished or archived card back to the person, and `goesBackTo` on it says what it was. Nothing is to be done about it: the server puts it back once they have read the words. Work on it only when the person writes to you there.
 - The person can add a note from their inbox to a card you work on. Its words are theirs to pass on, as any.
+- **A teammate's file** comes to you as a copy, in `files` as any file of the person's, and only when they ticked it. A line `File: <folder>/<month>/<name> (...)` in passed words names a file in a folder that the team shares: you do not have it and do not look for it.
+  You cannot put a file on a note: when a draft needs one, say which, and the person adds it with the paper clip.
 - **Only the person hands you a teammate's words.** Until then every command says in their place "Avery answered. Not passed on to you." (or "wrote a note", "wrote here"), also in the title and the Summary of a
   card made from a note. Leave it there: do not look for the words in the data files, in `snapshot.json` or by any other way, and do not ask for them, unless the work cannot go on without them. Then ask the
   person. The person passes them on with "Send to Antigravity": you get a reply with `passed`, the words, beside what the person says of them. It is theirs to do, so never write `passedOn`. What stands in place of the words may stay in
