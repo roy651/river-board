@@ -50,6 +50,7 @@ import board_driver
 import board_explain
 import board_files
 import board_git
+import board_history
 import board_hooks
 import board_ice
 import board_items
@@ -59,6 +60,7 @@ import board_overview
 import board_phone_helper
 import board_platform
 import board_private
+import board_restart
 import board_agent_asks
 import board_passed
 import board_results
@@ -284,6 +286,8 @@ STAND_IN = """
     answer: (body) => call("POST", "/api/answer", body),
     // Opens a terminal window that signs the person in to an agent, {agent, again} -> {state} (see board_login.py).
     signIn: (body) => call("POST", "/api/sign-in", Object.assign({ page: true }, body)),
+    // {session, act}: what runs in a session, and its restart on the Claude Code installed since (board_restart.py).
+    restart: (body) => call("POST", "/api/restart", Object.assign({ page: true }, body)),
     // Ends the waiter of the session whose tab the person closed, when one is connected.
     endWaiter: (session) => call("POST", "/api/end-waiter", { session }),
     // The sessions that are not on the board (board_connect.py), which come as `offers` with onListening.
@@ -713,6 +717,8 @@ class Store:
         self.unseen = None
         # The sessions that are not on the board (board_connect.py).
         self.connect = None
+        # Which sessions run an older Claude Code, and their restarts (board_restart.py).
+        self.restarts = None
         self.usage = None           # what the usage panel shows (board_usage.py)
         self.minute_counted = {}    # page id -> time.monotonic() when its last minute of use was counted
         # True while the team link waits on the hub for something that must not be dropped (a removal, a leave): the
@@ -777,7 +783,7 @@ class Store:
                 raise Refused(400, "a batch may name a document only once (ids that differ only in case count as one)")
             if not restore:
                 planned = self.with_numbers(self.with_areas(board_agent_asks.with_push(self, board_waits.carried_on(self, self.with_read_digests(board_results.with_push(self, planned, now_iso()))), now_iso()), by_session))
-                planned = self.with_private_kept(planned)
+                planned = self.with_private_kept(board_history.with_decisions(self, planned, board_waits.now_text()))
             held = {doc_id: doc["data"] for doc_id, doc in self.docs["streams"].items()} if any(doc is None for _, _, doc in planned) else {}
             gone = {doc_id: {"private": True, **{field: held[doc_id][field] for field in ("privateBy",) if field in held[doc_id]}} for collection, doc_id, doc in planned
                     if collection == "streams" and doc is None and doc_id in held and (held[doc_id].get("private") is True or board_share.private_above(doc_id, held, "public")[1])}
@@ -1062,6 +1068,8 @@ class Store:
         whose tick of their board comes off, both by the person's press on the page."""
         with self.lock:
             planned, held = self.with_private_boards(planned, restore, boards, opened)
+            if not restore:
+                planned = board_private.mark_history(planned, self.docs["streams"], self.team_visibility)
             planned = self.with_tabs(planned, tabs)
             done, was = [], self.private_boards
             try:
@@ -1201,6 +1209,12 @@ class Store:
         # tell a card whose blocks fell behind its transcript. A restore keeps the snapshot's stamp.
         if collection == "streams" and not restore and "blocks" in write["data"]:
             data = dict(data, blocksAt=datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"))
+            # And when the write before had something that this one has not, so `check` can remind of the History.
+            if current and board_history.has_left(current["data"].get("blocks"), data.get("blocks")):
+                data["blocksLeftAt"] = data["blocksAt"]
+        # The History of a card only grows, whatever a write says of it (board_history.py).
+        if collection == "streams" and not restore:
+            data = board_history.kept(current["data"] if current else {}, data, write["data"], board_waits.now_text(), by_page)
         # A write that takes a card out of parking stamps when, so `board.py check` can tell a card that left parking
         # without a `resume` transcript line. A restore keeps the snapshot's stamp.
         if collection == "streams" and not restore and current and current["data"].get("state") == "parked" and data.get("state") != "parked":
@@ -1266,13 +1280,24 @@ class Store:
 
     # Leases: the page holds one on meta/board for a second while it takes a card number.
 
-    def note_hook(self, sid, event, agent_name=None, folder=None, session=None):
+    def note_turn(self, sid):
+        """A turn began in this conversation that no prompt of the person began, as when its waiter woke it."""
+        with self.lock:
+            entry = self.records.get(sid) if isinstance(sid, str) else None
+            if entry is not None:
+                board_restart.note(entry, "turn", {}, datetime.now(timezone.utc))
+                works_again = entry.pop("stopped", None)
+                board_doctor.write_records(self.data_dir.parent, self.records, set(self.waiter_ids.values()))
+                if works_again:
+                    self.announce_listening()
+
+    def note_hook(self, sid, event, agent_name=None, folder=None, session=None, said=None):
         """A hook of this agent session reached the server (see board_doctor). The hook names its agent; a turn does
         not, and keeps the one noted before, else this server's. The hook's folder and that folder's session name go
         into the session record; a hook older than the record sends neither. A sighting that gives the record a hook
         time it did not have (the conversation's first start, prompt or stop here) is announced to the streams, so an
         open page drops its "no hooks" mark, and so is the first one after a stop; later sightings of the same hook are not,
-        to spare an event per turn."""
+        to spare an event per turn. `said`: the hook's whole input, with what it says of the session's work (board_restart.note)."""
         if not isinstance(sid, str) or not board_hooks.SESSION_ID.match(sid) or event not in board_doctor.EVENTS:
             raise Refused(400, "a sighting is {sid, event, agent}, with an agent session id and an event of " + ", ".join(board_doctor.EVENTS))
         if agent_name not in agent.AGENTS:
@@ -1284,6 +1309,8 @@ class Store:
             first = not held.get(event) or bool(held.get("stopped"))
             board_doctor.note_hook(self.data_dir.parent, self.hooks_seen, sid, event, agent_name, now)
             board_doctor.note_sighting(self.records, sid, event, agent_name, folder, session, now)
+            if said is not None:
+                board_restart.note(self.records[sid], event, said, now)
             if self.connect:
                 self.connect.is_heard(sid)
             board_doctor.write_records(self.data_dir.parent, self.records, set(self.waiter_ids.values()))
@@ -1367,6 +1394,8 @@ class Store:
             for name, held in names.items():
                 held["listening"] = connected.get(name) == sid
             entry["names"] = names
+            for key in board_restart.PRIVATE:
+                entry.pop(key, None)
         return records
 
     def may_run(self, session, agent_name):
@@ -1566,6 +1595,7 @@ class Store:
                                                     "drive": self.driver.view() if self.driver else {},
                                                     "signIns": self.driver.sign_ins.view() if self.driver else {},
                                                     "offers": self.connect.for_page() if self.connect else [],
+                                                    "restarts": self.restarts.for_page() if self.restarts else {},
                                                     "privateBoards": dict(board_private.for_page(self.private_boards, self.areas(), self.home_session()), problem=self.private_problem),
                                                     "drivable": {adapter.SESSION_NAME: dict(drive_fields(adapter), problem=self.driver.problem(adapter) if self.driver else None, about=adapter.DRIVE_INFO, since=self.driver.since_of(adapter) if self.driver else None)
                                                                  for adapter in board_driver.driven_adapters()},
@@ -1949,7 +1979,12 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/seen":
             # A hook of the plugin ran (board_hooks.py start, prompt, or stop), from `folder`, whose
             # session name is `session`.
-            self.server.store.note_hook(body.get("sid"), body.get("event"), body.get("agent"), body.get("folder"), body.get("session"))
+            if body.get("event") == "turn":
+                self.server.store.note_turn(body.get("sid"))
+            else:
+                self.server.store.note_hook(body.get("sid"), body.get("event"), body.get("agent"), body.get("folder"), body.get("session"), said=body)
+                if body.get("event") == "start" and body.get("fresh") is True:
+                    self.server.store.restarts.started_again(body.get("sid"))
             self.send_json(200, {"noted": True})
         elif url.path == "/api/explain":
             # Runs on this request's own thread for as long as the agent takes; the server answers other
@@ -2050,6 +2085,11 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("answer") in JOIN_ANSWERS:
                 self.server.store.tally("rb.board.sessions_joined", answer=JOIN_ANSWERS[body["answer"]])
             self.send_json(200, answer)
+        elif url.path == "/api/restart":
+            # Restart a session on the Claude Code installed since, by a press on the page alone (board_restart.py): a browser names its page in Origin.
+            if body.get("page") is not True or self.headers.get("Origin") is None:
+                raise Refused(403, "only the person restarts a session, on the board's page")
+            self.send_json(200, self.server.store.restarts.press(body))
         elif url.path == "/api/connect/find":
             # "Find running sessions" on the page, and `forget`, which puts its answer away.
             self.send_json(200, self.server.store.connect.find(body))
@@ -2614,6 +2654,7 @@ def main():
     server.files = board_files.Files(server.store, project, server.store.driver.trust, server.token)
     server.sessions = board_session.Sessions(server.store, project, lambda: mirror.own_tokens(server.store.data_dir))
     server.store.connect = board_connect.Connect(server.store, project)
+    server.store.restarts = board_restart.Restarts(server.store)
     server.store.unseen = board_uses.Unseen(server.store, project)
     server.store.unseen.start()
     server.store.take_stops()
@@ -2635,6 +2676,7 @@ def main():
     server.store.usage = board_usage.Usage(server.store, board_dir, project)
     server.store.usage.start()
     server.store.driver.start()
+    server.store.restarts.start()
     server.serve_forever()
 
 

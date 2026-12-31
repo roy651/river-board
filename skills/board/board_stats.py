@@ -23,10 +23,10 @@ LOCK_SECONDS = 0.05  # the server counts while it holds the board's lock: a boar
 
 ASK_KINDS = ("decision", "action", "question", "other")
 SIZES = ("lt100k", "lt1m", "lt10m", "ge10m")
-# The first part of a request's path after /api/, for rb.health.errors. Anything else is "other".
+# The first part of a request's path after /api/, with _ for -, for rb.health.errors. Anything else is "other".
 ROUTES = ("acquire", "answer", "areas", "attach", "attachments", "block", "close", "connect", "docs", "explain", "files", "finish", "ice",
-          "knowledge", "move-area", "move-out", "move-session", "move-under", "presence", "reopen", "session", "shared", "sign-in",
-          "stop", "team", "turn", "unblock", "update", "usage", "who-sees", "work", "write", "other")
+          "knowledge", "move_area", "move_out", "move_session", "move_under", "presence", "reopen", "session", "shared", "sign_in",
+          "stop", "team", "turn", "unblock", "update", "usage", "who_sees", "work", "write", "other")
 CODES = (400, 401, 403, 404, 409, 410, 413, 429, 500, 502, 503, 504, 507)
 
 # Every stat there is: its attributes and the values each may have. A new stat is one line here.
@@ -66,7 +66,7 @@ def size_of(length):
 
 
 def route_of(path):
-    name = path[len("/api/"):].split("/")[0] if path.startswith("/api/") else ""
+    name = path[len("/api/"):].split("/")[0].replace("-", "_") if path.startswith("/api/") else ""
     return name if name in ROUTES else "other"
 
 

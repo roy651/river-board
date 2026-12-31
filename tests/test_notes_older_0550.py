@@ -68,7 +68,7 @@ class OlderBoardTest(NotesCase):
                 self.assertEqual(blake.docs("items")["note-" + again]["data"]["blocks"][0]["v"], "Re: And the shoes?\n\nAll of them?")
                 self.team(blake, "done", card="note-" + again)  # without a word
                 self.until(lambda: self.wait(note)["status"] == "open")
-                self.assertEqual(self.wait(note)["title"], name + " is done, without an answer")
+                self.assertEqual(self.wait(note)["title"], name + " marked it as done, without a reply")
                 self.team(self.alice, "done", card="w12", item="reply-" + note)
                 # An FYI is answered there with a note, which comes to the card it went out from.
                 note = self.team(self.alice, "send", to=[who], text="Out now", card="w12", fyi=True)["note"]

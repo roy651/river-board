@@ -19,6 +19,7 @@ import hashlib
 import json
 
 import board_areas
+import board_history
 import board_links
 import board_share
 from board_cards import Refused, label_of
@@ -172,6 +173,25 @@ def settle(planned, streams, was, held, before, after, home, opened, everything)
         changed[card_id] = dict(doc, data=data, version=doc["version"] + (0 if card_id in written else 1))
     kept = [(collection, doc_id, changed.pop(doc_id, doc) if collection == "streams" else doc) for collection, doc_id, doc in planned]
     return kept + [("streams", doc_id, doc) for doc_id, doc in changed.items()], left
+
+
+def mark_history(planned, streams, visibility):
+    """The batch with `private` on each new line in the History of a card that is private before or after it: by its own tick, its board's, a card above it, or the team's default
+    (`visibility`, asked only when there is a new line). Run it once every card of the batch has its tick."""
+    new_lines = {}
+    for collection, card_id, doc in planned:
+        if collection == "streams" and doc is not None and doc["data"].get("history"):
+            held = board_history.lines_of((streams.get(card_id) or {"data": {}})["data"])
+            new_lines[card_id] = [line for line in board_history.lines_of(doc["data"]) if line not in held]
+    if not any(new_lines.values()):
+        return planned
+    before = {card_id: doc["data"] for card_id, doc in streams.items()}
+    after = {**before, **{card_id: doc["data"] for collection, card_id, doc in planned if collection == "streams" and doc is not None}}
+    default, marked = visibility(), {}
+    for card_id, lines in new_lines.items():
+        if lines and any(card_id in cards and (board_share.is_private(cards[card_id], default) or board_share.private_above(card_id, cards, default)[1]) for cards in (before, after)):
+            marked[card_id] = [dict(line, private=True) if line in lines else line for line in board_history.lines_of(after[card_id])]
+    return [(collection, doc_id, dict(doc, data=dict(doc["data"], history=marked[doc_id])) if collection == "streams" and doc_id in marked else doc) for collection, doc_id, doc in planned]
 
 
 def key_of(card, entries, home):

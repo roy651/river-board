@@ -173,7 +173,7 @@ class WaitTest(NotesCase):
         self.assertEqual([member["name"] for member in board_notes.still_owe(wait["note"])], ["Cara"])
         self.team(cara, "done", card="note-" + note)  # without a word: nobody else owes one, so Alice hears of it
         self.until(lambda: self.wait(note)["status"] == "open")
-        self.assertEqual((self.wait(note)["title"], "by" in self.wait(note)), ("Cara is done, without an answer", False))
+        self.assertEqual((self.wait(note)["title"], "by" in self.wait(note)), ("Cara marked it as done, without a reply", False))
         self.team(self.alice, "done", card="w12", item="reply-" + note)
         self.assertEqual(self.wait(note)["status"], "closed")
 
@@ -443,7 +443,7 @@ class CrossingTest(NotesCase):
         self.assertEqual((owing(), self.wait(note)["status"]), (["Avery"], "waiting"))
         self.team(avery, "done", card="note-" + note)
         self.until(lambda: self.wait(note)["status"] == "open")
-        self.assertEqual(self.wait(note)["title"], "Avery is done, without an answer")
+        self.assertEqual(self.wait(note)["title"], "Avery marked it as done")
 
     def test_a_note_about_the_card_is_the_answer_it_waits_for(self):
         avery = self.joined("Avery")

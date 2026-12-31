@@ -55,7 +55,7 @@ const group = (id) => byId("head-" + id).closest(".stategroup").id, held = () =>
         said = {name: result[name][0] for name, _, _ in cards}
         self.assertEqual(said, {"one": ["Waits on Alice: no answer yet."], "works": ["Waits on Alice: works on it since 12-01 10:00."], "none": ["Waits on Alice and Cara: no replies so far."], "some": ["Alice replied, Cara not yet."],
                                 "way": ["Waits on Alice: on its way, the team's server has not taken it yet."], "left": ["Waits on Alice and Cara: no replies so far, Alice left the team."], "all": ["Waits on the team: no replies so far."],
-                                "replied": ["All replied."], "single": [], "many": ["Waits on 6 people: 1 of 6 replied."]})
+                                "replied": ["All replied."], "single": [], "many": ["Waits on 6 people: no replies so far, 1 marked it as done without a reply."]})
         self.assertEqual({name: (result[name][1][0], result[name][2]) for name in ("one", "works", "none", "some", "single")},
                          {"one": ("parked", "group-parked"), "works": ("running", "group-running"), "none": ("your move", "group-you"), "some": ("blocked", "group-blocked"), "single": ("your move", "group-you")})
         self.assertLessEqual(self.small(fixture, script)["wide"], 0)
@@ -116,7 +116,7 @@ finish(Object.assign(result, { kept: byId("ask-w3").value, said: byId("movedText
         draft = item("held", "w1", title="Tell Alice", to="alice", blocks=[{"t": "note", "v": NOTE}])
         result = self.probe(self.board([card("w1", 1, "you"), card("w2", 2, "idle"), note, taken], [draft, first, second]), self.HELPERS + """
 for (const s of state.streams) expanded[s.id] = true; render(); sendTo("w2", "Alice"); await wait(20);
-const forms = { send: [() => byId("notebar-w2"), "ask-w2", "Send to Alice"], draft: [() => byId("src-w1-iheld"), "note-held", "Send to Alice"], inbox: [() => byId("notebar-note-n1"), "ask-note-n1", "Send to Alice"], card: [() => byId("notebar-note-n2"), "ask-note-n2", "Send to Alice"] }; aimBox(state.streams.find(s => s.id === "note-n2"), "sender");
+const forms = { send: [() => byId("notebar-w2"), "ask-w2", "Send to Alice"], draft: [() => byId("src-w1-iheld"), "note-held", "Send to Alice"], inbox: [() => byId("notebar-note-n1"), "ask-note-n1", "Reply to Alice"], card: [() => byId("notebar-note-n2"), "ask-note-n2", "Reply to Alice"] }; aimBox(state.streams.find(s => s.id === "note-n2"), "sender");
 const result = {};
 for (const [name, [root, id, label]] of Object.entries(forms)) {
   calls2.length = 0; type(byId(id), "The token is x"); refuse = held(); button(root(), label).click(); await wait(40);

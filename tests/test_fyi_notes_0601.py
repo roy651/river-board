@@ -39,7 +39,7 @@ const note = () => state.streams.find(s => s.id === id), hint = () => [...bar(id
         return found
 
     def test_both_kinds_of_note_have_the_box_and_become_a_card(self):
-        for fyi, buttons in ((True, ["Read", "Make it a card"]), (False, ["Make it a card"])):
+        for fyi, buttons in ((True, ["Read", "Make it a card"]), (False, ["Mark as done (without reply)", "Make it a card"])):
             with self.subTest(fyi=fyi):
                 result = self.look(self.fixture(fyi), """
 await open(id); const result = { row: row(), look: look(id), names: names(id), boxes: document.querySelectorAll('.stream[data-stream="note-n1"] textarea').length, menu: !!byId("actions-" + id) };
@@ -48,7 +48,7 @@ byId("tab-needs-" + id).click(); await wait(30); go(id).click(); await wait(30);
 finish(Object.assign(result, { sent: sent(), said: byId("movedText").textContent }));
 """)
                 self.assertEqual(result["row"], buttons + ["Not under a card", "On home"])
-                self.assertEqual(result["look"], ["Alice", "Send to Alice", "Your answer to Alice", "", True])
+                self.assertEqual(result["look"], ["Alice", "Reply to Alice", "Reply to Alice...", "", True])
                 self.assertEqual((result["names"], result["boxes"], result["menu"], result["updates"], result["talk"]), (["Claude", "Alice", "Cara"] + ALL, 1, False, True, True))
                 self.assertEqual((result["empty"], result["said"], result["after"]), (True, "Your answer went to Alice.", result["look"]))
                 self.assertEqual(result["sent"], [["done", {"card": "note-n1", "text": "Thank you", "inbox": True}]])
@@ -133,7 +133,7 @@ team = null; render(); byId("head-note-n1").click(); await wait(30); const resul
 await open("reply-n5"); const result = { look: look("reply-n5"), names: names("reply-n5"), buttons: buttons(byId("src-reply-n5-ireply-n5")).slice(-1) };
 bar("reply-n5").querySelectorAll('.waitchoice [type="radio"]')[1].click(); type(box("reply-n5"), "At noon"); go("reply-n5").click(); await wait(30); finish(Object.assign(result, { sent: sent(), after: look("reply-n5")[0] }));
 """)
-        self.assertEqual((result["look"], result["names"], result["buttons"]), (["Alice", "Send to Alice", "Your note to Alice", "", True], ["Alice", "Cara"] + ALL, ["Got it"]))
+        self.assertEqual((result["look"], result["names"], result["buttons"]), (["Alice", "Reply to Alice", "Reply to Alice...", "", True], ["Alice", "Cara"] + ALL, ["Got it"]))
         self.assertEqual(result["sent"], [["send", {"card": "reply-n5", "to": ["alice"], "text": "At noon", "fyi": True, "track": False}]])
         self.assertEqual(result["after"], "Alice")
 
