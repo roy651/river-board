@@ -83,7 +83,7 @@ The level stats are averaged and never added up: the `rb.snap.*` stats say how a
 
 A board writes no row for a count of zero. The average per install is therefore the total divided by the installs
 that took a snapshot that day (those that sent `rb.snap.version`; for `rb.snap.team_*`, `rb.snap.team_roles`), and a
-day with no row for the stat counts as 0. `rb.use.pages_max` is divided by the installs that sent it.
+day with no row for the stat counts as 0 from the day the stat first appears. `rb.use.pages_max` is divided by the installs that sent it.
 
 A new stat needs no dashboard change: it appears in the stat list under its metric name.
 
