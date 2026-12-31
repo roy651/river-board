@@ -5,13 +5,14 @@ the copy everybody has, and the line "Only for you". The team server decides who
 .claude/board/team_overview.json, readable by the owner only, for the team in `team` alone:
   team      which team this is for (TeamLink.team_key). In another team the person has said yes to nothing
   write     the person lets their agent write the team's overview. Only a press on the board's page sets it
-  untold    the person took that yes back, and the team server does not know it yet
+  untold    the team server may hold a yes that does not count here: the person took it back, or its answer to the press never came. It is told
+  turns     {day, team, only}: how often the agent was asked on this day (UTC)
   only      the person wants "Only for you" in their digest. The team server never hears of it
   hidden    the day whose overview the person folded away on the team's page
   task      the key of the task under way: after a stop of this server the task is given back
   stopped   the day on which the person stopped their agent: it is not asked again that day
   error     {day, text}: why this board's last try brought no overview
-  view      what the team server said last: when the next one comes, who may write, who writes, and the last two overviews
+  view      what the team server said last: when the next one comes, who may write, who writes, and the overviews of the last 7 days
   own       {day, lines, error}: "Only for you" of that day
 
 The team server says in each answer to the roster's read whether it asks this board (`asked` in the view). Then a thread takes the
@@ -40,9 +41,11 @@ from board_closed import Failed, Stopped
 
 FILE = "team_overview.json"
 HUB = "/api/teamoverview/"
-SEND_AGAIN_SECONDS = 5
+SEND_AGAIN_SECONDS, SEND_AGAIN_MOST_SECONDS = 5, 60
 SEND_FOR_SECONDS = 15 * 60       # the server gives the task to another board after 20 minutes
+PAUSE_SECONDS, PAUSE_MOST_SECONDS = 15, 15 * 60  # after a refusal of the team's server the board asks again after a pause, twice as long each time
 TAKE_TRIES = 3
+TURNS_A_DAY = 3                  # of the agent, for the team and for "Only for you" each, whatever the team's server asks
 OLDER_SERVER = "The team's server needs an update for this: river-board 0.64.0."
 NOT_ASKED = "The board's server stopped while the overview was written."
 
@@ -60,8 +63,10 @@ class TeamOverview:
         """`files`: board_team, for how a file of the team is read and written."""
         self.link, self.files, self.path = link, files, link.board_dir / FILE
         self.lock, self.sending = threading.RLock(), threading.Lock()  # nothing is asked of the store or the server under `lock`
+        self.telling = threading.Lock()     # one yes, or its end, goes to the server at a time
         self.turn = None
         self.data = None
+        self.pause, self.ask_again_at = PAUSE_SECONDS, 0
 
     # What the board keeps.
 
@@ -129,11 +134,15 @@ class TeamOverview:
         kept = self.kept()
         if self.turn or self.view() is None:
             return
-        if kept.get("untold"):
-            self.tell_off()
-        if kept.get("task"):
+        ask_server = time.monotonic() >= self.ask_again_at
+        if ask_server and kept.get("untold"):
+            with self.telling:
+                if self.kept().get("untold"):
+                    self.tell_off()
+        if ask_server and kept.get("task"):
             self.give_back(kept["task"], "error")
-        kind = "team" if self.may_write() and self.view()["asked"] and kept.get("stopped") != self.view()["today"] else "only" if self.only_due() else None
+        asked = self.may_write() and self.view()["asked"] and kept.get("stopped") != self.view()["today"] and self.turns("team") < TURNS_A_DAY
+        kind = "team" if ask_server and asked else "only" if self.only_due() and self.turns("only") < TURNS_A_DAY else None
         if kind is None or board_team_overview_turn.writer(self.link.store)[1]:
             return
         with self.lock:
@@ -141,6 +150,22 @@ class TeamOverview:
                 return  # another thread was quicker
             turn = self.turn = Turn(kind, kept["team"])
         threading.Thread(target=self.run, args=(turn,), daemon=True).start()
+
+    def refused(self):
+        """The server refused, or did not answer, a request nobody pressed for."""
+        self.ask_again_at = time.monotonic() + self.pause
+        self.pause = min(2 * self.pause, PAUSE_MOST_SECONDS)
+
+    def accepted(self):
+        self.pause, self.ask_again_at = PAUSE_SECONDS, 0
+
+    def turns(self, kind):
+        turns = self.kept().get("turns") or {}
+        return turns.get(kind, 0) if turns.get("day") == utc_day() else 0
+
+    def count(self, turn):
+        """Before the agent is asked."""
+        self.change(turn, turns=dict({kind: self.turns(kind) for kind in ("team", "only")}, day=utc_day(), **{turn.kind: self.turns(turn.kind) + 1}))
 
     def may_write(self):
         view = self.view()
@@ -185,6 +210,7 @@ class TeamOverview:
         turn.cards = len(given["cards"])
         self.link.store.tell_pages("teamoverview", {})
         try:
+            self.count(turn)
             lines = board_team_overview_turn.team_lines(self.link.store, given, stopped)
             self.send(turn, lines, stopped)
             self.change(turn, task=None)
@@ -200,18 +226,23 @@ class TeamOverview:
         """What the overview is written from, or None: another board was quicker, no card changed, or the server does not answer."""
         for tries_left in range(TAKE_TRIES - 1, -1, -1):
             try:
-                return self.tell("take", key=turn.key).get("input")
+                given = self.tell("take", key=turn.key).get("input")
+                self.accepted()
+                return given
             except self.files.HubDown:
                 if not tries_left:
                     turn.went_wrong = True
+                    self.refused()
                     raise  # the key stays in the file, and the next look gives the task back
                 turn.ended.wait(2)
             except Refused:
+                turn.went_wrong = True
+                self.refused()
                 return None
 
     def send(self, turn, lines, stopped):
         """Brings the lines. A server that does not answer is asked again with the same key, which brings one overview at most."""
-        deadline = time.monotonic() + SEND_FOR_SECONDS
+        deadline, pause = time.monotonic() + SEND_FOR_SECONDS, SEND_AGAIN_SECONDS
         while True:
             with self.sending:
                 if stopped():
@@ -226,7 +257,8 @@ class TeamOverview:
                     if refusal.status == 409:
                         return  # the time was over, and another board writes it
                     raise Failed(502, "The team's server did not take it: " + str(refusal) + ".")
-            turn.ended.wait(SEND_AGAIN_SECONDS)
+            turn.ended.wait(pause)
+            pause = min(2 * pause, SEND_AGAIN_MOST_SECONDS)
 
     def failed(self, turn, why):
         turn.went_wrong = True
@@ -238,9 +270,10 @@ class TeamOverview:
         try:
             self.tell("stop", key=key, why=why)
         except self.files.HubDown:
+            self.refused()
             return
         except Refused:
-            pass
+            self.refused()
         self.change(task=None)
 
     def write_for_person(self, turn):
@@ -250,6 +283,7 @@ class TeamOverview:
         stopped = lambda: turn.ended.is_set() or self.kept().get("only") is not True
         if today is None:
             return
+        self.count(turn)
         self.change(turn, own={"day": today["day"], "lines": [], "error": NOT_ASKED})
         with store.lock:
             docs = {name: [dict(doc["data"], id=doc["id"]) for doc in store.for_agents(name)] for name in snapshot.COLLECTIONS}
@@ -298,22 +332,33 @@ class TeamOverview:
         """The yes counts once the team server has it. Its end counts here at once, whether the server answers or not."""
         if self.wanted(body):
             self.can_run()
-            self.tell("allow", on=True)
-            self.change(write=True, untold=False, error=None)
+            with self.telling:
+                self.change(untold=True)  # until its answer is here: without one the server is told that the yes does not count
+                try:
+                    self.tell("allow", on=True)
+                except self.files.HubDown:
+                    raise
+                except Refused:
+                    self.change(untold=False)
+                    raise
+                self.change(write=True, untold=False, error=None)
+            self.accepted()
             self.look()
             return
         self.change(write=False, untold=True)
         self.end_turn("team")
         with self.sending:  # lines that were on their way when the press came are there now, or never go out
             pass
-        self.tell_off()
+        with self.telling:
+            self.tell_off()
 
     def tell_off(self):
+        """A later look tells it when the server does not take it now."""
         try:
             self.tell("allow", on=False)
             self.change(untold=False)
-        except self.files.HubDown:
-            pass  # the next look tells it
+        except Refused:  # HubDown is one
+            self.refused()
 
     def set_only(self, body):
         if self.wanted(body):
@@ -373,11 +418,11 @@ class TeamOverview:
                 held = next((block["day"] for block in blocks if block.get("day") and board_overview.is_overview_block(block)), None)
                 at = board_overview.moment_of(doc["data"]["run"].get("at"))
                 day = held or (at.astimezone(zone_of(view["zone"])).date().isoformat() if at and doc is newest else None)
-                one = next((one for one in view["overviews"] if one["day"] == day and one["lines"]), None) if view["on"] else None
+                one = next((one for one in view["overviews"] if one["day"] == day and one["lines"]), None)
                 if one:
                     zone = zone_of((server_cards[doc["data"]["parent"]].get("repeat") or {}).get("tz"))
                     wanted = self.blocks(one, own, zone) + [block for block in blocks if not board_overview.is_overview_block(block)]
-                elif held and (not view["on"] or held in view["gone"]):
+                elif held:  # removed, turned off, or older than what the server keeps, so that no line stays which the server cannot take back
                     wanted = [block for block in blocks if not (board_overview.is_overview_block(block) and block.get("day"))]
                 else:
                     continue
@@ -396,6 +441,10 @@ class TeamOverview:
         if own.get("day") == one["day"] and own.get("lines"):
             blocks.append(dict(mark, t="list", v=own["lines"], own=True))
         return json.loads(json.dumps(blocks))
+
+
+def utc_day():
+    return datetime.now(timezone.utc).date().isoformat()
 
 
 def zone_of(name):

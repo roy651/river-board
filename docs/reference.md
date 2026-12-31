@@ -2674,20 +2674,20 @@ person writes it. The server needs the `river_hub.py` that came with it; with an
 
 **Who writes.** Nobody's agent is used without their own yes, on Team > Settings: "My agent may write the team's overview". The first yes on the team starts it, from the next due time on. The board that is asked first is that of
 the member who wrote longest ago, among those that are open; after two minutes any open board of those who allowed it. A board has 20 minutes. Then the next one is asked, and a late answer is refused. After three tries
-that did not work there is none that day. **Turn off** holds at once, also while your agent writes: it is ended and nothing goes out, whether the team's server answers or not. **Stop**, in the inbox and on the team's page while
+that did not work there is none that day, nor when everybody who may write pressed Stop. A board asks its agent at most 3 times a day for it, whatever the server says. After a refusal of the server it waits before it asks again, longer each time. **Turn off** holds at once, also while your agent writes: it is ended and nothing goes out, whether the team's server answers or not. **Stop**, in the inbox and on the team's page while
 it writes, ends it for today only.
 
 **What the agent gets.** The team's server makes it from the cards every member can see: those that changed since the last overview, at most 60 and 40 000 bytes, cards with open questions first. It holds no private card, chat, discussion
 or work count. The agent has no tools and can only answer (as for Explain), and the texts are marked as data. Claude and IBM Bob can write it. Codex and Antigravity cannot yet: the box is grey and says why. The
-server takes at most 10 lines of 300 characters each, as plain text, and drops a line with a link or a path, or one that names no card it gave. When no card changed, the overview says so and no agent is used.
+server takes at most 10 lines of 300 characters each, as plain text, and drops a line with a link or a path, one with nothing to read, or one that names no card it gave. A card that cannot be read is left out. When no card changed, the overview says so and no agent is used.
 
 **What the team gets.** The lines with links to their cards, who wrote it, when, and from how many cards. **Hide** folds it on your board for that day. **Remove...** is there for the writer and for admins: it takes the overview from
 the team's page and from everybody's digest, and none is written again that day. Nobody can change it. When a card in a line becomes private or is not shared any more, that line goes for good. When the team's visibility changes, all of them go.
-The server keeps the last 7 days, and a board the last two.
+The server keeps the last 7 days, and the digests of those days follow it. After that the team's lines and "Only for you" leave the digest of that day too.
 
 **On the digest** it takes the place of your own written overview (see above), which is not asked for on a day on which the team has one. Its **Copy** gives the lines without the links. No agent reads it there: commands and the phone copy leave it out.
 
-**Only for you**, a second box in the settings, off at first: your agent adds a line or two from your own cards, private ones too. That is one short turn a day, after the overview came. The lines stay on your board, and Copy leaves them out.
+**Only for you**, a second box in the settings, off at first: your agent adds a line or two from your own cards, private ones too. That is one short turn a day, after the overview came. The lines stay on your board, and Copy leaves them out. A snapshot holds neither them nor the team's lines.
 
 **When.** Monday to Friday after 09:00 in the time zone of the first admin, until an admin picks other days or another time, which then counts in their time zone. **Turn off for the team...** takes the texts away and stops it for everybody. Each
 person's own choice is kept for when it is turned on again. A changed time, zone or clock brings no second overview on a day that had one.
@@ -2705,7 +2705,7 @@ On the team's server (the state is `teams/<team id>/overview.json`, which an old
 | `settings` | `{on, at, days, zone}`, each optional | An admin. `days` is `weekdays` or `daily` |
 
 Each answers with `overview`, as in `/api/members`. On the board's server the page posts to `/api/teamoverview/<act>`: `read`, `write` `{on}`, `only` `{on}`, `stop`, `hide` `{day}`, `remove` `{day}` and `settings`. Each needs `page: true` and the page's address in
-`Origin`, so no session gives the yes for you or reads the overview there. Your choices, the server's last answer and "Only for you" are in `.claude/board/team_overview.json`, readable by you only, and go when you leave the team.
+`Origin`, and a session has no command for it. That is a rule and not a wall: a program on your computer that reads the board's key in `.claude/board/server.json` can ask as the page does. Your choices, the server's last answer and "Only for you" are in `.claude/board/team_overview.json`, readable by you only, and go when you leave the team.
 
 ### Work on a card
 

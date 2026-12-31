@@ -9,7 +9,7 @@ plugin.json has no heading here.
 ## Unreleased
 
 - **One morning overview for the whole team.** Monday to Friday after 09:00 the agent of one person writes about eight lines from the cards the team shares: what the team works on, what moved and who waits for whom. It stands on top of Cards on the team's page and first on everybody's morning digest, with who wrote it and links to the cards.
-- **Your agent writes it only when you allow it**, on Team > Settings: "My agent may write the team's overview". It is off at first. The overview goes to the team without asking you first, with your name on it. It uses one turn, at most once a day, and only on days when your board writes. The page says so while it happens, with Stop, and Turn off holds at once.
+- **Your agent writes it only when you allow it**, on Team > Settings: "My agent may write the team's overview". It is off at first. The overview goes to the team without asking you first, with your name on it. It uses one turn, only on days when your board writes, and at most 3 when it does not work at once. The page says so while it happens, with Stop, and Turn off holds at once.
 - **The agent that writes it has no tools** and gets only what every member can see already. Private cards, chats and discussions are never in it.
 - **"Only for you" in your morning digest**, if you want it: a line or two from your own cards. They stay on your board, and Copy leaves them out.
 - **An admin sets the days and the time, and can turn it off for the team.** Anyone who is an admin, and the person whose agent wrote it, can remove an overview for everybody. The team's server needs an update for all of this, and with an older one everything works as before.

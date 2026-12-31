@@ -2153,7 +2153,8 @@ def card_read(server, project, name):
 
 
 def write_snapshot(server, project):
-    """Without what the person asked on a team's discussion: it holds colleagues' words, which stay in the copy of the discussion (board_ask.py)."""
+    """Without what the person asked on a team's discussion: it holds colleagues' words, which stay in the copy of the discussion (board_ask.py).
+    Without the team's morning overview and "Only for you" on a digest's card too. The board's server puts the team's part back after a restore."""
     whole = read_board(server)
     board = board_ask.without(whole)
     left_out = {name: {doc["id"] for doc in whole[name]} - {doc["id"] for doc in board[name]} for name in whole}
@@ -2167,6 +2168,9 @@ def write_snapshot(server, project):
     snapshot.write_md(folder / "archived.md", title + ": archived cards, " + taken_at, archived_cards, board["items"], board["talk"], names)
     # The same shape the claude.ai board's snapshot had, so `restore` reads either.
     collections = {name: [{"id": doc["id"], "data": doc["data"]} for doc in list_docs(server, name, whole=True) if doc["id"] not in left_out[name]] for name in snapshot.COLLECTIONS}
+    for doc in collections["streams"]:
+        if isinstance(doc["data"].get("blocks"), list):
+            doc["data"]["blocks"] = [block for block in doc["data"]["blocks"] if not (board_overview.is_overview_block(block) and block.get("day"))]
     saved = {"title": title, "takenAt": taken_at, "collections": collections}
     (folder / "snapshot.json").write_text(json.dumps(saved, indent=2, ensure_ascii=False), encoding="utf-8")
     counts = ", ".join(name + " " + str(len(docs)) for name, docs in collections.items())

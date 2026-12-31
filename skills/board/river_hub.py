@@ -84,6 +84,7 @@ import socket
 import sys
 import threading
 import time
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -2428,12 +2429,17 @@ OVERVIEW_LINE_MAX = 300
 OVERVIEW_LATE_SECONDS = 86400           # a change made this long before the last overview, which came here only after it, is new too
 OVERVIEW_FILE = "overview.json"
 OVERVIEW_NOTHING = "No card the team shares has changed since the last overview."
+OVERVIEW_UNREADABLE = "The cards that changed since the last overview could not be read."
 OVERVIEW_KEY = re.compile(r"[0-9a-f]{32}")
 CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 # A web address, an address of a mail, or a place on a computer. The overview is plain text, so a line with one is left out.
-LINK_OR_PATH = re.compile(r"://|\bwww\.|\bmailto:|\S@\S+\.\w|\b[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|io|dev|ai|app|co|info|biz|xyz|eu|uk|de|fr|es|nl|ch|il|ru|cn|jp|br|link|site|online)\b(?!\.\w)"
+LINK_OR_PATH = re.compile(r"://|\bhttps?:|\bwww\.|\bmailto:|\S@\S+\.\w|\b[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|io|dev|ai|app|co|info|biz|xyz|eu|uk|de|fr|es|nl|ch|il|ru|cn|jp|br|link|site|online)\b(?!\.\w)"
                           r"|(?:^|[\s(\"'])(?:~|\.{1,2})?/[\w.~-]+|\b[A-Za-z]:\\|\\\\\w|\b[\w-]+(?:\.[\w-]+)+/\S", re.IGNORECASE)
-ONLY_FOR_YOU = re.compile(r"\W*only for you\b", re.IGNORECASE)  # each board adds a part of this name, from the person's own agent
+ONLY_FOR_YOU = re.compile(r"[\W_]*only for you\b", re.IGNORECASE)  # each board adds a part of this name, from the person's own agent
+
+VARIATION = re.compile("[\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+EMPTY_LETTERS = "\u115f\u1160\u3164\uffa0"  # letters by name that show as nothing
+MARKS_MAX = 3
 
 
 def clock_now():
@@ -2450,8 +2456,14 @@ def zone_named(name):
 
 
 def plain_line(text):
-    """The text on one line, without the marks no one sees that turn or hide letters."""
-    return " ".join("".join(letter if letter.isprintable() else " " for letter in text).split())
+    """The text on one line, without the marks no one sees that turn or hide letters, and with at most MARKS_MAX strokes on a letter. "" when nothing of it can be read."""
+    kept, marks = [], 0
+    for letter in text:
+        marks = marks + 1 if unicodedata.category(letter) in ("Mn", "Me") else 0
+        if marks <= MARKS_MAX and not VARIATION.match(letter):
+            kept.append(letter if letter.isprintable() else " ")
+    line = " ".join("".join(kept).split())
+    return line if any(letter.isalnum() and letter not in EMPTY_LETTERS for letter in line) else ""
 
 
 def cut_field(text):
@@ -2605,14 +2617,13 @@ class TeamOverviews:
             view = {"on": found["on"], "at": found["at"], "days": found["days"], "zone": zone, "zoneBy": names.get(found["zoneBy"]),
                     "writers": [{"id": member_id, "name": names[member_id]} for member_id in sorted(found["writers"], key=names.get)], "mine": member["id"] in found["writers"], "wroteAt": found["wrote"].get(member["id"]),
                     "today": today["day"], "state": self.state(found, now, coming), "next": utc_text(coming), "asked": self.asked(found, member["id"], now), "writing": None, "failed": today["failed"],
-                    "overviews": [], "gone": []}
+                    "overviews": []}
             if not found["on"]:
                 return view
             if task:
                 view["writing"] = {"by": {"id": task["member"], "name": task["name"]}, "at": task["at"], "cards": task["from"]}
             fields = ("day", "at", "by", "from", "leftOut", "lines", "removed")
-            view["overviews"] = [{key: one.get(key) for key in fields} for one in found["overviews"][::-1][:2]]
-            view["gone"] = [one["day"] for one in found["overviews"] if not one["lines"]]
+            view["overviews"] = [{key: one.get(key) for key in fields} for one in found["overviews"][::-1]]  # all that are kept: the digests of those days follow them
             return view
 
     def coming(self, found, now):
@@ -2621,7 +2632,7 @@ class TeamOverviews:
         return not_before if not_before > now else self.next_due(found, now)
 
     def state(self, found, now, coming):
-        """What the team's page says of today: off, nobody (may write), written, removed, writing, ended (out of tries), waiting (for a board), before (it comes later today) or none."""
+        """What the team's page says of today: off, nobody (may write), written, removed, writing, ended (out of tries, or everybody who may write stopped it), waiting (for a board), before (it comes later today) or none."""
         today = found["today"]
         if not found["on"] or not found["writers"]:
             return "nobody" if found["on"] else "off"
@@ -2630,7 +2641,7 @@ class TeamOverviews:
         if self.written_today(found, now):
             last = found["overviews"][-1]
             return "removed" if not last["lines"] else "written"
-        if today["tries"] >= OVERVIEW_TRIES:
+        if today["tries"] >= OVERVIEW_TRIES or set(found["writers"]) <= set(today["out"]):
             return "ended"
         if self.due_since(found, now) is not None:
             return "waiting"
@@ -2678,7 +2689,8 @@ class TeamOverviews:
         found.update(body, **({"zoneBy": member["id"]} if "zone" in body else {}))
         if not found["on"]:
             for one in found["overviews"]:
-                one["lines"] = []
+                if one["lines"]:
+                    one.update(lines=[], removed={"by": {"id": member["id"], "name": member["name"]}, "at": utc_text(clock_now())})
         if waits:
             self.settle_time(found)
         self.settle(found)
@@ -2701,16 +2713,16 @@ class TeamOverviews:
                 raise Refused(409, "there is no overview for this board to write now")
             since = self.since(found, now)
             cards, moved = self.input(since)
-            if not moved:
-                self.keep(found, {"day": found["today"]["day"], "key": key, "from": 0, "leftOut": 0, "at": utc_text(clock_now())}, None, [{"text": OVERVIEW_NOTHING, "cards": []}])
+            if not cards:
+                self.keep(found, {"day": found["today"]["day"], "key": key, "from": 0, "leftOut": 0, "at": utc_text(clock_now())}, None, [{"text": OVERVIEW_UNREADABLE if moved else OVERVIEW_NOTHING, "cards": []}])
                 return {"nothing": True}
             task = found["task"] = {"day": found["today"]["day"], "member": member["id"], "name": member["name"], "key": key, "at": utc_text(now), "until": utc_text(now + timedelta(minutes=OVERVIEW_MINUTES)),
                                     "visibilityAt": team_info(self.hub.data).get("visibilityAt"), "since": utc_text(since), "from": len(cards), "leftOut": moved - len(cards), "cards": {name: place for name, place, _ in cards}}
             self.save(found)
         else:
             names = {(place["member"], place["id"]): name for name, place in task["cards"].items()}
-            cards = [(names[owner["id"], card_id], None, self.entry(names[owner["id"], card_id], owner, entry, parse_time(task["since"]))) for owner, card_id, entry in self.hub.visible() if (owner["id"], card_id) in names]
-        return {"input": {"day": task["day"], "cards": [entry for _, _, entry in cards], "leftOut": task["leftOut"]}}
+            cards = [(names[owner["id"], card_id], None, self.entry(names[owner["id"], card_id], owner, card_id, entry, parse_time(task["since"]))) for owner, card_id, entry in self.hub.visible() if (owner["id"], card_id) in names]
+        return {"input": {"day": task["day"], "cards": [said for _, _, said in cards if said is not None], "leftOut": task["leftOut"]}}
 
     @staticmethod
     def since(found, now):
@@ -2723,14 +2735,19 @@ class TeamOverviews:
         newest, as many as there is room for. Only cards every member can see, as every member sees them, and nothing of the discussions."""
         moved = []
         for owner, card_id, entry in self.hub.visible():
-            effective, received = parse_time(entry["effectiveAt"]), parse_time(entry["receivedAt"])
-            if effective >= since or received >= since and effective >= since - timedelta(seconds=OVERVIEW_LATE_SECONDS):
-                moved.append((entry["card"]["asks"] > 0, effective, owner, card_id, entry))
+            try:
+                effective, received = parse_time(entry["effectiveAt"]), parse_time(entry["receivedAt"])
+                if effective >= since or received >= since and effective >= since - timedelta(seconds=OVERVIEW_LATE_SECONDS):
+                    moved.append((entry["card"]["asks"] > 0, effective, owner, card_id, entry))
+            except (TypeError, ValueError, KeyError, AttributeError) as error:
+                self.unreadable(card_id, error)
         moved.sort(key=lambda card: card[:2], reverse=True)
         cards, room = [], OVERVIEW_BYTES_MAX - 200
         for _, _, owner, card_id, entry in moved[:OVERVIEW_CARDS_MAX]:
             name = "c" + str(len(cards) + 1)
-            said = self.entry(name, owner, entry, since)
+            said = self.entry(name, owner, card_id, entry, since)
+            if said is None:
+                continue
             room -= len(json.dumps(said, ensure_ascii=False).encode("utf-8")) + 2
             if room < 0:
                 break
@@ -2738,10 +2755,22 @@ class TeamOverviews:
         return cards, len(moved)
 
     @staticmethod
-    def entry(name, owner, entry, since):
-        card = entry["card"]
+    def unreadable(card_id, error):
+        print("river hub: the card " + card_id + " is left out of the team's overview: " + repr(error), file=sys.stderr, flush=True)
+
+    def entry(self, name, owner, card_id, entry, since):
+        """What is said of this card, or None when it cannot be read: one broken card never stops the overview."""
+        try:
+            return self.described(name, owner, entry["card"], since)
+        except (TypeError, ValueError, KeyError, AttributeError) as error:
+            self.unreadable(card_id, error)
+            return None
+
+    @staticmethod
+    def described(name, owner, card, since):
         waits_on = card["blocked"] if card["state"] == "blocked" else card["waitingOn"] if card["state"] == "parked" else None
-        decided = [decision["title"] + ": " + decision["choice"] for decision in card["decisions"] if decision["at"] and parse_time(decision["at"]) >= since]
+        times = [(parse_time(decision["at"]) if decision["at"] else None, decision) for decision in card["decisions"]]  # a board may send any text as the time
+        decided = [decision["title"] + ": " + decision["choice"] for at, decision in times if at is not None and at >= since]
         texts = {"title": card["title"], "summary": card["summary"], "news": card["news"], "next": card["next"], "waitsOn": waits_on, "board": card.get("area"), "deadline": card.get("deadline"),
                  "decided": "; ".join(decided)}
         return dict({"card": name, "owner": owner["name"], "state": "waits for " + owner["name"] if card["state"] == "you" else card["state"], "openQuestions": card["asks"]},

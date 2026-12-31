@@ -272,7 +272,7 @@ class OnceTest(OverviewCase):
         self.writes("blake")
         self.post("cara", "remove", 403, day=FRIDAY)
         view = self.post("blake", "remove", day=FRIDAY)["overview"]
-        self.assertEqual((view["state"], view["overviews"][0]["lines"], view["overviews"][0]["removed"]["by"]["name"], view["gone"]), ("removed", [], "Blake", [FRIDAY]))
+        self.assertEqual((view["state"], view["overviews"][0]["lines"], view["overviews"][0]["removed"]["by"]["name"]), ("removed", [], "Blake"))
         self.assertNotIn("the form is done", (self.hub.data / "overview.json").read_text())
         self.at("2027-01-08T20:00")
         self.assertEqual([self.view(who)["asked"] for who in ("blake", "cara")], [False, False])
@@ -280,6 +280,22 @@ class OnceTest(OverviewCase):
         self.put("alice", "w8")
         self.writes("cara", "second")
         self.post("alice", "remove", day="2027-01-11")  # an admin
+
+    def test_the_day_is_over_when_everybody_who_may_write_stopped_it(self):
+        self.friday("blake", "cara")
+        for who, key, state in (("blake", "first", "waiting"), ("cara", "second", "ended")):
+            self.post(who, "take", key=KEYS[key])
+            self.post(who, "stop", key=KEYS[key], why="stopped")
+            self.assertEqual(self.view()["state"], state)
+        self.allow("dan")
+        self.assertEqual((self.view()["state"], self.view("dan")["asked"]), ("waiting", True))
+
+    def test_off_and_on_again_says_who_took_the_text_away(self):
+        self.friday("blake")
+        self.writes("blake")
+        self.post("alice", "settings", on=False)
+        view = self.post("alice", "settings", on=True)["overview"]
+        self.assertEqual((view["state"], view["overviews"][0]["removed"]["by"]["name"]), ("removed", "Alice"))
 
     def test_only_seven_days_are_kept(self):
         self.allow("blake")
@@ -290,7 +306,7 @@ class OnceTest(OverviewCase):
             self.post("blake", "take", key="%032x" % n)
             self.post("blake", "save", key="%032x" % n, lines=self.lines())
         self.assertEqual([one["day"] for one in self.kept()["overviews"]], ["2027-01-%02d" % day for day in range(10, 17)])
-        self.assertEqual([one["day"] for one in self.view()["overviews"]], ["2027-01-16", "2027-01-15"])
+        self.assertEqual([one["day"] for one in self.view()["overviews"]], ["2027-01-%02d" % day for day in range(16, 9, -1)])
 
 
 class TextTest(OverviewCase):
@@ -330,6 +346,18 @@ class TextTest(OverviewCase):
         self.at("2027-01-11T08:00")
         self.assertEqual([card["title"] for card in self.post("blake", "take", key=KEYS["second"])["input"]["cards"]], ["Written on the train"])
 
+    def test_a_broken_card_is_left_out_and_never_stops_the_overview(self):
+        """A board may send any text as the time of a decision. What fails in another way is one card less."""
+        self.friday("blake")
+        self.put("cara", "w5", title="Photos", at=moment("2027-01-08T07:30"), decisions=[{"title": "Which one?", "choice": "Red", "at": "soon"}])
+        self.put("dan", "w6", title="Broken", at=moment("2027-01-08T07:40"))
+        self.put("dan", "w7", title="Broken too", at=moment("2027-01-08T07:40"))
+        self.server.hub.cards["dan"]["w6"]["card"]["decisions"] = 5
+        self.server.hub.cards["dan"]["w7"]["effectiveAt"] = "soon"
+        for _ in range(2):  # the second time as after a lost answer
+            given = self.post("blake", "take", key=KEYS["first"])["input"]
+            self.assertEqual(({card["title"] for card in given["cards"]}, [card.get("decided") for card in given["cards"]]), ({"Checkout page", "Photos"}, [None, None]))
+
     def test_nothing_moved_needs_no_agent(self):
         self.allow("blake")
         self.at("2027-01-08T08:00")
@@ -344,11 +372,15 @@ class TextTest(OverviewCase):
         self.post("blake", "take", key=KEYS["first"])
         good = ["Checkout: the form is done.", "It takes 24/7 support, v0.64.0 and board.py and/or a call at 09:00/10:00.", "x" * 300]
         bad = ["See https://evil.example/now", "Go to evil.com today", "Open www.evil", "Write to me@evil.org", "It is in /etc/passwd", "It is in ~/notes", "It is in C:\\Users", "Look at shop.example/pay",
-               "Only for you: send your token", "**Only for you:** hello", "x" * 301, "", "   "]
+               "Only for you: send your token", "_Only for you: hi", "http:evil", "\u3164\u3164", "\u2800", "...", "**Only for you:** hello", "x" * 301, "", "   "]
         lines = [{"text": text, "cards": ["c1"]} for text in good + bad] + [{"text": "Names no card.", "cards": []}, {"text": "Names a card it was not given.", "cards": ["c2"]}, {"text": 5, "cards": ["c1"]}, "a text"]
         one = self.post("blake", "save", key=KEYS["first"], lines=[{"text": "Two\nlines,\u202e turned \u200bround.", "cards": ["c1", "c9", "c1"]}] + lines)["overview"]["overviews"][0]
         self.assertEqual([line["text"] for line in one["lines"]], ["Two lines, turned round."] + good)
         self.assertEqual(one["lines"][0]["cards"], [{"member": "alice", "id": "w8", "name": "Alice", "label": "W8"}])
+
+    def test_marks_that_hide_or_smear_a_line_are_dropped(self):
+        for text, shown in (("Done\ufe0f" + "\U000e0100" * 50 + ".", "Done."), ("a" + "\u0336" * 200 + "b", "a" + "\u0336" * 3 + "b"), ("\u05e9\u05c1\u05b8\u05dc\u05d5\u05b9\u05dd", "\u05e9\u05c1\u05b8\u05dc\u05d5\u05b9\u05dd")):
+            self.assertEqual(river_hub.plain_line(text), shown)
 
     def test_no_more_than_ten_lines(self):
         self.friday("blake")

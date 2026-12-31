@@ -17,7 +17,6 @@ import time
 import agent
 import board_closed
 import board_explain
-import board_overview
 import board_platform
 from board_closed import Failed, Stopped
 
@@ -70,13 +69,16 @@ def writer(store):
     return adapter, "" if store.driver.can_run(adapter) else "The board cannot run " + adapter.SHORT_NAME + " now."
 
 
-def section(name, marker, text):
+def section(name, marker, data):
+    """The data as JSON between marked lines. An "@" stands in it as \\u0040, which is the same JSON: an agent's program may take @ and a path in a prompt as
+    a file to read, and the texts are other people's."""
+    text = json.dumps(data, ensure_ascii=False).replace("@", "\\u0040")
     return "BEGIN " + name + " " + marker + "\n" + text + "\nEND " + name + " " + marker + "\n"
 
 
 def team_lines(store, given, stopped):
     """The overview's lines, [{text, cards}], as the agent gave them. The team server checks them."""
-    prompt = "Write the overview of the team.\n\n" + section("CARDS", secrets.token_hex(8), json.dumps(given, ensure_ascii=False))
+    prompt = "Write the overview of the team.\n\n" + section("CARDS", secrets.token_hex(8), given)
     lines = [line for line in ask(store, "The overview", TEAM_ROLE, TEAM_SCHEMA, prompt, stopped) if isinstance(line, dict)]
     if not lines:
         raise Failed(502, "The answer held no overview.")
@@ -86,7 +88,7 @@ def team_lines(store, given, stopped):
 def only_lines(store, overview, cards, stopped):
     """The lines for the person alone."""
     marker = secrets.token_hex(8)
-    prompt = "Write the lines for the person.\n\n" + section("OVERVIEW", marker, "\n".join(overview)) + "\n" + section("CARDS", marker, board_overview.text_of(cards))
+    prompt = "Write the lines for the person.\n\n" + section("OVERVIEW", marker, overview) + "\n" + section("CARDS", marker, cards)
     lines = [" ".join(line.split()) for line in ask(store, "Only for you", ONLY_ROLE, ONLY_SCHEMA, prompt, stopped) if isinstance(line, str)]
     lines = [line[:LINE_MAX] for line in lines if line][:ONLY_LINES_MAX]
     if not lines:

@@ -1970,7 +1970,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(403, "a discussion is the team's: the person reads and writes there, on the board's page")
             self.send_json(200, self.server.team.shared.act(url.path[len("/api/shared/"):], body))
         elif url.path.startswith("/api/teamoverview/"):
-            # The team's morning overview, for the page alone, reading too: no session allows it for the person, nor is handed colleagues' words.
+            # The team's morning overview, for the page alone, reading too: a session has no command to allow it for the person, nor is handed colleagues' words.
             if body.get("page") is not True or self.headers.get("Origin") is None:
                 raise Refused(403, "only the person decides about the team's overview, on the board's page")
             self.send_json(200, self.server.team.overview.act(url.path[len("/api/teamoverview/"):], body))

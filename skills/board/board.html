@@ -12298,7 +12298,7 @@ function morningBox(title, ...right) {
 function morningParts() {
   const { view, write, hidden, writing } = morning.now || {};
   if (!view || !view.on) return [];
-  const newest = view.overviews[0], last = newest && newest.lines.length ? newest : view.overviews.find(one => one.lines.length), names = view.writers.map(w => w.name);
+  const newest = view.overviews[0], last = view.overviews.slice(0, 2).find(one => one.lines.length), names = view.writers.map(w => w.name);
   const settings = morningButton("Settings", "morningSettings", () => chooseTeamTab("settings"));
   const earlier = () => { if (!last) return []; const fold = el("details", "fold"), inner = el("div", "stack"); fold.id = "morningEarlier"; inner.append(overviewLines(last.lines), overviewSource(last)); fold.append(el("summary", null, "Show the overview of " + morningDay(last.day)), inner); return [fold]; };
   const failed = view.failed.map(one => one.by.name + (one.why === "time" ? "'s board did not finish within 20 minutes. " : "'s agent could not write it. ")).filter((words, n, all) => all.indexOf(words) === n).join("");
@@ -12312,7 +12312,7 @@ function morningParts() {
   if (view.state === "waiting" || view.state === "ended" || view.state === "removed") {
     const box = morningBox("Morning overview", el("span", "pill idle", view.state === "waiting" ? "not yet" : view.state === "removed" ? "removed" : "none today"));
     const open = (team.members || []).some(m => m.presence !== "away" && view.writers.some(w => w.id === m.id));
-    if (view.state === "waiting") box.append(strongLine(failed, ["No overview yet today."], open ? " It comes in a few minutes." : " " + (names.length === 1 ? "The board of " + names[0] + " is not open. When it opens today, it writes it." : "The boards of " + namesAnd(names) + " are not open. The first one that opens today writes it.")));
+    if (view.state === "waiting") box.append(strongLine(failed, ["No overview yet today."], open ? " No agent has begun it yet." : " " + (names.length === 1 ? "The board of " + names[0] + " is not open. When it opens today, it writes it." : "The boards of " + namesAnd(names) + " are not open. The first one that opens today writes it.")));
     else if (view.state === "removed") box.append(el("p", null, (newest.removed && newest.removed.by ? newest.removed.by.name + " removed the overview of today." : "The overview of today is gone: the team does not see the cards in it any more.") + " The next one comes " + comesWords(view.next) + "."));
     else box.append(strongLine(failed, ["No overview today."], " The next one comes " + comesWords(view.next) + "."));
     box.append(...earlier());
@@ -12373,7 +12373,7 @@ function yourYesParts(found, view) {
   }
   const list = el("ul"), first = el("li");
   first.append("On some mornings your agent writes the overview for the whole team. ", el("strong", null, "It goes to the team without asking you first"), ", with your name on it.");
-  list.append(first, ...["It reads only the cards the team shares: none of your private cards, and nothing from your chats.", "It uses one turn of your agent, at most once a day, on days when your board is the one that writes.",
+  list.append(first, ...["It reads only the cards the team shares: none of your private cards, and nothing from your chats.", "It uses one turn of your agent on days when your board is the one that writes, and at most 3 on a day when it does not work at once.",
     "You can turn it off here at any time. Without your yes, your agent is never used for this."].map(words => el("li", null, words)));
   const others = view.writers.filter(w => w.id !== myId()).map(w => w.name), parts = [morningTick("morningWrite", MAY_WRITE, false, found.why, tick => { morning.turnedOff = false; morningAct("write", { on: true }, tick); })];
   if (found.why) parts.push(el("div", "hint", found.why));

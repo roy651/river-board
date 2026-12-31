@@ -488,7 +488,8 @@ Say nothing about it in the chat beyond one line. The overview stays on this boa
 not write one without a request.
 
 The team's morning overview is another one. The board's server has it written, by an agent without tools and never by a
-session. Only the person allows it, on the team's page under Settings: do not try to set it for them. It is on the page
+session. Only the person allows it, on the team's page under Settings. A session has no command for it: do not set it for them in
+another way. It is on the page
 and on the morning digest's card for the person to read, and the board's commands leave it out. On a day on which the
 team has one, the digest asks for none of the person's own.
 

@@ -87,6 +87,16 @@ class PageTest(TeamOverviewCase):
         a.click("#morningOnly")
         self.until(lambda: self.read(self.alice)["only"])
 
+    def test_a_day_that_waits_promises_nothing(self):
+        blake = self.joined("Blake")
+        self.act(blake, "write", on=True)
+        self.on_the_hub("Web shop")
+        a = self.page(self.alice, "Alice", "cards")
+        view = dict(self.read(self.alice)["view"], state="waiting")
+        a.run("morning.now.view = " + json.dumps(view) + "; render()")
+        self.assertIn("No overview yet today. No agent has begun it yet.", self.text(a))
+        self.assertIn("at most 3 on a day", a.run('return yourYesParts({ write: false }, morning.now.view).map(e => e.textContent).join(" ")'))
+
     def test_from_the_notice_to_the_overview_and_its_removal(self):
         blake = self.joined("Blake")
         self.says(self.alice, {"lines": [{"text": "Checkout: <b>the form</b> is **done**, see W99.", "cards": ["c1"]}]})
