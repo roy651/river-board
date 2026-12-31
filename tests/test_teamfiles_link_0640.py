@@ -120,7 +120,7 @@ class RefusedTest(FilesCase):
         self.assertEqual(self.lines(), [])
 
     def test_a_send_that_the_board_refuses_copies_nothing(self):
-        """The finding: each of these left its file in the folder, for everybody who can open it."""
+        """The finding: each of these left its file in the folder, for anyone who can open it."""
         folder_id = self.shared(self.blake)
         key, file = self.alice.call("GET", "/api/team")[1]["link"]["key"], attach(self.alice, "a.pdf", PDF)
         send = dict(to=["blake"], card="w12", first=True, inTeam=key)

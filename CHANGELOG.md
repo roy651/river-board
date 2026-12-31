@@ -23,7 +23,7 @@ plugin.json has no heading here.
 - **Open gives a file to your computer's own program for it**, at your press alone. That is for PDF, pictures, text, Markdown, CSV, Word, Excel and PowerPoint, when it is a plain document: one with macros, formulas in a CSV, or anything that it loads from another place is only shown, and the page says why. Any other file has "Show in Finder" or "Show in Explorer". Programs, scripts and shortcuts are not sent, and have no button when they come.
 - **A file that is not there says why**: not on your computer yet, deleted or moved, or the folder is away. A press asks the sender for it again.
 - **Claude sees a colleague's file only with a tick of its own**, "And a copy of prices.pdf", under "With Blake's note". It gets a copy, and does not hear where the folder lies.
-- Everybody who can open the shared folder can open every file in it, also one on a note to one person. The page says so before you send. The team's server needs this version. A colleague on an older version sees a line with the file's name.
+- Anyone who can open the shared folder can open every file in it, also one on a note to one person. The page says so before you send. The team's server needs this version. A colleague on an older version sees a line with the file's name.
 - **Fixed: an answer to all right after somebody joined** was refused with "not on the team any more" for up to a minute. The board reads the members again before it says so.
 - **Fixed: one member on two boards.** With a copied project folder, the two boards told the team's server in turns how a linked card stands, without end. A board tells it now only what changed on itself.
 

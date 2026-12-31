@@ -5636,9 +5636,9 @@ function teamBoxLines(boxId, d, only, sends = "send") {
       const row = filePaper(f.name || f.id, info.folder.name + "/" + info.month + "/" + (f.name || f.id)), act = el("div", "tfact"), off = tfButton("tfremove-" + boxId + "-" + f.id, "Remove", null, () => takeFileOff(boxId, d, f));
       off.setAttribute("aria-label", "Remove " + (f.name || "this file")); act.append(off); row.append(act); parts.push(row);
     }
-    if (only) parts.push(fileNotice("", el("b", null, "Only " + only + (only.includes(" and ") || /^\d/.test(only) ? " get" : " gets") + " the note. The file can be opened by everybody who can open \"" + info.folder.name + "\"."),
+    if (only) parts.push(fileNotice("", el("b", null, "Only " + only + (only.includes(" and ") || /^\d/.test(only) ? " get" : " gets") + " the note. The file can be opened by anyone who can open \"" + info.folder.name + "\"."),
       el("p", "hint", "When you send, a copy goes into that folder. Not for everybody there? Remove the file, and share it with " + only + " in another way.")));
-    else parts.push(el("p", "hint", "When you " + sends + ", a copy goes into \"" + info.folder.name + "\". Everybody who can open that folder can open it."));
+    else parts.push(el("p", "hint", "When you " + sends + ", a copy goes into \"" + info.folder.name + "\". Anyone who can open that folder can open it."));
   }
   const left = pendingFiles(info.folder ? { files: [], uploading: d.uploading, fileNote: d.fileNote } : d, render);
   if (left.children.length) parts.push(left);
@@ -5660,7 +5660,7 @@ function folderFields(form) {
   two.append(el("b", null, "Its link on the web"), web, el("div", "hint", "For colleagues who do not have the folder yet. Copy it from Box, OneDrive or Google Drive."));
   return [one, two];
 }
-function folderWarning() { return fileNotice("", el("b", null, "Everybody who can open this folder can open every file in it."), el("p", "hint", "Who that is, you set in Box, or what your team uses, and not here.")); }
+function folderWarning() { return fileNotice("", el("b", null, "Anyone who can open this folder can open every file in it."), el("p", "hint", "Who that is, you set in Box, or what your team uses, and not here.")); }
 async function saveFolder() {
   const f = folderForm; f.busy = true; f.error = ""; render();
   try { await filesCall("set", Object.assign({ link: f.link.trim() }, f.path ? { path: f.path } : {})); Object.assign(f, { open: "", path: "", name: "", link: "", typed: null, places: null }); forgetLooks(); await loadTeam(); }
@@ -5705,7 +5705,7 @@ function folderParts(link) {
     const close = () => { Object.assign(f, { open: "", path: "", name: "", link: "", typed: null, error: "" }); render(); focusFirst("folderHead"); }, form = (open, more) => () => { Object.assign(f, { open, path: "", name: "", link: "", typed: null, error: "" }, more); render(); };
     if (admin && f.open === "change") {
       const points = el("ul");
-      for (const words of f.path ? ["New files go into \"" + f.name + "\".", "Files sent before stay in \"" + now.name + "\". They open for everybody who still has that folder.", "Everybody shows once where the new folder lies."] : ["Choose another folder, or change the link alone."]) points.append(el("li", null, words));
+      for (const words of f.path ? ["New files go into \"" + f.name + "\".", "Files sent before stay in \"" + now.name + "\". They open for anyone who still has that folder.", "Everybody shows once where the new folder lies."] : ["Choose another folder, or change the link alone."]) points.append(el("li", null, words));
       box.append(...folderFields("change"), fileNotice("", points, el("p", null, "River Board moves and deletes nothing.")));
       error(); box.append(rowOf(tfButton("folderSave", f.path ? "Change the folder" : "Save the link", "primary", saveFolder, f.busy), tfButton("folderCancel", "Cancel", null, close)));
       return [box];

@@ -953,7 +953,7 @@ class Folders:
         if folder is None:
             raise Refused(409, "Your team has no folder for files.")
         if body["filesFor"].get("folder") != folder["id"]:
-            raise Refused(409, 'Not sent: your team\'s folder for files is "' + folder["name"] + '" now. Everybody who can open that one could open the files. Send again if that is right.')
+            raise Refused(409, 'Not sent: your team\'s folder for files is "' + folder["name"] + '" now. Anyone who can open that one could open the files. Send again if that is right.')
         path = self.where(folder["id"])
         if path is None:
             raise Refused(409, "Show River Board first where the folder lies on your computer.")
