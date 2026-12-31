@@ -343,18 +343,18 @@ def day_file(board_dir, day):
 
 
 def count(board_dir, stat, n=1, **attrs):
-    """Appends one count. A stat or attribute that STATS does not allow is dropped. Never raises: counting must not
-    break what it counts. The board's folder is not made here, so a folder without a board gets nothing."""
+    """Appends one count, and says whether it was written. A stat or attribute that STATS does not allow is dropped. Never
+    raises: counting must not break what it counts. The board's folder is not made here, so a folder without a board gets nothing."""
     allowed = STATS.get(stat)
     if allowed is None or switched_off() or set(attrs) != set(allowed) or any(value not in allowed[key] for key, value in attrs.items()):
-        return
+        return False
     line = (json.dumps({"stat": stat, "attrs": attrs, "n": n}, sort_keys=True) + "\n").encode("utf-8")
     try:
         path = day_file(board_dir, today())
         path.parent.mkdir(exist_ok=True)
-        append(path, line)
+        return append(path, line)
     except Exception:  # not only OSError: a lock helper that cannot load on this system must not break a board action either
-        pass
+        return False
 
 
 def page_counts(entries):
@@ -375,11 +375,12 @@ def append(path, line):
         deadline = time.monotonic() + LOCK_SECONDS
         while not board_platform.lock_exclusive(lock):
             if time.monotonic() >= deadline:
-                return  # a lost count is fine, a board that waits for one is not
+                return False  # a lost count is fine, a board that waits for one is not
             time.sleep(0.001)
         with open(path, "ab", buffering=0) as file:
             file.write(line)
         board_platform.unlock(lock)
+        return True
 
 
 day_values_lock = threading.Lock()
@@ -400,9 +401,8 @@ def count_once_a_day(board_dir, stat, **attrs):
         return
     with day_values_lock:
         values, key = values_of_today(board_dir), (stat, tuple(sorted(attrs.items())))
-        if key not in values:
+        if key not in values and count(board_dir, stat, **attrs):  # a line not written is tried again at the next call
             values[key] = 1
-            count(board_dir, stat, **attrs)
 
 
 def count_day_maximum(board_dir, stat, value):
@@ -412,9 +412,8 @@ def count_day_maximum(board_dir, stat, value):
     with day_values_lock:
         values = values_of_today(board_dir)
         total = values.get((stat, ()), 0)
-        if value > total:
+        if value > total and count(board_dir, stat, value - total):
             values[stat, ()] = value
-            count(board_dir, stat, value - total)
 
 
 def note_version(board_dir, version):

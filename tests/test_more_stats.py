@@ -365,6 +365,16 @@ class ListsAndInit(test_stats.Folder):
             board_stats.note_version(self.board_dir, version)
         self.assertEqual(self.totals("rb.health.upgrades"), {("version_changed",): 1})
 
+    def test_a_line_the_lock_kept_out_is_written_at_the_next_call(self):
+        board_stats.day_values.pop(str(self.board_dir), None)
+        with mock.patch.object(board_stats, "append", return_value=False):
+            board_stats.count_day_maximum(self.board_dir, "rb.use.pages_max", 2)
+            board_stats.count_once_a_day(self.board_dir, "rb.health.not_listening")
+        board_stats.count_day_maximum(self.board_dir, "rb.use.pages_max", 2)
+        board_stats.count_once_a_day(self.board_dir, "rb.health.not_listening")
+        self.assertEqual(self.totals("rb.use.pages_max"), {(): 2})
+        self.assertEqual(self.totals("rb.health.not_listening"), {(): 1})
+
 
 class Snapshot(Page):
     def take(self, members=None):
