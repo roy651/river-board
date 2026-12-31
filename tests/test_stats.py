@@ -333,6 +333,22 @@ class AfterReviewCounters(Served):
         self.assertEqual(self.totals("rb.team.notes"), {("replied",): 1, ("added",): 1, ("taken_back",): 1})
 
 
+    def done_answered(self, answer):
+        own = self.team_answers(answer)
+        self.assertEqual(self.post("/api/team/done", {"page": True}, own)[0], 200)
+        return self.totals("rb.team.notes")
+
+    def test_done_that_sends_further_words_and_leaves_the_note_open_is_a_reply(self):
+        answer = {"note": "n", "tracking": None, "waits": None, "conversation": "c", "left": 0, "done": None}
+        self.assertEqual(self.done_answered(answer), {("replied",): 1})
+
+    def test_done_that_goes_out_as_a_reply_is_a_reply(self):
+        self.assertEqual(self.done_answered({"replied": "w1", "left": 0}), {("replied",): 1})
+
+    def test_done_that_finishes_the_note_is_done(self):
+        self.assertEqual(self.done_answered({"done": "w1"}), {("done",): 1})
+
+
 class DiscussionLineTest(unittest.TestCase):
     def test_a_line_queued_before_answers_again(self):
         shared = board_shared.SharedCards.__new__(board_shared.SharedCards)
