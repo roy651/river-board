@@ -66,6 +66,7 @@ import board_passed
 import board_results
 import board_sign_in
 import board_steps
+import board_stats
 import board_stops
 import board_tabs
 import board_ask
@@ -717,6 +718,7 @@ class Store:
         # Which sessions run an older Claude Code, and their restarts (board_restart.py).
         self.restarts = None
         self.usage = None           # what the usage panel shows (board_usage.py)
+        self.minute_counted = {}    # page id -> time.monotonic() when its last minute of use was counted
         # True while the team link waits on the hub for something that must not be dropped (a removal, a leave): the
         # server does not exit idle then.
         self.busy = None
@@ -1012,6 +1014,52 @@ class Store:
                 self.private_problem = ""
                 self.announce_listening()
 
+    def tally(self, stat, n=1, **attrs):
+        """A usage counter of this board (board_stats.py)."""
+        board_stats.count(self.data_dir.parent, stat, n, **attrs)
+
+    def tally_batch(self, changes):
+        """The usage counters that show in a written batch: changes are (collection, document before or None, document after or None)."""
+        for collection, before, doc in changes:
+            if doc is None:
+                continue
+            data, old = doc["data"], before["data"] if before else {}
+            if collection == "items" and before is None and data.get("askedBy") != "you":
+                self.tally("rb.ask.created", kind=board_stats.ask_kind(data.get("kind")))
+            elif collection == "streams" and before:
+                if old.get("onIce") and not data.get("onIce"):
+                    self.tally("rb.card.ice", action="off")
+                if data.get("shareAnyway") and data["shareAnyway"] != old.get("shareAnyway"):
+                    self.tally("rb.team.sharing_actions", action="share_anyway")
+            elif collection == "meta" and doc["id"] == "compact":
+                for field, step in (("request", "asked"), ("handled", "handled")):
+                    if whole(data.get(field)) and data[field] > (old[field] if whole(old.get(field)) else 0):
+                        self.tally("rb.model.compacts", step=step)
+
+    def not_answered(self, item_ids):
+        """{id: status} of those of these items that stand on the board and are not answered."""
+        with self.lock:
+            return {item_id: self.docs["items"][item_id]["data"].get("status") for item_id in item_ids
+                    if isinstance(item_id, str) and item_id in self.docs["items"] and self.docs["items"][item_id]["data"].get("status") != "answered"}
+
+    def tally_answered(self, waiting, channel):
+        """Counts those of `waiting` (not_answered, from before the write) that are answered now. A press of Read is answered and closed in one
+        batch (with_read_digests): an ask that was open and is closed with that choice counts too."""
+        with self.lock:
+            for item_id, before in waiting.items():
+                data = self.docs["items"].get(item_id, {}).get("data", {})
+                pressed = before == "open" and data.get("status") == "closed" and data.get("choice") in (board_items.READ, "done")
+                if (data.get("status") == "answered" or pressed) and data.get("askedBy") != "you":
+                    self.tally("rb.ask.answered", kind=board_stats.ask_kind(data.get("kind")), channel=channel)
+
+    def tally_minute(self, page):
+        """A minute of use, once a minute for each page: the page says it is in use that often, and once more after a reconnect."""
+        with self.lock:
+            now = time.monotonic()
+            if page not in self.minute_counted or now - self.minute_counted[page] >= 55:  # 55: the page's minute, less the way here
+                self.minute_counted[page] = now
+                self.tally("rb.use.minutes")
+
     def commit(self, planned, restore, tabs=(), boards=None, opened=None):
         """Writes the planned documents, all of them or none, and tells the open streams and the team link. `tabs`: sessions
         that get a tab without a document, as one whose waiter connects does. `boards`: which boards are private from now on, and `opened`: the cards
@@ -1035,6 +1083,8 @@ class Store:
                     with contextlib.suppress(OSError):
                         board_team.private_write(self.private_file, was)
                 raise Refused(500, "the batch was not applied: " + str(error)) from error
+            if not restore:
+                self.tally_batch([(collection, before, doc) for (collection, _, before), (_, _, doc) in zip(done, planned)])
             for collection in dict.fromkeys(collection for collection, _, _ in planned if collection in SNAPSHOT_COLLECTIONS):
                 self.broadcast_docs(collection)
             if held != was and self.streams:
@@ -1595,6 +1645,25 @@ class Store:
 # through board.py between the turn's start and now, found by the `sid` and `sidAt` board.py stamps on them (never by
 # `at`, which the session writes itself). The turn holds those lines' ids as `lines`, which link it to its cards.
 
+# Which usage counter a team action, or an act on a discussion, is (board_stats.STATS). One that is not here is not counted.
+TEAM_NOTES = {"send": "sent", "send-item": "sent", "reply": "replied", "take": "taken", "takeandsend": "taken", "done": "done", "passon": "passed"}
+DISCUSSION_ACTS = {"create": "opened", "line": "replied", "read": "read", "withdraw": "taken_back", "delete": "deleted"}
+JOIN_ANSWERS = {"connect": "accepted", "no": "refused"}
+
+
+def count_team_action(store, action, body):
+    if action == "send-item" and body.get("how") == "self":
+        return  # the person sends it another way: the board sends nothing
+    if action == "send-item" and body.get("answer") is True:
+        store.tally("rb.team.notes", action="replied")
+    elif action in TEAM_NOTES:
+        store.tally("rb.team.notes", action=TEAM_NOTES[action])
+    elif action == "share":
+        store.tally("rb.team.sharing_actions", action="private_new" if body.get("answer") == "new-only" else "share")
+    elif action == "visibility":
+        store.tally("rb.team.sharing_actions", action="private" if body.get("visibility") == "private" else "share")
+
+
 def keep_turn(store, body):
     sid, start, text = body.get("sid"), body.get("start"), body.get("text")
     if set(body) != {"sid", "start", "text"} or not isinstance(sid, str) or not board_hooks.SESSION_ID.match(sid):
@@ -1647,17 +1716,26 @@ class Handler(BaseHTTPRequestHandler):
             self.check_caller()
             route(urlparse(self.path))
         except board_connect.NameGiven as refusal:
-            self.send_json(refusal.status, {"error": str(refusal), "given": True})
+            self.send_refusal(refusal.status, {"error": str(refusal), "given": True})
         except board_shared.Changed as refusal:
-            self.send_json(refusal.status, {"error": str(refusal), "present": refusal.present})
+            self.send_refusal(refusal.status, {"error": str(refusal), "present": refusal.present})
         except board_shared.Taken as refusal:
-            self.send_json(refusal.status, {"error": str(refusal), "taker": refusal.taker})
+            self.send_refusal(refusal.status, {"error": str(refusal), "taker": refusal.taker})
         except board_team.Held as refusal:
-            self.send_json(refusal.status, {"error": str(refusal), "held": refusal.held})
+            self.send_refusal(refusal.status, {"error": str(refusal), "held": refusal.held})
         except Refused as refusal:
-            self.send_json(refusal.status, {"error": str(refusal)})
+            self.send_refusal(refusal.status, {"error": str(refusal)})
         except board_team.LocalFile as error:
-            self.send_json(500, {"error": str(error)})
+            self.send_refusal(500, {"error": str(error)})
+
+    def count_error(self, status):
+        store = getattr(self.server, "store", None)  # the start page's server (board_start.py) has no board, so it counts nothing
+        if store:
+            store.tally("rb.health.errors", route=board_stats.route_of(urlparse(self.path).path), code=status)
+
+    def send_refusal(self, status, payload):
+        self.count_error(status)
+        self.send_json(status, payload)
 
     def check_caller(self):
         """Only this server's own page and board.py get in. Another web page on this machine cannot send this
@@ -1824,14 +1902,23 @@ class Handler(BaseHTTPRequestHandler):
                 notes = [] if person or restore else board_close.check_writes(store, writes)
                 by_page = person and not restore and body.get("phone") is not True  # what came from the phone page is not from a press on this one
                 notes += [] if by_page or restore else store.not_opened(writes)
+                waiting = {} if restore else store.not_answered([w.get("doc_id") for w in writes if w.get("collection") == "items"])
                 results = store.write(writes, restore=restore, by_session=not person and not restore, by_page=by_page)
+                store.tally_answered(waiting, "phone" if body.get("phone") is True else "page" if person else "session")
+                if body.get("phone") is True:
+                    store.tally("rb.phone.replies_pushes", event="reply")
                 if store.driver:
                     board_trust.note_writes(store.driver, writes, board_driver.driven_adapters())
             self.send_json(200, dict({"results": results}, **({"notes": notes} if notes else {})))
         elif url.path == "/api/answer":
             # The page's answer to an ask of an agent the board runs: {item, choice, reply}. No other address of the page or
             # of board.py writes such an ask, but for the import from the phone page (`phone` on /api/write).
-            self.send_json(200, self.server.store.driver.answer(body))
+            store = self.server.store
+            with store.lock:
+                waiting = store.not_answered([body.get("item")])
+                answer = store.driver.answer(body)
+                store.tally_answered(waiting, "page")
+            self.send_json(200, answer)
         elif url.path.startswith("/api/files/"):
             # Open and Show in Finder, by a press on the page alone: a browser names its page in Origin, which `check_caller` compared.
             if body.get("page") is not True or self.headers.get("Origin") is None:
@@ -1867,10 +1954,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, board_close.close(self.server.store, body))
         elif url.path == "/api/ice":
             # Move to my backlog and the drawer's line for an idea, or board.py backlog (`by` "session").
-            self.send_json(200, board_ice.act(self.server.store, body, page=body.get("by") != "session"))
+            answer = board_ice.act(self.server.store, body, page=body.get("by") != "session")
+            self.server.store.tally("rb.card.ice", action="on" if body.get("action") == "put" else "idea")
+            self.send_json(200, answer)
         elif url.path == "/api/knowledge":
             # Save as knowledge, the drawer and board.py knowledge draft, get and used. Only a browser sends Origin, which `check_caller` compared with this page's address.
-            self.send_json(200, board_uses.act(self.server, body, person=body.get("page") is True and self.headers.get("Origin") is not None))
+            answer = board_uses.act(self.server, body, person=body.get("page") is True and self.headers.get("Origin") is not None)
+            self.server.store.tally("rb.knowledge.actions", action=body.get("action"))
+            self.send_json(200, answer)
         elif url.path == "/api/acquire":
             ttl = body.get("ttl_ms")
             if not isinstance(ttl, (int, float)):
@@ -1904,6 +1995,7 @@ class Handler(BaseHTTPRequestHandler):
             with store.lock:
                 writes, moved = move_under_writes(store.docs["streams"], str(body.get("card")), str(body.get("parent")))
                 store.write(writes)
+            store.tally("rb.card.moved_under_out", action="under")
             self.send_json(200, {"moved": moved})
         elif url.path == "/api/move-session":
             # The page's "Move to session...": the card's new owner and a `moved` item, written under one lock.
@@ -1945,6 +2037,7 @@ class Handler(BaseHTTPRequestHandler):
             with store.lock:
                 writes, moved = move_out_writes(store.docs["streams"], store.get("meta", "board"), str(body.get("card")))
                 store.write(writes)
+            store.tally("rb.card.moved_under_out", action="out")
             self.send_json(200, {"moved": moved})
         elif url.path.startswith("/api/work/"):
             self.send_json(200, self.work_action(url.path[len("/api/work/"):], body))
@@ -1952,9 +2045,16 @@ class Handler(BaseHTTPRequestHandler):
             # The team's discussions, for the page alone, reading too: a browser names its page in Origin, which `check_caller` compared.
             if body.get("page") is not True or self.headers.get("Origin") is None:
                 raise Refused(403, "a discussion is the team's: the person reads and writes there, on the board's page")
-            self.send_json(200, self.server.team.shared.act(url.path[len("/api/shared/"):], body))
+            action = url.path[len("/api/shared/"):]
+            answer = self.server.team.shared.act(action, body)
+            if action in DISCUSSION_ACTS:
+                self.server.store.tally("rb.team.discussions", action=DISCUSSION_ACTS[action])
+            self.send_json(200, answer)
         elif url.path.startswith("/api/team/"):
-            self.send_json(200, self.team_action(url.path[len("/api/team/"):], body))
+            action = url.path[len("/api/team/"):]
+            answer = self.team_action(action, body)
+            count_team_action(self.server.store, action, body)
+            self.send_json(200, answer)
         elif url.path == "/api/update":
             if self.headers.get("Origin") is None:
                 raise Refused(403, "only the person starts an update, on the board's page")
@@ -1970,12 +2070,17 @@ class Handler(BaseHTTPRequestHandler):
                     and body.get("tab") in (None, "board", "team")):
                 raise Refused(400, "presence is {page: an id of 8 to 64 letters, digits, _ or -, active: true or false, tab: board or team}")
             self.server.store.set_presence(body["page"], body["active"], body.get("tab"))
+            if body["active"]:
+                self.server.store.tally_minute(body["page"])
             if body.get("tab") == "team":
                 self.server.team.wake_poll()  # the cache reads the hub at once when its last read is older than 15 s
             self.send_json(200, {"active": self.server.store.page_in_use()})
         elif url.path == "/api/connect":
             # Connect or "Not this one" on the page: {page, sid, answer, name}.
-            self.send_json(200, self.server.store.connect.press(body))
+            answer = self.server.store.connect.press(body)
+            if body.get("answer") in JOIN_ANSWERS:
+                self.server.store.tally("rb.board.sessions_joined", answer=JOIN_ANSWERS[body["answer"]])
+            self.send_json(200, answer)
         elif url.path == "/api/restart":
             # Restart a session on the Claude Code installed since, by a press on the page alone (board_restart.py): a browser names its page in Origin.
             if body.get("page") is not True or self.headers.get("Origin") is None:
@@ -2007,6 +2112,7 @@ class Handler(BaseHTTPRequestHandler):
             # server that already replaced that one on the same port, which must keep running.
             if body.get("pid") != os.getpid():
                 raise Refused(409, "this server is pid " + str(os.getpid()) + ", not " + json.dumps(body.get("pid")))
+            self.server.store.tally("rb.health.restarts", event="stop")
             self.send_json(200, {"stopping": True})
             threading.Thread(target=stop_between_writes, args=(self.server.store,), daemon=True).start()
         else:
@@ -2149,6 +2255,8 @@ class Handler(BaseHTTPRequestHandler):
         temporary = folder / (file_id + ".tmp")
         temporary.write_bytes(data)
         board_platform.replace(temporary, folder / file_id)
+        # The page does not say yet whether a file was dropped, pasted or chosen with the button.
+        self.server.store.tally("rb.card.attachments", via="other", size=board_stats.size_of(length))
         return {"id": file_id, "name": name, "type": kind, "size": length}
 
     def send_attachment(self, file_id):
@@ -2186,6 +2294,7 @@ class Handler(BaseHTTPRequestHandler):
             headers, body = self.server.files.get(url.path, look, "http://127.0.0.1:" + str(self.server.server_port))
         except Refused as refusal:
             status, (headers, body) = refusal.status, board_files.trouble(str(refusal))
+            self.count_error(status)
         self.send_response(status)
         for name, value in headers.items():
             self.send_header(name, value)
@@ -2386,6 +2495,7 @@ def stop_when_idle(store, idle_seconds):
     while True:
         time.sleep(min(30, idle_seconds / 4))
         if store.idle_seconds() > idle_seconds and not (store.busy and store.busy()) and not (store.driver and store.driver.busy()):
+            store.tally("rb.health.restarts", event="idle_stop")
             stop_between_writes(store)  # as a signal does: never in the middle of a write, such as a digest run's
 
 
@@ -2521,6 +2631,8 @@ def main():
     except OSError:
         server, token = BoardHTTPServer(("127.0.0.1", 0), Handler), None  # the old port is taken: any free one. Who has it can hear the old token and key
     server.store = Store(board_dir / "data", board_dir.parent / "board.json")
+    board_stats.prune(board_dir)
+    server.store.tally("rb.health.restarts", event="start")
     server.token = token or secrets.token_urlsafe(32)
     # A project can be in a folder that a browser on macOS asks about before it reads there. On Linux a browser may read no folder of the home whose name begins with a dot.
     server.door.folder = registry_dir().parent if sys.platform == "darwin" else board_dir

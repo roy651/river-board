@@ -208,6 +208,7 @@ import board_items
 import board_keep
 import board_knowledge
 import board_skills
+import board_stats
 import board_notes
 import board_offers
 import board_overview
@@ -2535,6 +2536,7 @@ def print_push_text(project, item_ids, card_ids, session):
         marked = {item_id: card_id for item_id, card_id in marked.items() if card_id in asked_on or item_id not in due}
     if line:
         print(line)
+        board_stats.count(board_dir(project), "rb.phone.replies_pushes", event="push")
     unpushed = {item["id"]: versions.get(item["id"]) for item in data["items"]
                 if "pushedAt" in item and item["pushedAt"] is None and (item["id"] in marked or item["id"] in agents or (item["id"] in item_ids and item.get("askedBy") == "team"))}
     if unpushed:
@@ -2796,6 +2798,7 @@ def meters_setup(project, undo, yes):
             write_settings(settings_path, settings)
             wrapped_path.unlink(missing_ok=True)
             print("Done. The previous status line is back.")
+            board_stats.count(board_dir(project), "rb.cli.meters_setup", action="undo")
             decline(folder)
         return None
 
@@ -2831,6 +2834,7 @@ def meters_setup(project, undo, yes):
         (folder / DECLINED).unlink(missing_ok=True)
         (folder / HOOK_FAILED).unlink(missing_ok=True)
     print("Done. The board's meters show after the status line's next draw, in every project with a board. Undo with: meters-setup --undo")
+    board_stats.count(board_dir(project), "rb.cli.meters_setup", action="setup")
     if current is not None:
         print(OLD_LINE_NOTE)
     print_project_note(project, settings_path)
@@ -3415,6 +3419,7 @@ def main():
         line = board_shared.push_line(meta)
         if line:
             print(line)
+            board_stats.count(board_dir(project), "rb.phone.replies_pushes", event="push")
             stamp_named(connect(project), board_shared.to_push(meta), "pushed")
         return
     if args.command == "push-text" and args.quota:
@@ -3422,6 +3427,7 @@ def main():
         line = board_usage.push_line(mirror.read_data(board_dir(project) / "data")["meta"], args.quota, board_digest.zone_of(board_digest.machine_zone()) or timezone.utc)
         if line:
             print(line)
+            board_stats.count(board_dir(project), "rb.phone.replies_pushes", event="push")
         return
     if args.command == "push-text":
         print_push_text(project, args.item_ids, args.card, args.session or named)
@@ -3494,6 +3500,8 @@ def main():
         print(json.dumps(checked(*request(server, "POST", path, body)), ensure_ascii=False))
     elif args.command == "knowledge":
         knowledge_command(server, args, named or opening_session(project, default_session))
+        if args.knowledge_command in board_stats.STATS["rb.cli.knowledge"]["action"]:
+            board_stats.count(board_dir(project), "rb.cli.knowledge", action=args.knowledge_command)
     elif args.command == "status":
         status(read_board(server), args.session or default_session, home)
     elif args.command == "new-card":
@@ -3526,12 +3534,14 @@ def main():
             sys.exit("--since is an ISO time, such as 2026-12-17T07:00:00Z.")
         digest = board_digest.build(board_docs, now, since, checked(*request(server, "GET", "/api/meters")), board_digest.without_titles(None if removed_from_team(project) else team_cache_file(project)), checked(*request(server, "GET", "/api/knowledge")).get("toConfirm", 0))
         print(json.dumps(digest, ensure_ascii=False) if args.format == "json" else board_digest.render_md(digest))
+        board_stats.count(board_dir(project), "rb.cli.digest_overview", action="digest")
     elif args.command == "work":
         work_command(server, args)
     elif args.command == "overview-input":
         print_overview_input(server, project, args.since, home)
     elif args.command == "overview-save":
         save_overview(server, Path(args.file), args.session or default_session)
+        board_stats.count(board_dir(project), "rb.cli.digest_overview", action="overview")
     elif args.command == "snapshot":
         write_snapshot(server, project)
     elif args.command == "sessions":

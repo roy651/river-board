@@ -6,6 +6,10 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- **Usage counters**: the board counts how its features are used, per day, in `.claude/board/stats/`. Nothing is sent yet.
+
 ## 0.61.0 (2026-12-30)
 
 - **Restart a session for a newer Claude Code.** A session that still runs on an older Claude Code than the one installed has a dot on its tab and in the header. Press it: the board says what is at work in the session, what goes on and what stops, and restarts it at your press. For a session in a terminal window, and for one that runs since before this version, it gives the line to type.
