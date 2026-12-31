@@ -59,21 +59,22 @@ def why_not(store, card):
     return at_work(store, card)
 
 
-def at_work(store, card):
-    """Why this card cannot be put aside, after its name, or "": somebody works on it, or waits for something on it."""
+def at_work(store, card, closing=()):
+    """Why this card cannot be put aside, after its name, or "": somebody works on it, or waits for something on it. `closing`: the ids of the open asks that close
+    with it, which are no reason then."""
     data = card["data"]
     if recurring(card):
         return "runs on a schedule: pause it instead"
     if not board_waits.is_ordinary(card):
         return "is a team card, which follows the hub"
     state = data.get("state") or "idle"
-    if state in STATES and state not in ("idle", "parked"):
+    if state in STATES and state not in ("idle", "parked") and not (state == "you" and closing):
         return "is " + ("your move" if state == "you" else state) + ": only an idle or a parked card can go to a backlog"
     waiting = [doc for doc in store.docs["items"].values() if doc["data"].get("stream") == card["id"]]
     waits = board_items.waits_on(dict(data, id=card["id"]), [doc["data"] for doc in waiting])
     if waits:
         return "waits on " + waits + " for an answer: stop waiting first"
-    asks = [doc for doc in waiting if doc["data"].get("status") == "open" and doc["data"].get("askedBy") != "you"]
+    asks = [doc for doc in waiting if doc["data"].get("status") == "open" and doc["data"].get("askedBy") != "you" and doc["id"] not in closing]
     if asks:
         return "has an open ask (" + board_waits.named(asks, card) + "): answer it or have it closed first"
     replies = [doc for doc in waiting if doc["data"].get("status") == "answered"]

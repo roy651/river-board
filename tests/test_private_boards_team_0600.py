@@ -406,8 +406,8 @@ class WaysTest(PrivateCase):
 
     def test_a_note_that_waits_for_the_server_loses_the_name(self):
         self.page("/api/areas", action="add", name="Quaggamerger", session="home")
+        self.wire.cuts()  # before the card: a card of a board that is not private yet goes out with the board's name
         self.set_card("w1", no=1, title="There", area="Quaggamerger")
-        self.wire.cuts()
         self.restarted(self.alice)  # no connection is left
         self.team(self.alice, "send", to=["blake"], text="quaggaWaits", card="w1", expects="answer")
         areas = self.alice.docs("meta")["areas"]["data"]["areas"]

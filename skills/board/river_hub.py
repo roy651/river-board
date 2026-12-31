@@ -121,11 +121,13 @@ STALLED_WAITING_SECONDS = 3 * 86400     # board_digest.py's STALLED_WAITING
 CARD_TEXTS = ("summary", "news", "next", "running", "blocked", "waitingOn")
 CARD_KEYS = {"id", "label", "title", "state", "due", "updatedAt", "parent", "recurring", "blocks", "asks", "decisions",
              "private", "sharedUnder"} | set(CARD_TEXTS)
-CARD_OPTIONAL_KEYS = ("deadline", "area", "blockedBy", "work")  # sent only when the card has them; GET /api/hello lists them
+CARD_OPTIONAL_KEYS = ("deadline", "area", "blockedBy", "work", "history")  # sent only when the card has them; GET /api/hello lists them
 DECISION_IDS = "decisionIds"  # in the same list: a decision may carry `id`, its readable id (W12-D3)
 WORK_COUNTS = ("commits", "added", "removed", "reviews")  # a card's `work`: these whole numbers and `tests`, a line or null
 WORK_COUNT_MAX = 10 ** 9
 WORK_TESTS_MAX = 100
+HISTORY_LINES_MAX = 300                 # lines of a card's History, and the characters of one
+HISTORY_LINE_MAX = 400
 AREA_MAX = 40                           # characters of a card's area, and of each of the team's areas
 AREAS_MAX = 30                          # areas in the team's list
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -384,6 +386,9 @@ def public_invite(invite):
 
 INVITE_TAKEN_BACK = "This invite was taken back. Ask an admin of the team for a new one."
 PASS_TAKEN_BACK = "This link was taken back. Ask the owner of the server for a new one."
+# What a browser shows of a link that was not taken back. It says nothing of whether the link is good: the board does, once it is pasted there.
+INVITE_OPENED = "This is an invite to a River Board team. On your board press the plus button, choose \"Join a team\", and paste this link."
+PASS_OPENED = "This link opens a new team on a River Board server. On your board press the plus button, choose \"Open a new team\", and paste this link."
 
 
 def link_records(folder):
@@ -515,6 +520,13 @@ def is_work(value):
             and all(isinstance(value[key], int) and not isinstance(value[key], bool) and 0 <= value[key] <= WORK_COUNT_MAX for key in WORK_COUNTS))
 
 
+def is_history(value):
+    """True for a card's History: its newest lines, {at, text} each, and how many earlier ones the owner's board keeps."""
+    return (isinstance(value, dict) and set(value) == {"lines", "earlier"} and is_count(value["earlier"]) and isinstance(value["lines"], list)
+            and len(value["lines"]) <= HISTORY_LINES_MAX
+            and all(isinstance(line, dict) and set(line) == {"at", "text"} and is_text(line["at"], 40) and is_text(line["text"], HISTORY_LINE_MAX) for line in value["lines"]))
+
+
 def block_problem(block):
     kind = block.get("t") if isinstance(block, dict) else None
     if kind in ("p", "h", "code"):
@@ -549,7 +561,7 @@ def card_problem(card_id, card):
               ("sharedUnder", card["sharedUnder"] in ("public", "private"))]
     checks += [(name, is_text(card[name], 4000, null=True)) for name in CARD_TEXTS]
     checks += [(name, fits) for name, fits in (("deadline", is_date(card.get("deadline"))), ("area", is_text(card.get("area"), AREA_MAX)),
-                                               ("blockedBy", is_card_link(card.get("blockedBy"))), ("work", is_work(card.get("work")))) if name in card]
+                                               ("blockedBy", is_card_link(card.get("blockedBy"))), ("work", is_work(card.get("work"))), ("history", is_history(card.get("history")))) if name in card]
     wrong = [name for name, fits in checks if not fits]
     if wrong:
         return "wrong type or length: " + ", ".join(wrong)
@@ -615,10 +627,10 @@ def has_phrase(card, phrase):
 def track_view(card):
     """What a track keeps of the form it was last matched against: the fields the filters read, and a digest of the
     rest for `any`. The digest leaves sharedUnder and the work counts out (content_hash), so a change of those alone
-    never counts as `any`. A decision's readable id is left out of both: it changes with the card's label, and it
+    never counts as `any`, and the History, which arrives on many old cards at once when a hub before 0.61.0 is updated. A decision's readable id is left out of both: it changes with the card's label, and it
     arrives on every old decision at once when a board of 0.41.0 connects."""
     return {"state": card["state"], "decisions": without_ids(card["decisions"]), "news": card.get("news"), "next": card.get("next"),
-            "digest": content_hash(card)}
+            "digest": content_hash({key: value for key, value in card.items() if key != "history"})}
 
 
 def without_ids(decisions):
@@ -3229,7 +3241,7 @@ class Handler(BaseHTTPRequestHandler):
             if not any(m["id"] == owner for m in members(data)):
                 raise Refused(404, "no member " + str(owner))
             reconciled = owner in hub.reconciled
-            cards = [dict({key: value for key, value in shown_card(entry["card"], member).items() if key not in ("blocks", "decisions")},
+            cards = [dict({key: value for key, value in shown_card(entry["card"], member).items() if key not in ("blocks", "decisions", "history")},
                           effectiveAt=entry.get("effectiveAt"), hash=shown_hash(entry, member), reconciled=reconciled)
                      for _, _, entry in hub.visible(owner)]
             self.send_json(200, {"member": owner, "cards": cards})
@@ -3413,16 +3425,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def opened_in_browser(self, token):
         """GET /join/<token>: a person opened the link in place of pasting it on their board. One that was taken back says so. Any
-        other gets the same answer whether it is good or not, and is not used up."""
+        other says what to do with it, in the same words whether it is good or not, and is not used up."""
         teams = self.server.teams
+        if not token:
+            raise Refused(404, "no such address")
         if token.endswith(PASS_END):
             record, words = link_record(teams.passes, token[:-len(PASS_END)]), PASS_TAKEN_BACK
         else:
             hub = teams.hub_of(token)
             record, words = link_record(hub.data / "invites", token) if hub else None, INVITE_TAKEN_BACK
-        if record is None or not record.get("removedAt"):
-            raise Refused(404, "no such address")
-        self.send_body(410, "text/plain; charset=utf-8", words.encode("utf-8"))
+        taken_back = record is not None and bool(record.get("removedAt"))
+        if not taken_back:
+            words = PASS_OPENED if token.endswith(PASS_END) else INVITE_OPENED
+        self.send_body(410 if taken_back else 200, "text/plain; charset=utf-8", words.encode("utf-8"))
 
     def send_invite(self, invite, token):
         self.send_json(200, {"invite": public_invite(invite), "link": self.address() + "/join/" + token})
