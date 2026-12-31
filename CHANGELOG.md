@@ -6,7 +6,7 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
-## Unreleased
+## 0.64.0 (2027-01-01)
 
 - **Files on notes to colleagues and in discussions.** The paper clip is there too now, for up to 100 MB. When you send, River Board copies the file into a folder that your team shares through Box, OneDrive, Google Drive or a network drive. The note carries the file's name and its place in that folder, never a path of your computer, and River Board signs in nowhere.
 - **An admin sets the folder** in the team's settings, or while they open a new team: the folder itself, and its link on the web for those who do not have it yet. Without one, the paper clip offers to ask the admin. An admin can change or remove it: nothing in it is moved or deleted, and the files sent before still open.
