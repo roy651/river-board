@@ -2146,7 +2146,7 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get("action") == "add" and isinstance(body.get("private"), bool) and not board_areas.areas_problem({"areas": areas}):
                     boards = self.person_says(body, board_private.with_board, store.private_boards, {"area": areas[-1]["id"]}, areas, store.home_session(), body["private"])
                 store.write(writes, boards=boards)
-            store.tally("rb.board.areas", action=body.get("action"))
+            store.tally("rb.board.boards_changed", action=body.get("action"))
             self.send_json(200, {"areas": areas})
         elif url.path in ("/api/who-sees/ask", "/api/who-sees/set", "/api/who-sees/go-on"):
             self.send_json(200, self.person_says(body, self.who_sees, url.path.rsplit("/", 1)[1], body))

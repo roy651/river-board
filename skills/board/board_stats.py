@@ -162,7 +162,7 @@ STATS = {
     "rb.model.turn_errors": {"category": ERROR_CATEGORIES},
     "rb.model.driven_tool_calls": {"agent": AGENT_NAMES},
     "rb.model.driven_turns": {"event": ("started", "ended", "failed", "stopped"), "agent": AGENT_NAMES},
-    "rb.board.areas": {"action": ("add", "rename", "close")},
+    "rb.board.boards_changed": {"action": ("add", "rename", "close")},
     "rb.team.membership_actions": {"action": MEMBERSHIP_ACTIONS},
     "rb.team.wait_actions": {"action": WAIT_ACTIONS},
     "rb.phone.helper": {"event": ("started", "stopped", "read_error")},

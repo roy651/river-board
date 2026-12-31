@@ -141,7 +141,7 @@ class RouteCounters(Page):
         self.assertEqual(self.totals("rb.card.blocked_unblocked"), {("block",): 1, ("unblock",): 1})
         self.assertEqual(self.totals("rb.card.marked_done"), {(): 1})
         self.assertEqual(self.totals("rb.card.reopened"), {("session",): 1})
-        self.assertEqual(self.totals("rb.board.areas"), {("add",): 1})
+        self.assertEqual(self.totals("rb.board.boards_changed"), {("add",): 1})
 
     def test_reads_and_page_loads(self):
         self.server.door = mock.Mock()
