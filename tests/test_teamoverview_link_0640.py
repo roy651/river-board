@@ -8,6 +8,7 @@ Run from the plugin folder:
 import http.client
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from pathlib import Path
 from unittest import mock
 
 import test_hub
+import test_team
 from test_hub import river_hub, wait_until
 from test_notes_clear_0550 import NotesCase
 import board
@@ -432,6 +434,24 @@ class OlderTest(TeamOverviewCase):
         self.hub.restart()  # and forward again
         self.until(lambda: self.lines(self.alice), 30)
         self.assertEqual(len(self.kept()["overviews"]), 1)
+
+    def test_an_older_board_beside_the_new_team_server(self):
+        found = subprocess.run(["git", "-C", str(test_team.SKILL), "archive", "9d69c1d", "."], capture_output=True, check=True).stdout
+        folder = Path(tempfile.mkdtemp(prefix="older-board-"))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        subprocess.run(["tar", "-x", "-C", str(folder)], input=found, check=True)
+        with mock.patch.multiple(test_team, SERVER=folder / "board_server.py", CLI=folder / "board.py"):
+            blake = self.joined("Blake")
+        self.act(blake, "read", 404)
+        self.shared_card(blake, "b1", no=3, title="Price list")
+        self.ready(self.alice)
+        self.on_the_hub("Web shop", "Price list")
+        self.due_now()
+        self.until(lambda: self.lines(self.alice))
+        self.assertIn("Price list", self.calls(self.alice)[0]["asked"])
+        note = self.ask("blake")  # what the two do otherwise goes on
+        self.arrived(blake, note)
+        self.assertEqual((blake.team_state(), self.calls(blake)), ("connected", []))
 
 
 if __name__ == "__main__":

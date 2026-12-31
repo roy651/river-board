@@ -152,7 +152,9 @@ class RemoveTest(HubTest):
                   "/api/done": {"noteId": "to-dan-here"}, "/api/cards": {"put": [{"id": "w2", "card": shared("w2")}]}, "/api/track": {"member": "mia", "card": "w1", "target": "t", "filter": {"kind": "any"}},
                   "/api/untrack": {"member": "mia", "card": "w1", "target": "t"}, "/api/ended": {"noteId": "from-dan-here"}, "/api/leave": {}, "/api/invites": {"name": "Dan", "role": "admin"}, "/api/remove": {"member": "eve"},
                   "/api/invites/remove": {"id": invite}, "/api/invites/renew": {"id": invite},
-                  "/api/role": {"member": "eve", "admin": True}, "/api/team": {"name": "Mine", "visibility": "private"}, "/api/close": {"name": "Platform"}}
+                  "/api/role": {"member": "eve", "admin": True}, "/api/team": {"name": "Mine", "visibility": "private"}, "/api/close": {"name": "Platform"},
+                  "/api/teamoverview/allow": {"on": True}, "/api/teamoverview/take": {"key": "0" * 32}, "/api/teamoverview/save": {"key": "0" * 32, "lines": []}, "/api/teamoverview/stop": {"key": "0" * 32, "why": "stopped"},
+                  "/api/teamoverview/remove": {"day": "2027-01-08"}, "/api/teamoverview/settings": {"at": "08:00"}}
         writes = {path for (method, path), access in river_hub.ROUTES.items() if method == "POST" and access in ("member", "admin")}
         bodies.update({path: {"card": card, "text": "late", "names": [], "kind": "discussion", "title": "late", "blocks": [], "version": 1, "state": "closed", "outcome": "x"} for path in writes if path.startswith("/api/shared/")})
         self.assertEqual(set(bodies), writes, "a new address that writes needs its line here")
