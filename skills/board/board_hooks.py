@@ -188,7 +188,7 @@ def sight_recorded_boards(event, hook):
         server = board.read_server_file(entry["project"])
         try:
             if server:
-                seen(server, sid, event, hook_folder, None, timeout=SIGHTING_SECONDS)
+                seen(server, sid, event, hook_folder, None, timeout=SIGHTING_SECONDS, more=work_said(event, hook))
         except Exception:
             continue  # one board that fails leaves the others their sighting
 
@@ -200,10 +200,35 @@ def session_line(adapter, session):
     return "You work on this board as the session " + str(session) + "."
 
 
-def seen(server, sid, event, hook_folder, session, timeout=SEEN_SECONDS):
+def work_said(event, hook):
+    """What a hook of an agent whose sessions the board can restart (board_restart.py) says besides: at a turn's end what goes on after it, at the
+    start of the session its PATH, and whether nothing said before counts any more (`fresh`: not when the conversation was only shortened)."""
+    import agent
+    adapter = agent.current()
+    if not hasattr(adapter, "restart_session"):
+        return {}
+    if event == "stop":
+        return {"work": adapter.work_at_stop(hook)}
+    if event == "start":
+        return {"fresh": hook.get("source") != "compact", "path": os.environ.get("PATH", "")}
+    return {}
+
+
+def turn_goes_on(event, hook):
+    """Tells the conversation's boards that a turn runs which no prompt of the person began: its waiter woke it, or a hook of this file kept it at work."""
+    import agent
+    if event != "prompt" or not hasattr(agent.current(), "restart_session"):
+        return
+    _, sid, server, _, _, hook_folder = server_of(hook)
+    if server:
+        seen(server, sid, "turn", hook_folder, None)
+    sight_recorded_boards("turn", hook)
+
+
+def seen(server, sid, event, hook_folder, session, timeout=SEEN_SECONDS, more=None):
     import agent
     import board
-    body = {"sid": sid, "event": event, "agent": agent.current().NAME, "folder": str(hook_folder), "session": session}
+    body = {"sid": sid, "event": event, "agent": agent.current().NAME, "folder": str(hook_folder), "session": session, **(more or {})}
     board.request(server, "POST", "/api/seen", body, timeout=timeout)
 
 
@@ -637,7 +662,7 @@ def start(hook):
     if not server:
         return line if not adapter.REPLIES_THROUGH_HOOKS else adapter.hook_output("start", joined(rules, list_beside(folder, sid, hook, hook_folder, rules, "", "")))
     try:
-        seen(server, sid, "start", hook_folder, session)
+        seen(server, sid, "start", hook_folder, session, more=work_said("start", hook))
     except OSError:
         if adapter.REPLIES_THROUGH_HOOKS:
             down = "river-board: this folder has a board, but its server is not running. Run: " + board_platform.command_line(BOARD_SCRIPT, "start")
@@ -723,7 +748,7 @@ def stop(hook):
         status, answer = board.request(server, "POST", "/api/turn", {"sid": sid, "start": second_of(start_time) or second_of(now), "text": cut(text)}, timeout=HOOK_SECONDS)
         kept = answer.get("kept") if status == 200 and isinstance(answer, dict) else None
     # After a turn too: only /api/seen carries the folder and its session (see the module docstring).
-    seen(server, sid, "stop", hook_folder, session)
+    seen(server, sid, "stop", hook_folder, session, more=work_said("stop", hook))
     if not adapter.REPLIES_THROUGH_HOOKS:
         return waiter_check(adapter, hook, sid, server, folder) or chat_check(adapter, hook, sid, folder, kept)
     if not adapter.STOP_CONTINUES or hook.get("stop_hook_active") is True or hook.get("continuation_active") is True or os.environ.get(DRIVEN_VARIABLE):
@@ -836,7 +861,11 @@ def run(event, hook, said):
     """Runs the event's hook and keeps what it prints for the agent in said[0], then sends the sightings of the other
     boards that record the conversation (sight_recorded_boards). They come after said[0] is set, so a slow server
     there cannot cost the session what the hook prints: main prints it at HOOK_SECONDS whatever is still running."""
-    if os.environ.get(NO_TURNS_VARIABLE) or is_no_prompt(event, hook):
+    if os.environ.get(NO_TURNS_VARIABLE):
+        return
+    if is_no_prompt(event, hook):
+        with contextlib.suppress(BaseException):   # a hook never disturbs the session
+            turn_goes_on(event, hook)
         return
     if event == "list":   # the start hook beside it does the rest
         try:
@@ -869,6 +898,8 @@ def run(event, hook, said):
         nothing_printed()  # a hook never disturbs the session: any failure, a server that does not answer included, writes nothing
     try:
         sight_recorded_boards(event, hook)
+        if event == "stop" and said[0]:   # the turn goes on with what this hook said
+            turn_goes_on("prompt", hook)
     except BaseException:
         pass  # the same
 

@@ -7,7 +7,7 @@ what is personal: questions and actions, replies, files, talk lines, pins, reads
 Open asks go as a count; decisions taken as their readable id, title, chosen option and time. A deadline, an area and the
 teammate's card a blocked card waits on go only when set (`optional_fields`), and so do the counts of the work on the
 card (board_work.counts: commits, lines, reviews and the last test line, never a subject or a path), which the hub
-shows to managers only.
+shows to managers only. Its History goes too, the newest lines that have room (`shared_history`).
 """
 
 import base64
@@ -16,6 +16,7 @@ import json
 import re
 from datetime import datetime
 
+import board_history
 import board_items
 
 CARD_MAX = 64 * 1024          # bytes of a card's canonical form; the hub refuses more
@@ -27,11 +28,13 @@ TEXT_MAX = 4000
 NOTE_PLACEHOLDER = "(a draft message, kept on the owner's board)"
 TEXT_FIELDS = ("summary", "news", "next", "running", "blocked")
 AREA_MAX = 40
+HISTORY_BYTES = 16 * 1024     # of the lines of its History that go along
+HISTORY_LINES_MAX = 300       # the hub refuses more
 WORK_TESTS_MAX = 100  # characters of the last test line in the work counts; the hub refuses more
-# Keys the form carries only when the card has a value (0.37.0; work since 0.40.0), so a card without them keeps its
+# Keys the form carries only when the card has a value (0.37.0; work since 0.40.0, history since 0.61.0), so a card without them keeps its
 # hash. A hub lists the ones it takes and refuses a card with any other key: board_team.py drops the ones it does not
 # list.
-OPTIONAL_KEYS = ("deadline", "area", "blockedBy", "work")
+OPTIONAL_KEYS = ("deadline", "area", "blockedBy", "work", "history")
 DECISION_IDS = "decisionIds"  # the name in the hub's list for a decision's `id`, its readable id (0.41.0)
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -249,7 +252,25 @@ def shared_form(card_id, card, items, visibility, whole=False, work=None):
     form.update(optional_fields(card))
     if work:
         form["work"] = dict(work, tests=cut(work["tests"], WORK_TESTS_MAX) if work.get("tests") else None)
+    history = shared_history(card, None if whole else min(HISTORY_BYTES, CARD_MAX - len(canonical(form)) - 200))
+    if history:
+        form["history"] = history
     return form
+
+
+def shared_history(card, room):
+    """{lines: [{at, text}], earlier} of the card's History: its newest lines that `room` bytes hold, so that a long History never keeps a card from the team, and how
+    many older ones stay on the owner's board. With no room given, all of them. None for a card without one, or with no room at all. A line written while the card was
+    private is not among them, nor counted (board_private.mark_history)."""
+    short = cut_text if room is not None else lambda text, limit: text
+    lines, kept = [{"at": short(line["at"], 40), "text": short(line["text"], board_history.LINE_MAX)} for line in board_history.lines_of(card) if not line.get("private")], []
+    for line in reversed(lines):
+        if room is not None:
+            room -= len(canonical(line)) + 1
+            if room < 0 or len(kept) == HISTORY_LINES_MAX:
+                break
+        kept.append(line)
+    return {"lines": kept[::-1], "earlier": len(lines) - len(kept)} if kept else None
 
 
 def for_hub(form, fields):
@@ -423,6 +444,8 @@ def texts(form):
             yield where, block["v"] + ("\n" + block["label"] if block.get("label") else "")
     for decision in form["decisions"]:
         yield "a decision", decision["title"] + "\n" + decision["choice"]
+    for line in (form.get("history") or {}).get("lines", []):
+        yield "the History", line["text"]
     if (form.get("work") or {}).get("tests"):
         yield "the last test line", form["work"]["tests"]
 

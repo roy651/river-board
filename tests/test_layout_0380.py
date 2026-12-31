@@ -254,7 +254,7 @@ finish(result);
 localStorage.setItem("board-manual-order", "on"); manualOn = true; render(); await wait(30);
 Element.prototype.setPointerCapture = function () {};
 const grip = byId("grip-e"), middle = (id) => { const r = byId("head-" + id).getBoundingClientRect(); return r.top + r.height / 2; };
-const at = (name, y) => grip.dispatchEvent(new PointerEvent(name, { bubbles: true, button: 0, pointerId: 1, clientX: 40, clientY: y }));
+const at = (name, y) => grip.dispatchEvent(new PointerEvent(name, { bubbles: true, button: 0, buttons: name === "pointerup" ? 0 : 1, pointerId: 1, clientX: 40, clientY: y }));
 const before = shown();
 at("pointerdown", middle("e")); at("pointermove", middle("a") - 5);
 const during = [...byId("group-idle").querySelectorAll(".stream")].map(c => c.dataset.stream);
@@ -290,7 +290,7 @@ finish({ writes: calls.filter(c => c[0] === "set meta/order").map(c => c[1].ids)
 manualOn = true; Element.prototype.setPointerCapture = function () {};
 type(byId("boardSearch"), "card"); byId("searchArchived").click(); await wait(50);
 const before = shown(), grip = byId("grip-a"), below = byId("head-old").getBoundingClientRect().bottom + 20;
-const at = (name, y) => grip.dispatchEvent(new PointerEvent(name, { bubbles: true, button: 0, pointerId: 1, clientX: 40, clientY: y }));
+const at = (name, y) => grip.dispatchEvent(new PointerEvent(name, { bubbles: true, button: 0, buttons: name === "pointerup" ? 0 : 1, pointerId: 1, clientX: 40, clientY: y }));
 at("pointerdown", grip.getBoundingClientRect().top); at("pointermove", below);
 const during = shown();
 at("pointerup", below); await wait(50);

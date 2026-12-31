@@ -64,7 +64,7 @@ byId("actions-" + id).click(); result.menu = buttons(byId("actionsmenu-" + id));
 """)
         self.assertEqual((result["names"], result["boxes"]), (["Claude", "Alice", "Cara", "Alice and Cara"] + ALL, 1))
         self.assertEqual(result["first"], ["Claude", "Send to Claude", "Write to Claude about this stream: a question, a decision, a correction", "", False])
-        self.assertEqual(result["alice"], ["Alice", "Send to Alice", "Your answer to Alice", "On it", True])
+        self.assertEqual(result["alice"], ["Alice", "Reply to Alice", "Reply to Alice...", "On it", True])
         self.assertEqual(result["all"], ["Alice and Cara", "Send to Alice and Cara", "Your note to Alice and Cara", "On it", True])
         self.assertEqual((result["back"][3:], result["after"]), (["On it", False], result["first"]))  # the choice goes back to the agent
         self.assertEqual(result["sent"], [["reply", {"card": "note-n1", "text": "On it"}], ["reply", {"card": "note-n1", "text": "For both", "all": True}]])
@@ -120,7 +120,7 @@ keepDrafts(); const kept = JSON.parse(sessionStorage.getItem("board-drafts")).ty
 type(box(id), ""); choose(id, "Alice"); drafts["ask:" + id].files = [{ id: "f", name: "a.txt" }]; type(box(id), "See this"); go(id).click(); await wait(20); result.files = bar(id).textContent.includes("Files do not go to a teammate");
 finish(Object.assign(result, { sent: calls2.map(([name, body]) => [name, body.text, body.sendAnyway || null]), presses: calls2.map(c => c[1].clientId) }));
 """)
-        self.assertEqual(result["held"], [["Alice", "Send to Alice", "Your answer to Alice", "The token is x", True], "Not sent: the text looks like it holds a GitHub token. Take it out, or send it as it is.Send anyway"])
+        self.assertEqual(result["held"], [["Alice", "Reply to Alice", "Reply to Alice...", "The token is x", True], "Not sent: the text looks like it holds a GitHub token. Take it out, or send it as it is.Send anyway"])
         self.assertEqual((result["out"], result["apart"][:2]), ("Claude", ["Claude", "for the agent"]))
         self.assertTrue(result["apart"][2].startswith("You, not sent to AliceLost"), result["apart"])
         self.assertEqual((result["kept"], result["files"]), ({"reply": True, "name": "Alice"}, True))
@@ -134,7 +134,7 @@ drafts["team:note-n1"] = { reply: "Begun on the note", under: "" }; drafts["writ
 const result = { note: look("note-n1").slice(0, 4), answer: look("w1").slice(0, 4) }; forAgent("note-n1", "And the door?"); render(); result.apart = [look("note-n1")[3], bar("note-n1").querySelector('[id^="notsent-"] .txt').textContent];
 button(bar("note-n1"), "Send again").click(); await wait(30); result.went = calls.filter(c => c[0] === "batch").map(c => c[1][0].data.reply); finish(result);
 """)
-        self.assertEqual((result["note"], result["answer"]), (["Alice", "Send to Alice", "Your answer to Alice", "Begun on the note"], ["Alice", "Send to Alice", "Your note to Alice", "Begun under the answer"]))
+        self.assertEqual((result["note"], result["answer"]), (["Alice", "Reply to Alice", "Reply to Alice...", "Begun on the note"], ["Alice", "Send to Alice", "Your note to Alice", "Begun under the answer"]))
         self.assertEqual((result["apart"], result["went"]), (["Begun on the note", "And the door?"], ["And the door?"]))  # a colleague never gets what was meant for the agent
 
     def test_done_tells_the_sender_from_a_form_of_the_menu(self):
@@ -168,7 +168,7 @@ const result = { before: look(id), line: line(id), off: [go(id).disabled, go("w1
 team = shown; render(); result.after = [look(id), look("w1")]; go(id).click(); go("w1").click(); await wait(40); finish(Object.assign(result, { sent: sent() }));
 """
         result = self.look(fixture, script)
-        aimed = ["Alice", "Send to Alice", "Your answer to Alice", "for Alice only", True]
+        aimed = ["Alice", "Reply to Alice", "Reply to Alice...", "for Alice only", True]
         self.assertEqual((result["before"], result["line"], result["off"], result["nothing"]), (aimed, "Reading the team. Your words wait for Alice.", [True, True], 0))
         self.assertEqual(result["after"], [aimed, ["Alice", "Send to Alice", "Your note to Alice", "and this", True]])
         self.assertEqual(result["sent"], [["reply", {"card": "note-n1", "text": "for Alice only"}], ["writeBack", {"card": "w1", "item": "reply-n-w1", "text": "and this", "waits": False, "to": ["alice"], "seen": ["hub-l-w1"]}]])

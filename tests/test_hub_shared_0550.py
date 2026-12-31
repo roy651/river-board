@@ -1040,7 +1040,7 @@ class EventTest(SharedTest):
     def test_hello_says_what_the_hub_can(self):
         answer = self.hub.call("GET", "/api/hello")[1]
         self.assertEqual(answer["can"], ["shared", "thread", "ended", "decline"])
-        self.assertEqual(answer["fields"], ["deadline", "area", "blockedBy", "work", "decisionIds"])
+        self.assertEqual(answer["fields"], ["deadline", "area", "blockedBy", "work", "history", "decisionIds"])
 
 
 class NoteTest(SharedTest):

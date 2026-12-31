@@ -354,7 +354,7 @@ finish(result);
 Element.prototype.setPointerCapture = function () {};
 const drop = async (id, tabId) => {
   const grip = byId("grip-" + id), g = grip.getBoundingClientRect(), t = byId(tabId).getBoundingClientRect();
-  const at = (name, x, y) => grip.dispatchEvent(new PointerEvent(name, { bubbles: true, button: 0, pointerId: 1, clientX: x, clientY: y }));
+  const at = (name, x, y) => grip.dispatchEvent(new PointerEvent(name, { bubbles: true, button: 0, buttons: name === "pointerup" ? 0 : 1, pointerId: 1, clientX: x, clientY: y }));
   at("pointerdown", g.left + 2, g.top + 2); at("pointermove", t.left + 6, t.top + t.height / 2);
   const marked = byId(tabId).classList.contains("droptarget");
   at("pointerup", t.left + 6, t.top + t.height / 2); await wait(50);

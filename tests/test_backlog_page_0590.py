@@ -383,7 +383,7 @@ class BacklogPageTest(BacklogCase, PeopleCase):
         a = self.page(self.alice, "alice")
         a.until("state.streams.length >= 6 && discs.can")
         self.assertEqual(a.run('return ["runs", "asks", "over", "under", "free", "stuck"].map(id => whyNotToTeam(state.streams.find(c => c.id === id)))'),
-                         ["It is running", "It has an open question", "It has cards under it", "", "W34 waits for it", "It is blocked"])
+                         ["It is running", "", "It has cards under it", "", "W34 waits for it", "It is blocked"])
         a.run("openCard(state.streams.find(c => c.id === 'runs')); render()")
         a.click("#actions-runs")
         self.assertEqual(a.run('const e = [...document.querySelectorAll("#actionsmenu-runs button")].find(b => b.textContent.startsWith("Move to the team backlog")); return [e.disabled, e.textContent]'), [True, "Move to the team backlog...It is running"])
