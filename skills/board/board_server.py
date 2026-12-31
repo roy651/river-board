@@ -1035,6 +1035,11 @@ class Store:
             elif collection == "items" and before and board_stats.closed_unanswered(old, data):
                 self.tally("rb.ask.closed_unanswered", kind=board_stats.ask_kind(data.get("kind")))
             elif collection == "streams" and before:
+                if data.get("state") == "done" and old.get("state") != "done":
+                    talk = [line["data"] for line in self.docs["talk"].values() if line["data"].get("stream") == doc["id"]]
+                    attrs = board_stats.done_after(data, talk, datetime.now(timezone.utc))
+                    if attrs:
+                        self.tally("rb.card.done_after", **attrs)
                 if old.get("onIce") and not data.get("onIce"):
                     self.tally("rb.card.ice", action="off")
                 if data.get("shareAnyway") and data["shareAnyway"] != old.get("shareAnyway"):

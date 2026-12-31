@@ -9,7 +9,7 @@ plugin.json has no heading here.
 ## Unreleased
 
 - **Clicks on the page are counted too**: what changes only the view, such as tabs, menus and settings, in the same daily numbers, never a search text, title or name.
-- **More of the board is counted**: card, turn, team and command events, and once a day how the board stands, numbers only, never a text, title, name or path.
+- **More of the board is counted**: card, turn, team and command events, how old a card is when it is done and how many decisions it took, and once a day how the board stands, numbers only, never a text, title, name or path.
 - **Usage counters**: the board counts how its features are used, per day, in `.claude/board/stats/`.
 - **Usage statistics**: after you say yes and paste the server's line, in the settings menu or when the board asks, the board sends the counts of each finished day to a statistics server. Nothing is sent before that, and nothing with `RIVER_BOARD_TELEMETRY=off` or `DO_NOT_TRACK=1`.
 

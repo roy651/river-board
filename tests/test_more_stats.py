@@ -109,6 +109,21 @@ class BatchCounters(Page):
         self.write({"op": "update", "collection": "items", "doc_id": "a", "data": {"status": "closed"}}, page=False)
         self.assertEqual(self.totals("rb.ask.closed_unanswered"), {("decision",): 1})
 
+    def test_a_card_that_becomes_done_counts_its_age_and_decisions_once(self):
+        two_days_ago = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - 2 * 86400, timezone.utc).isoformat()
+        self.put("talk", "t1", stream="w1", who="claude", kind="update", text="first", at=two_days_ago)
+        for item_id in ("a", "b"):  # the server writes a History line with the item when the person chooses an option
+            self.ask(item_id, kind="decision", options=["A: yes", "B: no"])
+            self.update("items", item_id, status="answered", choice="A: yes")
+        self.update("streams", "w1", history=[{"at": two_days_ago, "text": "learned"}])
+        self.write({"op": "update", "collection": "streams", "doc_id": "w1", "data": {"state": "done"}}, page=False)
+        self.write({"op": "update", "collection": "streams", "doc_id": "w1", "data": {"summary": "still done"}}, page=False)
+        self.card("result", 2, run={"at": two_days_ago, "missed": 0})
+        self.write({"op": "update", "collection": "streams", "doc_id": "result", "data": {"state": "done"}}, page=False)
+        self.card("bare", 3)
+        self.write({"op": "update", "collection": "streams", "doc_id": "bare", "data": {"state": "done"}}, page=False)
+        self.assertEqual(self.totals("rb.card.done_after"), {("lt1w", "2_4"): 1, ("unknown", "0"): 1})
+
     def test_a_session_write_is_no_press_of_the_person(self):
         self.write({"op": "update", "collection": "streams", "doc_id": "w1", "data": {"archived": True}}, page=False)
         self.assertEqual(self.totals("rb.card.archive_restore"), {})

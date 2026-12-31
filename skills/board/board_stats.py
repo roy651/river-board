@@ -42,6 +42,9 @@ PAGE_ENTRIES = 200
 FOCUS_STAT = "rb.use.focus_exact"
 MOST_SECONDS = 3600
 MOST_CLICKS = 1000
+# How old a card is when it becomes done, counted from its first transcript line, and how many of its History lines came from an answer.
+DONE_AGES = ("lt1h", "lt1d", "lt1w", "lt30d", "ge30d", "unknown")
+DECISION_COUNTS = ("0", "1", "2_4", "5_plus")
 CODES = (400, 401, 403, 404, 409, 410, 413, 429, 500, 502, 503, 504, 507)
 
 AGENT_NAMES = ("claude", "bob", "codex", "antigravity", "other")
@@ -138,6 +141,7 @@ STATS = {
     "rb.card.archive_restore": {"action": ("archive", "restore")},
     "rb.card.reopened": {"by": ("person", "session")},
     "rb.card.marked_done": {},
+    "rb.card.done_after": {"age": DONE_AGES, "decisions": DECISION_COUNTS},
     "rb.card.moved_area_session": {"action": ("area", "session", "undo")},
     "rb.card.blocked_unblocked": {"action": ("block", "unblock", "keep_waiting")},
     "rb.card.reminder_set": {},
@@ -443,6 +447,19 @@ def doctor_run(board_dir, lines):
 
 def bucket(value, steps, names):
     return names[sum(value >= step for step in steps)]
+
+
+def done_after(card, talk, now):
+    """The attributes of rb.card.done_after for a card that just became done, or None for a recurring card or a run's result card.
+    `talk`: the card's transcript lines. The board keeps no creation time of its own, so the first line stands for it."""
+    if card.get("repeat") or card.get("run"):
+        return None
+    ages = [seconds_since(line.get("at"), now) for line in talk]
+    ages = [age for age in ages if age is not None and age >= 0]
+    age = bucket(max(ages), (3600, 86400, 7 * 86400, 30 * 86400), DONE_AGES[:5]) if ages else "unknown"
+    history = card.get("history") if isinstance(card.get("history"), list) else []
+    decisions = sum(isinstance(line, dict) and bool(line.get("item")) for line in history)
+    return {"age": age, "decisions": bucket(decisions, (1, 2, 5), DECISION_COUNTS)}
 
 
 def seconds_since(text, now):
