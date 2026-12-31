@@ -1131,6 +1131,8 @@ most one waits. No push is sent for it, unless you ticked it in the card's sched
 before 0.41.0 stay as they are. Pause or archive the card to stop it (an archived or deleted card
 is not made again); Edit schedule changes the time. `board.py digest` prints the same digest in the terminal.
 
+On a team whose members' agents write a morning overview, that overview comes first on the card (see [Morning overview for the team](#morning-overview-for-the-team)).
+
 On a team the digest has a fifth part, Team, when it has entries: your cards with a deadline overdue or due within 3
 days (overdue first, then by date in the digest's zone), then teammates' cards whose `effectiveAt` is after the last
 digest, newest first, one line each ("Avery: W12 Release is now done"). The parts come in this order: Since you last
@@ -2665,6 +2667,46 @@ card starts with the latest one of the last 24 hours. The new text takes its pla
 session listens at that hour, the first one to listen within 12 hours writes it. When you asked for an overview yourself
 and it is still open, the digest waits for that one and shows it, and asks for its own only if yours never comes.
 
+### Morning overview for the team
+
+One overview a day for everybody on the team. It stands on top of Team > Cards and first on each member's morning digest. The team's server decides when it is due and whose board writes it. The agent of that
+person writes it. The server needs the `river_hub.py` that came with it; with an older one the page shows nothing of this and the digest is as before.
+
+**Who writes.** Nobody's agent is used without their own yes, on Team > Settings: "My agent may write the team's overview". The first yes on the team starts it, from the next due time on. The board that is asked first is that of
+the member who wrote longest ago, among those that are open; after two minutes any open board of those who allowed it. A board has 20 minutes. Then the next one is asked, and a late answer is refused. After three tries
+that did not work there is none that day. **Turn off** holds at once, also while your agent writes: it is ended and nothing goes out, whether the team's server answers or not. **Stop**, in the inbox and on the team's page while
+it writes, ends it for today only.
+
+**What the agent gets.** The team's server makes it from the cards every member can see: those that changed since the last overview, at most 60 and 40 000 bytes, cards with open questions first. It holds no private card, chat, discussion
+or work count. The agent has no tools and can only answer (as for Explain), and the texts are marked as data. Claude and IBM Bob can write it. Codex and Antigravity cannot yet: the box is grey and says why. The
+server takes at most 10 lines of 300 characters each, as plain text, and drops a line with a link or a path, or one that names no card it gave. When no card changed, the overview says so and no agent is used.
+
+**What the team gets.** The lines with links to their cards, who wrote it, when, and from how many cards. **Hide** folds it on your board for that day. **Remove...** is there for the writer and for admins: it takes the overview from
+the team's page and from everybody's digest, and none is written again that day. Nobody can change it. When a card in a line becomes private or is not shared any more, that line goes for good. When the team's visibility changes, all of them go.
+The server keeps the last 7 days, and a board the last two.
+
+**On the digest** it takes the place of your own written overview (see above), which is not asked for on a day on which the team has one. Its **Copy** gives the lines without the links. No agent reads it there: commands and the phone copy leave it out.
+
+**Only for you**, a second box in the settings, off at first: your agent adds a line or two from your own cards, private ones too. That is one short turn a day, after the overview came. The lines stay on your board, and Copy leaves them out.
+
+**When.** Monday to Friday after 09:00 in the time zone of the first admin, until an admin picks other days or another time, which then counts in their time zone. **Turn off for the team...** takes the texts away and stops it for everybody. Each
+person's own choice is kept for when it is turned on again. A changed time, zone or clock brings no second overview on a day that had one.
+
+On the team's server (the state is `teams/<team id>/overview.json`, which an older `river_hub.py` leaves alone): `GET /api/members` has `overview`, what the caller's page shows, with `asked`, whether this member's board should write now. A member posts to
+`/api/teamoverview/<act>`:
+
+| Act | Body | |
+|---|---|---|
+| `allow` | `{on}` | This member's yes, or its end. The end frees a task they had |
+| `take` | `{key}` | `key` is 32 hex digits the board made. Gives `input` `{day, cards, leftOut}`, or `nothing: true`. The same key again gives the same; 403 without a yes, 409 when it is not this board's turn |
+| `save` | `{key, lines: [{text, cards: ["c1"]}]}` | 409 when the task is not this board's any more, 422 when no line is fit |
+| `stop` | `{key, why}` | `why` is `stopped` or `error` |
+| `remove` | `{day}` | The writer or an admin |
+| `settings` | `{on, at, days, zone}`, each optional | An admin. `days` is `weekdays` or `daily` |
+
+Each answers with `overview`, as in `/api/members`. On the board's server the page posts to `/api/teamoverview/<act>`: `read`, `write` `{on}`, `only` `{on}`, `stop`, `hide` `{day}`, `remove` `{day}` and `settings`. Each needs `page: true` and the page's address in
+`Origin`, so no session gives the yes for you or reads the overview there. Your choices, the server's last answer and "Only for you" are in `.claude/board/team_overview.json`, readable by you only, and go when you leave the team.
+
 ### Work on a card
 
 A card's head shows, for example, "4 commits, +612 -140, 2 reviews, tests 919 OK". Click it for the list. When Claude hands
@@ -2747,6 +2789,8 @@ refuses it with a sentence. A board of 0.44 or older does not name it, and the a
 session's draft keeps its receivers there too, and is ticked for the people of the new team with those ids. Update a board before it changes its team.
 
 ### Upgrading the hub
+
+The morning overview for the team needs a hub that knows it. It needs no order, and nothing is moved: an older hub leaves the new file `overview.json` as it is, and older boards work with the new hub as before.
 
 0.60.2 changes nothing in the hub: one of 0.60.1 can stay as it is.
 
@@ -2872,6 +2916,8 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `skills/board/board_update_now.py` | Update now: what the board can update, and the process that does it |
 | `skills/board/board_join.py` | The installer's `--join`: the line for an invite, and the join after the install |
 | `skills/board/board_shared.py` | The team's discussions: this board's copy, what the page reads and posts, the person's marks, and who is told on the phone (see Discussions) |
+| `skills/board/board_team_overview.py` | The team's morning overview on this board: the person's yes, the task, the digest's first part and "Only for you" |
+| `skills/board/board_team_overview_turn.py` | The two short turns behind it, of an agent that can only answer |
 | `skills/board/board_ask.py` | Asking one's own agent on a discussion: the card behind it, what goes along, and what is left at the end |
 | `skills/board/board_backlog.py` | The team backlog on this board: new cards, moving one to the person's board, and one of theirs to the backlog |
 | `skills/board/board_links.py` | Work cards of a team card: the tie, and what the hub is told of how each stands |
@@ -2963,6 +3009,7 @@ The shared folder has what a machine has once: the list of boards (`boards/`) an
 | `tests/test_hub_teams.py`, `tests/test_teams_board.py`, `tests/fixtures/hub_0450/` | Tests for several teams on one server: that none sees another, the move of a 0.45.0 data folder, opening and closing teams, leaving one, and the page |
 | `tests/test_discussions_link_0580.py`, `tests/test_discussions_page_0580.py`, `tests/disc_people.py` | Tests for the discussions: between boards and a hub, and on the page with a real mouse; and the people with a browser that the second one uses |
 | `tests/test_team_change_0480.py` | Tests for what a change of team does to notes drafted for several people, to a card in the backlog and to the phone copy |
+| `tests/test_teamoverview_hub_0640.py`, `tests/test_teamoverview_link_0640.py`, `tests/test_teamoverview_bob_0640.py`, `tests/test_teamoverview_page_0640.py` | Tests for the team's morning overview: on the team's server, between boards with a stand-in agent, by a fake Bob, and on the page |
 | `tests/test_agent_guard.py` | Fails when a file other than the adapters names Claude Code, Codex, Bob or Antigravity |
 
 ## Limits

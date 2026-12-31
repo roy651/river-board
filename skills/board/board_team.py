@@ -90,6 +90,7 @@ import board_platform
 import board_share
 import board_links
 import board_shared
+import board_team_overview
 import board_waits
 import board_work
 from board_cards import Refused, label_of, last_sub_write, move_under_writes, next_number, next_sub, recurring, whole
@@ -103,7 +104,7 @@ LINKS_FILE = "team_links.json"
 LINKS_FILES = (LINKS_FILE, LINKS_FILE + ".tmp")  # the second: of a write that was stopped (private_write)
 RESTORED_FILE = "team_restored"  # there while a restore's sharing question is not in team_state.json yet
 CACHE_FILE = "team_cache.json"  # in data/; its name in .gitignore matches it there
-TEAM_FILES = (TEAM_FILE, STATE_FILE, OUTBOX_FILE, QUARANTINE_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, RESTORED_FILE, *LINKS_FILES, CACHE_FILE, "team_cards/", "team_cards.json", "team_marks.json")  # the last three: board_shared.py
+TEAM_FILES = (TEAM_FILE, STATE_FILE, OUTBOX_FILE, QUARANTINE_FILE, SHARED_FILE, REMOVALS_FILE, SENT_FILE, RESTORED_FILE, *LINKS_FILES, CACHE_FILE, board_team_overview.FILE, "team_cards/", "team_cards.json", "team_marks.json")  # the last three: board_shared.py
 FEATURES = "cards,shared,backlog,knowledge,thread,ended"  # announced on the event stream, so the hub sends this board the team event, those of discussions, the conversation of a note, and who has read an answer
 QUIET_SECONDS = float(os.environ.get("RIVER_BOARD_TEAM_QUIET_SECONDS", 5))  # cards go out after this long without a change ...
 COMPARE_LATER_SECONDS = 300  # after a put whose answer was lost: its bytes may reach the hub after a removal of the same card
@@ -480,6 +481,8 @@ class TeamLink:
         self.shared = board_shared.SharedCards(self)
         self.late = board_late.Late(self)
         self.talks = board_conversations.Conversations(self)
+        self.overview = board_team_overview.TeamOverview(self, sys.modules[__name__])
+        self.overview_view = None            # what the last read of the roster said of the team's overview
         if store is not None:
             store.team_key = self.team_key
             store.on_card_done = self.card_done
@@ -786,8 +789,10 @@ class TeamLink:
                 "skipped": (str(skipped) + " event" + ("s" if skipped > 1 else "") + " of a newer version skipped: update river-board") if skipped else ""}
 
     def pending(self):
-        """True while a removal or a leave waits for the hub, or something for a file (catch_up): the board's server does not exit
-        idle then."""
+        """True while a removal or a leave waits for the hub, or something for a file (catch_up), or the agent writes the overview: the board's
+        server does not exit idle then."""
+        if self.overview.turn:
+            return True
         try:
             with files_once():
                 if self.team() is None:
@@ -911,6 +916,7 @@ class TeamLink:
             self.cache, self.cache_tasks, self.full_due = self.read_cache(), [], True
             self.cache_generation += 1
         self.shared.forget()
+        self.overview.forget()
         self.names = {}  # the next team may have others with these ids
         self.insights_read_at = float("-inf")
         with self.state_lock:
@@ -1076,6 +1082,7 @@ class TeamLink:
         members = answer["members"]
         self.names.update({m["id"]: m["name"] for m in members})
         self.server_row = answer.get("server") if isinstance(answer.get("server"), dict) else None
+        self.overview_view = answer.get("overview") if isinstance(answer.get("overview"), dict) else None
         return members, answer.get("team")
 
     def ask_hub(self, method, path, body=None):
@@ -2285,6 +2292,7 @@ class TeamLink:
             self.cache.update(members=members, overview=overview, areas=areas, memberId=(self.team() or {}).get("memberId"),
                               teamName=hub_team.get("name") if isinstance(hub_team, dict) else None, server=self.server_row)
             self.save_cache()
+        self.overview.heard(self.overview_view)
         if reread:
             for member in members:
                 if member["id"] not in before or before[member["id"]] != member.get("changedAt"):

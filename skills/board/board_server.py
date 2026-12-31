@@ -74,6 +74,7 @@ import board_session
 import board_share
 import board_shared
 import board_team
+import board_team_overview_turn
 import board_trust
 import board_teams
 import board_update_now
@@ -393,6 +394,9 @@ STAND_IN = """
     // (board_ask.py), suggest, accept, decline, takeback, link, unlink, work, reads (board_links.py), put, ready, take, toteam (board_backlog.py).
     shared: (act, body) => call("POST", "/api/shared/" + act, Object.assign({ page: true }, body)),
     onShared(callback) { sharedListeners.push(callback); },
+    // The team's morning overview (board_team_overview.py), one address per act: read, write, only, stop, hide, remove, settings. Each answers with all of it.
+    teamOverview: (act, body) => call("POST", "/api/teamoverview/" + act, Object.assign({ page: true }, body)),
+    onTeamOverview(callback) { events.addEventListener("teamoverview", callback); },
     // What the person keeps (board_keep.py): the drawer, or one entry whole by its name, and {action: keep, draft, save, drop, ice, unice}.
     knowledge: (name) => call("GET", "/api/knowledge" + (name ? "?name=" + encodeURIComponent(name) : "?page=1")),
     keepKnowledge: (body) => call("POST", "/api/knowledge", Object.assign({ page: true }, body)),
@@ -1965,6 +1969,11 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("page") is not True or self.headers.get("Origin") is None:
                 raise Refused(403, "a discussion is the team's: the person reads and writes there, on the board's page")
             self.send_json(200, self.server.team.shared.act(url.path[len("/api/shared/"):], body))
+        elif url.path.startswith("/api/teamoverview/"):
+            # The team's morning overview, for the page alone, reading too: no session allows it for the person, nor is handed colleagues' words.
+            if body.get("page") is not True or self.headers.get("Origin") is None:
+                raise Refused(403, "only the person decides about the team's overview, on the board's page")
+            self.send_json(200, self.server.team.overview.act(url.path[len("/api/teamoverview/"):], body))
         elif url.path.startswith("/api/team/"):
             self.send_json(200, self.team_action(url.path[len("/api/team/"):], body))
         elif url.path == "/api/update":
@@ -2443,6 +2452,7 @@ def team_cache(link):
         cache = json.loads(json.dumps(link.cache))
     cache["memberId"] = cache.get("memberId") or team.get("memberId")
     cache["backlogReady"] = link.shared.backlog.ready()
+    cache["overviewComes"] = link.overview.comes_today()
     return cache
 
 
@@ -2471,6 +2481,10 @@ def run_server_cards(store, link, project):
         except Exception as error:
             print("The morning digest did not run: " + repr(error), file=sys.stderr, flush=True)
         try:
+            link.overview.sync_digest()  # a digest made after the team's overview came
+        except Exception as error:
+            print("The team's overview was not put on the digest: " + repr(error), file=sys.stderr, flush=True)
+        try:
             link.ask_quiet_waits()
         except Exception as error:
             print("The waits for an answer were not looked at: " + repr(error), file=sys.stderr, flush=True)
@@ -2483,6 +2497,7 @@ def stop_between_writes(store):
     runs, and os._exit ends the process at once, before another thread could take the lock."""
     store.lock.acquire()
     board_explain.end_child()
+    board_team_overview_turn.end_children()
     if store.driver:
         store.driver.stop()
     os._exit(0)

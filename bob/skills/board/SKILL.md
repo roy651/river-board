@@ -490,6 +490,11 @@ hours is not acted on. One the digest asked for opens again, once, when no overv
 Say nothing about it in the chat beyond one line. The overview stays on this board: it is not shared with the team. Do
 not write one without a request.
 
+The team's morning overview is another one. The board's server has it written, by an agent without tools and never by a
+session. Only the person allows it, on the team's page under Settings: do not try to set it for them. It is on the page
+and on the morning digest's card for the person to read, and the board's commands leave it out. On a day on which the
+team has one, the digest asks for none of the person's own.
+
 ## Work on a card
 
 Before you work on a card after a fresh start (a new session, a cleared or compacted conversation, a card that was another session's), run

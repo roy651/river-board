@@ -132,6 +132,12 @@ MATRIX = {
     ("POST", "/api/shared/unlink"): [("/api/shared/unlink", {"clientId": "cross-unlink-1", "card": "shared-{other}-1", "link": "link-{other}-1"})],
     ("POST", "/api/shared/delete"): [("/api/shared/delete", {"clientId": "cross-delete-1", "card": "shared-{other}-1"})],
     ("POST", "/api/shared/owner"): [("/api/shared/owner", {"clientId": "cross-owner-1", "card": "shared-{other}-1", "to": "alice"})],
+    ("POST", "/api/teamoverview/allow"): [("/api/teamoverview/allow", {"on": True, "member": "only-{other}"})],
+    ("POST", "/api/teamoverview/take"): [("/api/teamoverview/take", {"key": "0" * 32})],
+    ("POST", "/api/teamoverview/stop"): [("/api/teamoverview/stop", {"key": "0" * 32, "why": "stopped"})],
+    ("POST", "/api/teamoverview/save"): [("/api/teamoverview/save", {"key": "0" * 32, "lines": [{"text": "hi", "cards": ["c1"]}]})],
+    ("POST", "/api/teamoverview/remove"): [("/api/teamoverview/remove", {"day": "2027-01-08"})],
+    ("POST", "/api/teamoverview/settings"): [("/api/teamoverview/settings", {"at": "08:00"})],
     ("POST", "/api/ended"): [("/api/ended", {"clientId": "cross-ended-1", "noteId": "note-{other}-1"})],
     ("POST", "/api/leave"): [("/api/leave", {})],
 }

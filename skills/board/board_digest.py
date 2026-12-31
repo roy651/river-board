@@ -14,8 +14,8 @@ A digest has these sections, in this order, each left out when empty:
   What you keep         one line, when old entries of the person's knowledge ask whether they are still true
   Meters                one line, when a meters file exists
 With "Overview in the morning digest" on (meta/settings.overviewInDigest), each run also asks the home session for a
-written overview, and the card starts with the latest one of the last 24 hours (board_overview.py). The digest itself
-never calls a model.
+written overview, and the card starts with the latest one of the last 24 hours (board_overview.py). On a day with an overview of the team it asks for
+none: that one comes first on the card (board_team_overview.sync_digest). The digest itself never calls a model.
 Every section but Waiting on you and Team lists its cards in board order. The digest card and its result cards are
 left out. Notes waiting, tracked changes and blocked cards are cards on the board, so they show in the other sections.
 """
@@ -639,7 +639,7 @@ def run_card(store, doc, due, now, meters, team_cache=None, to_confirm=0):
     label = "W" + str(card["no"]) + "." + str(sub)
     missed = board.missed_runs(repeat, due, now)
     covers = [{"t": "p", "v": "Covers " + str(missed) + (" missed run." if missed == 1 else " missed runs.")}] if missed else []
-    ask_overview, overview = board_overview.in_digest(board_docs["meta"]), board_overview.overview_doc(board_docs["meta"])
+    ask_overview, overview = board_overview.in_digest(board_docs["meta"]) and not (team_cache or {}).get("overviewComes"), board_overview.overview_doc(board_docs["meta"])
     written = board_overview.digest_blocks(board_overview.texts_of(overview), now) if ask_overview else []
     result = {"no": card["no"], "sub": sub, "parent": doc["id"], "title": TITLE + ", " + now.astimezone(zone).strftime("%Y-%m-%d"),
               "state": "you", "blocks": written + covers + render_blocks(digest), "copyBlocks": covers + render_blocks(own_part(for_agents)), "summary": summary(digest), "news": summary(digest),

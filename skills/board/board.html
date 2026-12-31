@@ -379,6 +379,17 @@ button.workline:hover { text-decoration: underline; }
 .written ul { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
 .written .linkbtn { font-size: inherit; }
 .written .labelled { white-space: nowrap; }
+/* The team's morning overview: its box on the team's page, the notice while this board's agent writes it, and its settings. */
+.morning { border: 1px solid var(--line); border-radius: 4px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.morning.busy { border-color: var(--accent); }
+.morning .texthead { margin: 0; }
+.morning p, .morning ul { margin: 0; }
+.morning li { margin-top: 4px; }
+.morning .row > .right { margin-left: auto; }
+.overcards { font-size: 13px; }
+.overcards .linkbtn { font-size: inherit; white-space: nowrap; }
+.foryou { border-left: 3px solid var(--accent); padding-left: 10px; display: flex; flex-direction: column; gap: 4px; }
+.foryou p { margin: 0; }
 .areatag { font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 .offline { display: block; font-family: var(--sans); font-size: 12px; font-style: italic; color: var(--muted); white-space: normal; }
 .offline .when { white-space: nowrap; }
@@ -2942,6 +2953,7 @@ function renderBlocks(blocks, owner) {
   const box = el("div", "blocks"), marked = (tag, text) => { const e = el(tag); e.append(inlineText(text == null ? "" : String(text), true)); return e; };
   (Array.isArray(blocks) ? blocks : []).forEach((b, index) => {
     if (!b || typeof b !== "object") return;
+    if (b.overview && b.day) { box.append(...teamOverviewBlock(b, blocks, owner)); return; }
     let node = null;
     // A paragraph written with line breaks keeps its lines, lists and fences, as a reply or an answer does.
     if (b.t === "p" && Array.isArray(b.cards)) node = cardLine(b);
@@ -5342,6 +5354,7 @@ function teamChanged(link) {
   }
   if (before === undefined || before === key) return;
   leaveDiscs(before);
+  Object.assign(morning, { now: null, asking: "", turnedOff: false });
   Object.assign(teamForm, { inviteName: "", inviteRole: "member", made: null, invites: null, choosing: null, boards: null, stands: null, area: "", areasError: "", rolesError: "" }, NOTHING_ENDS);
   Object.assign(teamView, { overview: null, all: null, panel: null, card: null, gone: "", track: null, waitOn: null, insights: undefined, insightsAt: null, decisions: "" });
   Object.assign(teamView.filter, { people: [], states: [], area: "", text: "", tracked: false, count: "" });
@@ -5356,6 +5369,7 @@ async function loadTeam() {
   if (team && team.link) teamChanged(team.link);
   if (team) teamView.overview = team.overview || null;
   render();
+  readMorning();
   comeBack();  // the team's tab may have been the one chosen here
   teamRefresh();
 }
@@ -11316,7 +11330,7 @@ function drawTeam() {
   if (link.sharing === "asking") parts.push(consentParts(link));
   parts.push(...leftNotes(), teamTabs());
   const tab = teamView.tab;
-  if (tab === "cards") parts.push(...cardsParts());
+  if (tab === "cards") parts.push(...morningParts(), ...cardsParts());
   else if (tab === "people") parts.push(...membersParts(link));
   else if (tab === "insights") parts.push(...insightsParts());
   else parts.push(...settingsParts(link));
@@ -11330,6 +11344,7 @@ function drawTeamTop() {
   const link = team.link, parts = [...statusParts(link)];
   if (offTeam(link) && !link.leaving) { const row = el("div", "row"); row.append(leaveButton(link)); parts.push(row); }  // beside the words that say so
   if (link.sharing === "asking") parts.push(consentParts(link));
+  parts.push(...writingNotice());
   if (!offTeam(link) && !state.query && state.loaded >= COLLECTIONS.length && !state.streams.some(s => !s.archived && onTeamTab(s) && teamPlace(s) === "inbox") && !discCards().some(s => isFresh(s) || (s.disc.namedLines || []).length || isEntry(s) && !s.disc.gone && s.disc.know.inbox)) parts.push(el("div", "empty", "Nothing in the inbox. Notes from colleagues land here, and the answers to yours that have no card to go to."));
   document.getElementById("teamTop").hidden = !parts.length && !unreachedWhen();
   body.replaceChildren(...parts);
@@ -12189,11 +12204,186 @@ async function copyText(text) {
   if (!done) sayBriefly("Your browser did not let the page copy it.");
   return done;
 }
-function overviewCopyRow(lines, at, id) {
+function overviewCopyRow(lines, at, id, own = false) {  // `own`: a line for the person alone stands beside these
   const row = el("div", "row"), { text, hides } = overviewPlain(lines, at), b = el("button", "small", "Copy"); b.id = "overviewCopy-" + id; b.setAttribute("aria-label", "Copy the overview as text");
   b.addEventListener("click", async () => { if (!await copyText(text)) return; b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1500); });
-  row.append(b); if (hides) row.append(el("span", "wait", "without the line for you"));
+  row.append(b); if (hides || own) row.append(el("span", "wait", "without the line for you"));
   return row;
+}
+// The team's morning overview (board_team_overview.py). `now`: what the board's server last gave; `asking`: the question that is open, "remove" or "off";
+// `turnedOff`: the person took their yes back in this visit. Its lines are colleagues' words: they show as typed, with no pin, which agents could read.
+const morning = { now: null, asking: "", turnedOff: false };
+async function readMorning() {
+  if (!(window.board && window.board.teamOverview) || !teamJoined()) return;
+  let found = null;
+  try { found = await window.board.teamOverview("read"); } catch (e) { return; }
+  if (JSON.stringify(found) !== JSON.stringify(morning.now)) { morning.now = found; render(); }
+}
+function morningAct(act, body, button) {
+  button.disabled = true;
+  return window.board.teamOverview(act, body).then((answer) => { morning.now = answer; morning.asking = ""; clearSendFailure(); render(); return true; }, (e) => { fail(e); render(); return false; });
+}
+function morningButton(words, id, press, kind = null) { const b = el("button", kind, words); b.id = id; b.addEventListener("click", () => press(b)); return b; }
+function morningAsk(what) { morning.asking = what; render(); }
+function strongLine(...parts) {  // [words] are bold
+  const line = el("p"); line.append(...parts.map(part => Array.isArray(part) ? el("strong", null, part[0]) : part)); return line;
+}
+function rowOf(...parts) { const row = el("div", "row"); row.append(...parts); return row; }
+function namesOr(list) { return list.length < 2 ? list.join("") : list.slice(0, -1).join(", ") + " or " + list[list.length - 1]; }
+function namesAnd(list) { return namesOr(list).replace(/ or ([^,]*)$/, " and $1"); }
+// "Friday, 01-08" for a day such as 2027-01-08.
+function morningDay(day) { return new Intl.DateTimeFormat("en", { weekday: "long", timeZone: "UTC" }).format(new Date(day + "T00:00:00Z")) + ", " + day.slice(5); }
+// When the next one comes, in the page's zone: "today", "tomorrow, Friday," or "Monday, 01-11,", and "after 09:00".
+function comesWords(at) {
+  const day = showTime(at, "day"), words = day === showTime(Date.now(), "day") ? "today" : day === showTime(Date.now() + 86400000, "day") ? "tomorrow, " + morningDay(day).split(",")[0] + "," : morningDay(day) + ",";
+  return words + " after " + showTime(at, "time");
+}
+function openLineCard(card) {
+  if (card.member !== myId()) { openTeamCard(card.member, card.id); return; }
+  goAsStep(() => { revealCard(card.id); expanded[card.id] = true; chooseCard(card.id); showTeamPage(false); }, "card " + card.id);
+}
+function overviewLines(lines) {
+  const list = wordsOf(el("ul"), "theirs");
+  for (const { text, cards } of lines) {
+    const li = el("li", null, text), links = el("span", "overcards");
+    (cards || []).forEach((card, n) => {
+      const b = el("button", "linkbtn", (card.member === myId() ? "your " : (card.name || memberName(card.member)) + "'s ") + (card.label || "card"));
+      b.addEventListener("click", () => openLineCard(card)); links.append(n ? ", " : "", b);
+    });
+    li.append(" ", links); list.append(li);
+  }
+  return list;
+}
+function overviewSource(one) {
+  if (!one.by) return el("div", "hint", "No agent was used for this.");
+  const at = (showTime(one.at, "day") === showTime(Date.now(), "day") ? "today, " + showTime(one.at, "time") : showTime(one.at, "stamp"));
+  return el("div", "hint", "Written by " + (one.by.id === myId() ? "your" : one.by.name + "'s") + " agent, " + at + ", from " + plural(one.from, "card") + " the team shares" + (one.leftOut ? ", " + one.leftOut + " more left out" : "") + ". It can be wrong: the cards are what counts.");
+}
+// Its blocks on a morning digest's card: the heading, the lines with Copy, who wrote it, and what is for the person alone.
+function teamOverviewBlock(b, blocks, owner) {
+  if (b.t === "h") return [el("h4", null, b.v)];
+  if (b.t === "p") return [el("div", "hint", b.v)];
+  if (b.own) {
+    const box = wordsOf(el("div", "foryou"), "own");
+    box.append(el("span", "sub", "Only for you"), ...b.v.map(line => el("p", null, line)), el("div", "hint", "Written by your own agent, on your board. Nobody else sees this."));
+    return [box];
+  }
+  const list = overviewLines(b.v.map((text, n) => ({ text, cards: (b.cards || [])[n] })));
+  if (!owner) return [list];
+  const of = blocks.filter(x => x && x.overview && x.day === b.day);
+  return [overviewCopyRow(b.v, (of.find(x => x.at) || {}).at || b.day, "digest-" + owner.stream, of.some(x => x.own)), list];
+}
+function morningBox(title, ...right) {
+  const box = el("section", "morning"), aside = el("span", "right"), head = el("h4", "texthead", title);
+  box.id = "morningBox"; head.id = "morningHead"; box.setAttribute("aria-labelledby", head.id); aside.append(...right); box.append(rowOf(head, aside));
+  return box;
+}
+// On top of the team's cards: the overview, or when it comes and who writes it.
+function morningParts() {
+  const { view, write, hidden, writing } = morning.now || {};
+  if (!view || !view.on) return [];
+  const newest = view.overviews[0], last = newest && newest.lines.length ? newest : view.overviews.find(one => one.lines.length), names = view.writers.map(w => w.name);
+  const settings = morningButton("Settings", "morningSettings", () => chooseTeamTab("settings"));
+  const earlier = () => { if (!last) return []; const fold = el("details", "fold"), inner = el("div", "stack"); fold.id = "morningEarlier"; inner.append(overviewLines(last.lines), overviewSource(last)); fold.append(el("summary", null, "Show the overview of " + morningDay(last.day)), inner); return [fold]; };
+  const failed = view.failed.map(one => one.by.name + (one.why === "time" ? "'s board did not finish within 20 minutes. " : "'s agent could not write it. ")).filter((words, n, all) => all.indexOf(words) === n).join("");
+  if (view.state === "writing") {
+    const mine = view.writing.by.id === myId(), box = morningBox("Morning overview", el("span", "pill running", "being written"));
+    box.append(strongLine(failed, [(mine ? "Your" : view.writing.by.name + "'s") + " agent has been writing it since " + showTime(view.writing.at, "time") + "."]), ...earlier());
+    if (mine && writing) box.append(rowOf(morningButton("Stop", "morningStop", b => morningAct("stop", {}, b))));
+    else if (!mine) box.append(el("div", "hint", "Your agent is not used today."));
+    return [box];
+  }
+  if (view.state === "waiting" || view.state === "ended" || view.state === "removed") {
+    const box = morningBox("Morning overview", el("span", "pill idle", view.state === "waiting" ? "not yet" : view.state === "removed" ? "removed" : "none today"));
+    const open = (team.members || []).some(m => m.presence !== "away" && view.writers.some(w => w.id === m.id));
+    if (view.state === "waiting") box.append(strongLine(failed, ["No overview yet today."], open ? " It comes in a few minutes." : " " + (names.length === 1 ? "The board of " + names[0] + " is not open. When it opens today, it writes it." : "The boards of " + namesAnd(names) + " are not open. The first one that opens today writes it.")));
+    else if (view.state === "removed") box.append(el("p", null, (newest.removed && newest.removed.by ? newest.removed.by.name + " removed the overview of today." : "The overview of today is gone: the team does not see the cards in it any more.") + " The next one comes " + comesWords(view.next) + "."));
+    else box.append(strongLine(failed, ["No overview today."], " The next one comes " + comesWords(view.next) + "."));
+    box.append(...earlier());
+    if (!write) box.append(el("div", "hint", "Your agent could write it too, if you allow it."), rowOf(settings));
+    return [box];
+  }
+  if (!last) {
+    if (view.state === "nobody") return [];
+    const box = morningBox("Morning overview");
+    box.append(strongLine("No overview yet. The first one comes ", [comesWords(view.next)], "."), el("div", "hint", "It says in about eight lines what the team works on, what moved and who waits for whom. The agent of " + namesOr(names) + " writes it" + (names.length > 1 ? ", whichever board is open first." : ".")), rowOf(settings));
+    return [box];
+  }
+  const folded = hidden === last.day, box = morningBox("Overview of " + morningDay(last.day), morningButton(folded ? "Show" : "Hide", "morningHide", b => morningAct("hide", { day: folded ? null : last.day }, b)));
+  if (folded) return [box];
+  box.append(overviewLines(last.lines), overviewSource(last));
+  if (view.state !== "written" && view.state !== "nobody") box.append(el("div", "hint", "The next one comes " + comesWords(view.next) + "."));
+  if (last.by && last.by.id === myId() || isAdmin(team.link)) box.append(...morningRemoval(last));
+  return [box];
+}
+function morningRemoval(one) {
+  if (morning.asking !== "remove") return [rowOf(morningButton("Remove...", "morningRemove", () => morningAsk("remove")), el("span", "hint", "Something wrong or unfit in it? You can remove it for everybody."))];
+  return [strongLine(["Remove it for everybody?"], " It goes from the team's page and from everybody's digest, and no other one comes for that day."),
+    rowOf(morningButton("Remove", "morningRemoveGo", b => morningAct("remove", { day: one.day }, b), "primary"), morningButton("Cancel", "morningCancel", () => morningAsk("")))];
+}
+// In the inbox, while this board's agent writes for the team.
+function writingNotice() {
+  const { writing } = morning.now || {};
+  if (!writing) return [];
+  const box = el("div", "morning busy"); box.id = "morningNotice"; box.setAttribute("role", "status");
+  box.append(strongLine(["Your agent is writing the team's overview."]), el("p", null, "It reads " + plural(writing.cards, "card") + " the team shares. It goes to the team when it is done, in a minute or two."),
+    rowOf(morningButton("Stop", "morningNoticeStop", b => morningAct("stop", {}, b)), morningButton("Settings", "morningNoticeSettings", () => showTeamPage(true, "settings"))), el("div", "hint", "You need not do anything."));
+  return [box];
+}
+const MAY_WRITE = "My agent may write the team's overview";
+function morningTick(id, words, on, why, press) {
+  const label = el("label", "check"), tick = el("input"); tick.type = "checkbox"; tick.id = id; tick.checked = on; tick.disabled = !!why && !on;
+  tick.addEventListener("change", () => press(tick)); label.append(tick, " " + words); return label;
+}
+function morningSettings(link) {
+  const found = morning.now, view = found && found.view;
+  if (!view) return [];  // no team server yet that keeps an overview
+  const box = el("div", "morning"); box.id = "morningSettingsBox";
+  box.append(el("h4", "texthead", "Morning overview for the team"));
+  if (!view.on) box.append(...offParts(link));
+  else box.append(...yourYesParts(found, view));
+  box.append(morningTick("morningOnly", 'Add "Only for you" to my morning digest', found.only, found.why, tick => morningAct("only", { on: tick.checked }, tick)),
+    el("div", "hint", "Your agent adds a line or two from your own cards. They stay on your board, and nobody else sees them. This uses one short turn each morning, when the team has an overview."));
+  if (found.ownError) box.append(el("div", "hint", "No line for you today: " + found.ownError));
+  if (view.on && isAdmin(link)) box.append(...adminMorningParts(view));
+  else if (view.on) box.append(el("div", "hint", "It comes " + (view.days === "daily" ? "every day" : "Monday to Friday") + " after " + view.at + ", " + zoneWords(view) + ". May write: " + (namesAnd(view.writers.map(w => w.name)) || "nobody") + "."));
+  return [box];
+}
+function yourYesParts(found, view) {
+  if (found.write) {
+    const words = view.wroteAt ? "Your agent wrote it on " + morningDay(showTime(view.wroteAt, "day")) + "." : "Your agent may write " + (view.state === "waiting" || view.state === "writing" ? "from today on." : "it from " + comesWords(view.next).replace(/,? after .*/, "").replace(/^tomorrow.*/, "tomorrow") + " on.");
+    return [rowOf(el("strong", null, MAY_WRITE), el("span", "pill done", "on")), el("p", null, words), ...(found.error ? [el("div", "hint", "It did not work today: " + found.error)] : []),
+      rowOf(morningButton("Turn off", "morningOff", b => { morning.turnedOff = true; morningAct("write", { on: false }, b); }, "primary")), el("div", "hint", "From then on your agent is not used for it. The overview of today stays until the next one.")];
+  }
+  const list = el("ul"), first = el("li");
+  first.append("On some mornings your agent writes the overview for the whole team. ", el("strong", null, "It goes to the team without asking you first"), ", with your name on it.");
+  list.append(first, ...["It reads only the cards the team shares: none of your private cards, and nothing from your chats.", "It uses one turn of your agent, at most once a day, on days when your board is the one that writes.",
+    "You can turn it off here at any time. Without your yes, your agent is never used for this."].map(words => el("li", null, words)));
+  const others = view.writers.filter(w => w.id !== myId()).map(w => w.name), parts = [morningTick("morningWrite", MAY_WRITE, false, found.why, tick => { morning.turnedOff = false; morningAct("write", { on: true }, tick); })];
+  if (found.why) parts.push(el("div", "hint", found.why));
+  if (morning.turnedOff) parts.push(el("p", null, "Turned off. Your agent is not used for this any more." + (found.untold ? " The team's server does not answer now and hears of it later." : "")));
+  else parts.push(list);
+  parts.push(el("div", "hint", others.length ? "You still get the overview when the agent of " + namesOr(others) + " writes it." : "Off. The overview starts when the first person on the team allows it."));
+  return parts;
+}
+function zoneWords(view) { return (view.zoneBy ? view.zoneBy + "'s time, " : "") + view.zone.split("/").pop().replace(/_/g, " "); }
+function adminMorningParts(view) {
+  const pick = (id, words, value, choices, changed) => {
+    const box = el("select", "line schedkind"); box.id = id; box.setAttribute("aria-label", words);
+    for (const [key, label] of choices) { const o = el("option", null, label); o.value = key; o.selected = key === value; box.append(o); }
+    box.addEventListener("change", () => morningAct("settings", changed(box.value), box)); return box;
+  };
+  const times = [...new Set([view.at, ...[6, 7, 8, 9, 10, 11, 12].flatMap(h => ["00", "30"].map(m => String(h).padStart(2, "0") + ":" + m))])].sort();
+  const parts = [el("span", "sub", "When (only an admin sets this)"), rowOf(pick("morningDays", "Days", view.days, [["weekdays", "Monday to Friday"], ["daily", "Every day"]], days => ({ days })),
+    pick("morningAt", "Time", view.at, times.map(t => [t, t]), at => ({ at, zone: deviceZone })), el("span", "hint", zoneWords(view) + (view.zone === deviceZone ? "" : ". A time you pick is in your own time zone.")))];
+  parts.push(strongLine("May write: ", [namesAnd(view.writers.map(w => w.name)) || "nobody"]));
+  if (morning.asking !== "off") return [...parts, rowOf(morningButton("Turn off for the team...", "morningTeamOff", () => morningAsk("off")))];
+  return [...parts, strongLine(["Turn off the overview for the whole team?"]), el("p", null, "The last overview goes from the team's page and from everybody's digest."),
+    rowOf(morningButton("Turn off for the team", "morningTeamOffGo", b => morningAct("settings", { on: false }, b), "primary"), morningButton("Cancel", "morningCancel", () => morningAsk("")))];
+}
+function offParts(link) {
+  const line = strongLine(["Off for the whole team."], " No agent writes an overview, and nothing about it stands on the team's page or in the digest.");
+  return isAdmin(link) ? [line, rowOf(morningButton("Turn on", "morningTeamOn", b => morningAct("settings", { on: true }, b))), el("div", "hint", "Each person's own choice is kept.")] : [line, el("div", "hint", "An admin turned it off, and an admin can turn it on again.")];
 }
 // A text with the card labels in it as links to those cards, and with the person's own asks. A label that names no card, or several teammates' cards,
 // stays text.
@@ -12262,7 +12452,7 @@ function decisionParts(decisions) {
 
 // The Settings tab: the link line, this board's sharing, and for an admin the team's default, invites and areas.
 function settingsParts(link) {
-  const parts = [...linkParts(link), ...yourSharingParts(link)];
+  const parts = [...linkParts(link), ...yourSharingParts(link), ...morningSettings(link)];
   if (isAdmin(link)) parts.push(...renameParts(link), ...defaultParts(link), ...rolesParts(), ...adminParts(), ...areasParts(), ...closeParts(link));
   return parts.concat(serverParts());
 }
@@ -14305,6 +14495,7 @@ readDrafts();
   if (window.board && window.board.onTurn) window.board.onTurn(turnsChanged);
   if (window.board && window.board.onWork) window.board.onWork(workChanged);
   if (discRoute()) window.board.onShared(readDiscs);
+  if (window.board && window.board.onTeamOverview) window.board.onTeamOverview(readMorning);
   if (knowRoute()) { window.board.onKnowledge(readKnowledge); readKnowledge(); }
   if (hashTab() && window.board && window.board.team) openTeamAddress(hashTab());
   else loadTeam();

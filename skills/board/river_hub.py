@@ -64,6 +64,9 @@ Team cards (0.55.0): discussions, backlog and knowledge belong to the team, not 
 (class TeamCards). GET /api/shared lists them, GET /api/shared/card reads one, POST /api/shared/<act> changes one. Each
 change sends `shared` {card, rev, stamp} to the connected boards that say they know it.
 
+The morning overview (class TeamOverviews) is one text a day, written by the agent of one member who allowed it from the cards every member sees. Its
+state is overview.json. GET /api/members carries it, and POST /api/teamoverview/<act> changes it.
+
 Phase 1 speaks plain HTTP, inside the VPN. It must run behind TLS before anyone outside that network joins.
 """
 
@@ -762,6 +765,7 @@ class Hub:
         self.trimmed_at = None   # time.monotonic() of the last trim
         self.load_tracks()
         self.shared = TeamCards(self)
+        self.overviews = TeamOverviews(self)
         self.settle_removed()
         self.shared.settle()  # also what a removal under an older hub left
         self.load_cards()
@@ -2408,6 +2412,403 @@ class TeamCards:
             raise Refused(413, "the cards of a team hold at most " + kb(SHARED_BYTES_MAX) + " with their chats and versions, and these are full: a card can be deleted, an old version erased")
 
 
+# The team's morning overview (0.64.0): one text a day for the whole team, written by the agent of one member who allowed it.
+
+OVERVIEW_MINUTES = 20                   # a board has the task this long
+OVERVIEW_FIRST_SECONDS = 120            # so long only the member who wrote longest ago is asked, then anybody
+OVERVIEW_TRIES = 3                      # after so many failed tries there is none that day
+OVERVIEW_DAYS_KEPT = 7
+OVERVIEW_CARDS_MAX = 60
+OVERVIEW_BYTES_MAX = 40000              # bytes of the input as JSON
+OVERVIEW_FIELD_MAX = 600                # characters of each text of a card in the input
+OVERVIEW_LINES_MAX = 10
+OVERVIEW_LINE_MAX = 300
+OVERVIEW_LATE_SECONDS = 86400           # a change made this long before the last overview, which came here only after it, is new too
+OVERVIEW_FILE = "overview.json"
+OVERVIEW_NOTHING = "No card the team shares has changed since the last overview."
+OVERVIEW_KEY = re.compile(r"[0-9a-f]{32}")
+CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+# A web address, an address of a mail, or a place on a computer. The overview is plain text, so a line with one is left out.
+LINK_OR_PATH = re.compile(r"://|\bwww\.|\bmailto:|\S@\S+\.\w|\b[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|io|dev|ai|app|co|info|biz|xyz|eu|uk|de|fr|es|nl|ch|il|ru|cn|jp|br|link|site|online)\b(?!\.\w)"
+                          r"|(?:^|[\s(\"'])(?:~|\.{1,2})?/[\w.~-]+|\b[A-Za-z]:\\|\\\\\w|\b[\w-]+(?:\.[\w-]+)+/\S", re.IGNORECASE)
+ONLY_FOR_YOU = re.compile(r"\W*only for you\b", re.IGNORECASE)  # each board adds a part of this name, from the person's own agent
+
+
+def clock_now():
+    return datetime.now(timezone.utc)
+
+
+def zone_named(name):
+    """The zone, or None when this machine does not know it."""
+    try:
+        from zoneinfo import ZoneInfo
+        return timezone.utc if name == "UTC" else ZoneInfo(name)
+    except Exception:
+        return None
+
+
+def plain_line(text):
+    """The text on one line, without the marks no one sees that turn or hide letters."""
+    return " ".join("".join(letter if letter.isprintable() else " " for letter in text).split())
+
+
+def cut_field(text):
+    return text if len(text) <= OVERVIEW_FIELD_MAX else text[:OVERVIEW_FIELD_MAX - 1].rstrip() + "…"
+
+
+class TeamOverviews:
+    """The team's morning overview, in overview.json of the team's folder, which a hub before 0.64.0 leaves alone:
+
+      on, at, days ("weekdays" or "daily"), zone, zoneBy   when it comes. `zoneBy` is the member whose zone it is
+      notBefore      no task before this time: the first one due after the first yes, or after an admin turned it on
+      writers        {member id: since when they allow their agent to write}, each by a press on their own page
+      wrote          {member id: when they last wrote}
+      today          {day, tries, freedAt, failed: [{by, at, why}], out: [member ids that pressed Stop]}
+      task           {day, member, name, key, at, until, visibilityAt, since, from, leftOut, cards: {name in the input: {member, id, name, label}}}
+      readUpTo       when the cards of the last overview were read
+      overviews      of the last 7 days, oldest first: {day, over, at, by, from, leftOut, key, visibilityAt, lines: [{text, cards}], removed}, where `over` is
+                     the end of that day in the zone of then, so that another zone brings no second one
+
+    A day has one overview: a task is given only for a day that has none, to one board at a time, and only the key of that
+    task brings one. The board makes the key, and the hub keeps its hash, so that a board whose answer was lost asks again.
+    All times are the hub's. The file is read at every request, under the hub's lock."""
+
+    def __init__(self, hub):
+        self.hub, self.path = hub, hub.data / OVERVIEW_FILE
+
+    # What is kept.
+
+    def read(self):
+        """The file's content, with every part there, and without what is over: a task out of time, members who left, and lines on
+        cards the team does not see any more."""
+        kept = read_json(self.path)
+        kept = kept if isinstance(kept, dict) else {}
+        found = {"on": kept.get("on") is not False, "at": kept.get("at") or "09:00", "days": kept.get("days") or "weekdays", "zone": kept.get("zone"), "zoneBy": kept.get("zoneBy"),
+                 "notBefore": kept.get("notBefore"), "writers": kept.get("writers") or {}, "wrote": kept.get("wrote") or {}, "today": kept.get("today") or {}, "task": kept.get("task"),
+                 "readUpTo": kept.get("readUpTo"), "overviews": kept.get("overviews") or []}
+        before = canonical(found)
+        self.settle(found)
+        if kept and canonical(found) != before:  # a team in which nobody ever allowed it has no file
+            self.save(found)
+        return found
+
+    def save(self, found):
+        write_json(self.path, found)
+
+    def settle(self, found):
+        now, people = clock_now(), {m["id"]: m for m in members(self.hub.data) if self.hub.is_current(m["id"])}
+        found["writers"] = {member_id: since for member_id, since in found["writers"].items() if member_id in people}
+        today = self.today(found, now)
+        if found["today"].get("day") != today:
+            found["today"] = {"day": today, "tries": 0, "freedAt": None, "failed": [], "out": []}
+        task = found["task"]
+        if task and (task["member"] not in found["writers"] or not found["on"]):
+            self.free(found, None)
+        elif task and not timedelta(0) < parse_time(task["until"]) - now <= timedelta(minutes=OVERVIEW_MINUTES):  # also after a changed clock
+            self.free(found, "time")
+        # What lies far ahead was written while this machine's clock was wrong.
+        oldest, newest = [(date.fromisoformat(today) + timedelta(days=days)).isoformat() for days in (1 - OVERVIEW_DAYS_KEPT, OVERVIEW_DAYS_KEPT)]
+        found["overviews"] = [one for one in found["overviews"] if oldest <= one["day"] <= newest]
+        if found["notBefore"] and parse_time(found["notBefore"]) > now + timedelta(days=OVERVIEW_DAYS_KEPT):
+            found["notBefore"] = None
+        self.without_hidden(found)
+
+    def without_hidden(self, found):
+        """Takes away for good the lines that name a card the team does not see any more, and every line written under another
+        visibility of the team."""
+        if not any(one["lines"] for one in found["overviews"]):
+            return
+        shown, visibility_at = self.shown_cards(), team_info(self.hub.data).get("visibilityAt")
+        for one in found["overviews"]:
+            if not one["lines"]:
+                continue
+            left = [] if one["visibilityAt"] != visibility_at else [line for line in one["lines"] if all((card["member"], card["id"]) in shown for card in line["cards"])]
+            if len(left) < len(one["lines"]):
+                one["lines"] = left
+                if not left:
+                    one["removed"] = {"by": None, "at": utc_text(clock_now())}
+
+    def shown_cards(self):
+        return {(owner["id"], card_id) for owner, card_id, _ in self.hub.visible()}
+
+    def free(self, found, why):
+        """Takes the task back. `why`: "time" or "error" count as a failed try; None does not."""
+        task, found["task"] = found["task"], None
+        if why is None or task["day"] != found["today"]["day"]:
+            return
+        today = found["today"]
+        today.update(tries=today["tries"] + 1, freedAt=utc_text(clock_now()), failed=today["failed"] + [{"by": {"id": task["member"], "name": task["name"]}, "at": utc_text(clock_now()), "why": why}])
+
+    # When.
+
+    def zone(self, found):
+        """(its name, the zone). Until an admin sets the time it is the first admin's."""
+        for name in (found["zone"], next((m.get("timeZone") for m in members(self.hub.data) if m["admin"] and m.get("timeZone")), None)):
+            zone = zone_named(name) if name else None
+            if zone is not None:
+                return name, zone
+        return "UTC", timezone.utc
+
+    def today(self, found, now):
+        return now.astimezone(self.zone(found)[1]).date().isoformat()
+
+    def due_at(self, found, day):
+        """When the overview of this day is due, in UTC, or None on a day without one."""
+        if found["days"] == "weekdays" and day.weekday() > 4:
+            return None
+        hour, minute = map(int, found["at"].split(":"))
+        return datetime(day.year, day.month, day.day, hour, minute, tzinfo=self.zone(found)[1]).astimezone(timezone.utc)
+
+    def next_due(self, found, after):
+        """The first time after this moment that an overview is due, one that has its day already left out."""
+        if found["overviews"]:
+            after = max(after, parse_time(found["overviews"][-1]["over"]) - timedelta(seconds=1))
+        day = after.astimezone(self.zone(found)[1]).date()
+        times = [self.due_at(found, day + timedelta(days=n)) for n in range(9)]
+        return next(at for at in times if at is not None and at > after)
+
+    def written_today(self, found, now):
+        """Whether today has its overview, a removed one too. A later day that has one counts as well: then the clock was set back."""
+        return any(one["day"] >= found["today"]["day"] or now < parse_time(one["over"]) for one in found["overviews"])
+
+    def due_since(self, found, now):
+        """Since when the task of today waits for a board, or None: not due yet, written, out of tries, or being written."""
+        at = self.due_at(found, date.fromisoformat(found["today"]["day"]))
+        if not found["on"] or not found["writers"] or found["task"] or at is None or now < at or self.written_today(found, now) or found["today"]["tries"] >= OVERVIEW_TRIES:
+            return None
+        not_before = parse_time(found["notBefore"]) if found["notBefore"] else None
+        if not_before and now < not_before:
+            return None
+        return max(filter(None, (at, not_before, parse_time(found["today"]["freedAt"]) if found["today"]["freedAt"] else None)))
+
+    def asked(self, found, member_id, now):
+        """Whether this member's board may take the task now: at first only that of the member who wrote longest ago, among those open."""
+        since, out = self.due_since(found, now), found["today"]["out"]
+        if since is None or member_id not in found["writers"] or member_id in out:
+            return False
+        if now - since >= timedelta(seconds=OVERVIEW_FIRST_SECONDS):
+            return True
+        failed = [one["by"]["id"] for one in found["today"]["failed"]]
+        here = [other for other in found["writers"] if other not in out and (other == member_id or any(not stream.closed for stream in self.hub.streams.get(other, [])))]
+        return member_id == min(here, key=lambda other: (failed.count(other), found["wrote"].get(other) or "", found["writers"][other], other))
+
+    # What a member's board is told.
+
+    def view(self, member):
+        with self.hub.lock:
+            found, now = self.read(), clock_now()
+            zone, task, today = self.zone(found)[0], found["task"], found["today"]
+            names = {m["id"]: m["name"] for m in members(self.hub.data)}
+            coming = self.coming(found, now)
+            view = {"on": found["on"], "at": found["at"], "days": found["days"], "zone": zone, "zoneBy": names.get(found["zoneBy"]),
+                    "writers": [{"id": member_id, "name": names[member_id]} for member_id in sorted(found["writers"], key=names.get)], "mine": member["id"] in found["writers"], "wroteAt": found["wrote"].get(member["id"]),
+                    "today": today["day"], "state": self.state(found, now, coming), "next": utc_text(coming), "asked": self.asked(found, member["id"], now), "writing": None, "failed": today["failed"],
+                    "overviews": [], "gone": []}
+            if not found["on"]:
+                return view
+            if task:
+                view["writing"] = {"by": {"id": task["member"], "name": task["name"]}, "at": task["at"], "cards": task["from"]}
+            fields = ("day", "at", "by", "from", "leftOut", "lines", "removed")
+            view["overviews"] = [{key: one.get(key) for key in fields} for one in found["overviews"][::-1][:2]]
+            view["gone"] = [one["day"] for one in found["overviews"] if not one["lines"]]
+            return view
+
+    def coming(self, found, now):
+        """When the next one is due."""
+        not_before = parse_time(found["notBefore"]) if found["notBefore"] else now
+        return not_before if not_before > now else self.next_due(found, now)
+
+    def state(self, found, now, coming):
+        """What the team's page says of today: off, nobody (may write), written, removed, writing, ended (out of tries), waiting (for a board), before (it comes later today) or none."""
+        today = found["today"]
+        if not found["on"] or not found["writers"]:
+            return "nobody" if found["on"] else "off"
+        if found["task"]:
+            return "writing"
+        if self.written_today(found, now):
+            last = found["overviews"][-1]
+            return "removed" if not last["lines"] else "written"
+        if today["tries"] >= OVERVIEW_TRIES:
+            return "ended"
+        if self.due_since(found, now) is not None:
+            return "waiting"
+        return "before" if self.today(found, coming) == today["day"] else "none"
+
+    # What a member does.
+
+    def press(self, member, act, body):
+        with self.hub.lock:
+            self.hub.still_here(member["id"])
+            if act == "settings":
+                still_admin(self.hub.data, member)
+            answer = {"allow": self.allow, "take": self.take, "stop": self.stop, "save": self.bring, "remove": self.remove, "settings": self.change}[act](member, self.read(), body)
+            return dict(answer or {}, overview=self.view(member))
+
+    def allow(self, member, found, body):
+        """The member's own yes, or its end, from a press on their page. The first yes of a team starts the overviews, from the next time on."""
+        if not isinstance(body.get("on"), bool):
+            raise Refused(400, "on is true or false")
+        if not body["on"]:
+            found["writers"].pop(member["id"], None)
+            if found["task"] and found["task"]["member"] == member["id"]:
+                self.free(found, None)
+        elif member["id"] not in found["writers"]:
+            if not found["writers"]:
+                self.settle_time(found)
+            found["writers"][member["id"]] = utc_text(clock_now())
+        self.save(found)
+
+    def settle_time(self, found):
+        """The next overview comes at the next time from now on, and in the zone of an admin."""
+        if not found["zone"]:
+            admin = next((m for m in members(self.hub.data) if m["admin"] and zone_named(m.get("timeZone") or "")), None)
+            found.update(zone=self.zone(found)[0], zoneBy=admin["id"] if admin else None)
+        found["notBefore"] = utc_text(self.next_due(found, clock_now()))
+
+    def change(self, member, found, body):
+        """An admin sets when it comes ({at, days, zone}), or turns it off or on for the team ({on}). Off takes the texts away. The
+        members' own choices stay."""
+        if set(body) - {"on", "at", "days", "zone"} or not isinstance(body.get("on", True), bool) or not CLOCK.fullmatch(str(body.get("at", "09:00"))) or body.get("days", "daily") not in ("weekdays", "daily"):
+            raise Refused(400, "the settings are on (true or false), at (HH:MM), days (weekdays or daily) and zone")
+        if "zone" in body and (not isinstance(body["zone"], str) or zone_named(body["zone"]) is None):
+            raise Refused(400, "the team server does not know the time zone " + str(body["zone"])[:60])
+        waits = found["notBefore"] and parse_time(found["notBefore"]) > clock_now() or body.get("on") is True and not found["on"]
+        found.update(body, **({"zoneBy": member["id"]} if "zone" in body else {}))
+        if not found["on"]:
+            for one in found["overviews"]:
+                one["lines"] = []
+        if waits:
+            self.settle_time(found)
+        self.settle(found)
+        self.save(found)
+
+    @staticmethod
+    def hashed(key):
+        if not isinstance(key, str) or not OVERVIEW_KEY.fullmatch(key):
+            raise Refused(400, "key is 32 of 0 to 9 and a to f, made by the board")
+        return token_hash(key)
+
+    def take(self, member, found, body):
+        """Gives this board the task and what the overview is written from. The same key gets the same task again."""
+        key, now = self.hashed(body.get("key")), clock_now()
+        task = found["task"]
+        if not (task and task["key"] == key and task["member"] == member["id"]):
+            if member["id"] not in found["writers"]:
+                raise Refused(403, "this member has not allowed their agent to write the team's overview")
+            if not self.asked(found, member["id"], now):
+                raise Refused(409, "there is no overview for this board to write now")
+            since = self.since(found, now)
+            cards, moved = self.input(since)
+            if not moved:
+                self.keep(found, {"day": found["today"]["day"], "key": key, "from": 0, "leftOut": 0, "at": utc_text(clock_now())}, None, [{"text": OVERVIEW_NOTHING, "cards": []}])
+                return {"nothing": True}
+            task = found["task"] = {"day": found["today"]["day"], "member": member["id"], "name": member["name"], "key": key, "at": utc_text(now), "until": utc_text(now + timedelta(minutes=OVERVIEW_MINUTES)),
+                                    "visibilityAt": team_info(self.hub.data).get("visibilityAt"), "since": utc_text(since), "from": len(cards), "leftOut": moved - len(cards), "cards": {name: place for name, place, _ in cards}}
+            self.save(found)
+        else:
+            names = {(place["member"], place["id"]): name for name, place in task["cards"].items()}
+            cards = [(names[owner["id"], card_id], None, self.entry(names[owner["id"], card_id], owner, entry, parse_time(task["since"]))) for owner, card_id, entry in self.hub.visible() if (owner["id"], card_id) in names]
+        return {"input": {"day": task["day"], "cards": [entry for _, _, entry in cards], "leftOut": task["leftOut"]}}
+
+    @staticmethod
+    def since(found, now):
+        """The cards that moved from here on are new: since the last overview read them, but at most as many days as overviews are kept. For the first one, since yesterday."""
+        read = parse_time(found["readUpTo"]) if found["readUpTo"] else None
+        return max(read, now - timedelta(days=OVERVIEW_DAYS_KEPT)) if read and read <= now else now - timedelta(days=1)
+
+    def input(self, since):
+        """([(name in the input, where the card is, what is said of it)], how many cards moved since the last overview): those with open questions first, then the
+        newest, as many as there is room for. Only cards every member can see, as every member sees them, and nothing of the discussions."""
+        moved = []
+        for owner, card_id, entry in self.hub.visible():
+            effective, received = parse_time(entry["effectiveAt"]), parse_time(entry["receivedAt"])
+            if effective >= since or received >= since and effective >= since - timedelta(seconds=OVERVIEW_LATE_SECONDS):
+                moved.append((entry["card"]["asks"] > 0, effective, owner, card_id, entry))
+        moved.sort(key=lambda card: card[:2], reverse=True)
+        cards, room = [], OVERVIEW_BYTES_MAX - 200
+        for _, _, owner, card_id, entry in moved[:OVERVIEW_CARDS_MAX]:
+            name = "c" + str(len(cards) + 1)
+            said = self.entry(name, owner, entry, since)
+            room -= len(json.dumps(said, ensure_ascii=False).encode("utf-8")) + 2
+            if room < 0:
+                break
+            cards.append((name, {"member": owner["id"], "id": card_id, "name": owner["name"], "label": entry["card"]["label"]}, said))
+        return cards, len(moved)
+
+    @staticmethod
+    def entry(name, owner, entry, since):
+        card = entry["card"]
+        waits_on = card["blocked"] if card["state"] == "blocked" else card["waitingOn"] if card["state"] == "parked" else None
+        decided = [decision["title"] + ": " + decision["choice"] for decision in card["decisions"] if decision["at"] and parse_time(decision["at"]) >= since]
+        texts = {"title": card["title"], "summary": card["summary"], "news": card["news"], "next": card["next"], "waitsOn": waits_on, "board": card.get("area"), "deadline": card.get("deadline"),
+                 "decided": "; ".join(decided)}
+        return dict({"card": name, "owner": owner["name"], "state": "waits for " + owner["name"] if card["state"] == "you" else card["state"], "openQuestions": card["asks"]},
+                    **{key: cut_field(text) for key, text in texts.items() if text})
+
+    def stop(self, member, found, body):
+        """The board gives the task back: "stopped" by the person, who is not asked again that day, or after an "error"."""
+        task, why = found["task"], body.get("why")
+        if why not in ("stopped", "error"):
+            raise Refused(400, "why is stopped or error")
+        if task and task["key"] == self.hashed(body.get("key")) and task["member"] == member["id"]:
+            if why == "stopped":
+                found["today"]["out"].append(member["id"])
+                found["today"]["freedAt"] = utc_text(clock_now())
+            self.free(found, "error" if why == "error" else None)
+            self.save(found)
+
+    def bring(self, member, found, body):
+        """The overview, as [{text, cards: [names in the input]}]. Only the key of the present task brings one, and only while its member allows it."""
+        key, task = self.hashed(body.get("key")), found["task"]
+        if any(one.get("key") == key for one in found["overviews"]):
+            return  # it came before, and only the answer was lost
+        if not task or task["key"] != key or task["member"] != member["id"]:
+            raise Refused(409, "this task is over: the overview comes from another board, or not at all")
+        if task["visibilityAt"] != team_info(self.hub.data).get("visibilityAt"):
+            self.free(found, None)
+            self.save(found)
+            raise Refused(409, "the team's visibility changed meanwhile")
+        lines = self.good_lines(body.get("lines"), task["cards"])
+        if not lines:
+            self.free(found, "error")
+            self.save(found)
+            raise Refused(422, "the overview has no line that is plain text of at most " + str(OVERVIEW_LINE_MAX) + " characters and names a card it was written from")
+        found["task"] = None
+        found["wrote"][member["id"]] = utc_text(clock_now())
+        self.keep(found, task, {"id": member["id"], "name": member["name"]}, lines)
+
+    def good_lines(self, lines, cards):
+        """The lines the team gets: plain text without links or places on a computer, each with the cards it comes from that the team still sees."""
+        shown, good = self.shown_cards(), []
+        for line in lines if isinstance(lines, list) else []:
+            text = plain_line(line["text"]) if isinstance(line, dict) and isinstance(line.get("text"), str) else ""
+            named = line["cards"] if text and isinstance(line.get("cards"), list) else []
+            places = [cards[name] for name in dict.fromkeys(name for name in named if isinstance(name, str)) if name in cards]
+            if not places or len(text) > OVERVIEW_LINE_MAX or LINK_OR_PATH.search(text) or ONLY_FOR_YOU.match(text):
+                continue
+            if all((place["member"], place["id"]) in shown for place in places):
+                good.append({"text": text, "cards": places})
+        return good[:OVERVIEW_LINES_MAX]
+
+    def keep(self, found, task, by, lines):
+        day = date.fromisoformat(task["day"]) + timedelta(days=1)
+        over = datetime(day.year, day.month, day.day, tzinfo=self.zone(found)[1])
+        found["overviews"].append({"day": task["day"], "over": utc_text(over), "at": utc_text(clock_now()), "by": by, "from": task["from"], "leftOut": task["leftOut"], "key": task["key"],
+                                   "visibilityAt": team_info(self.hub.data).get("visibilityAt"), "lines": lines, "removed": None})
+        found["readUpTo"] = task["at"]
+        self.save(found)
+
+    def remove(self, member, found, body):
+        """Takes the text of a day away for everybody. The day keeps its place, so no other is written for it."""
+        one = next((one for one in found["overviews"] if one["day"] == body.get("day")), None)
+        if one is None or not one["lines"]:
+            raise Refused(404, "there is no overview of that day")
+        if not member["admin"] and (one["by"] or {}).get("id") != member["id"]:
+            raise Refused(403, "only the one whose agent wrote it, or an admin, may remove it")
+        one.update(lines=[], removed={"by": {"id": member["id"], "name": member["name"]}, "at": utc_text(clock_now())})
+        self.save(found)
+
+
 def count_history(person, stats):
     """Adds what a card's change log gives (per week, days to done, hours in) to its owner's row."""
     for week, kind in stats["counts"]:
@@ -2659,6 +3060,12 @@ ROUTES = {
     ("POST", "/api/shared/owner"): "member",
     ("POST", "/api/shared/delete"): "member",
     ("POST", "/api/ended"): "member",
+    ("POST", "/api/teamoverview/allow"): "member",
+    ("POST", "/api/teamoverview/take"): "member",
+    ("POST", "/api/teamoverview/stop"): "member",
+    ("POST", "/api/teamoverview/save"): "member",
+    ("POST", "/api/teamoverview/remove"): "member",
+    ("POST", "/api/teamoverview/settings"): "admin",
     ("POST", "/api/leave"): "member",
     ("GET", "/api/invites"): "admin",
     ("POST", "/api/invites"): "admin",
@@ -3242,7 +3649,8 @@ class Handler(BaseHTTPRequestHandler):
             # `server`: whether this member owns the server, and which member of this team does (`ownerHere`, or null). A hub before 0.48.0 sends
             # none, and knows no rename. One before 0.59.1 sends no `ownerHere`, and lets no admin close their team.
             owner = self.server.teams.owner_on(hub.id)
-            self.send_json(200, {"team": team_info(data), "members": hub.roster(member), "server": {"owner": owner == member["id"], "ownerHere": owner}})
+            self.send_json(200, {"team": team_info(data), "members": hub.roster(member), "server": {"owner": owner == member["id"], "ownerHere": owner},
+                                 "overview": hub.overviews.view(member)})  # a hub before 0.64.0 sends none
         elif url.path == "/api/invites":
             # `canRemove`: this hub takes an invite back. One before 0.60.1 does not send it.
             self.send_json(200, {"invites": [public_invite(invite) for invite in listed_links(data / "invites")], "canRemove": True})
@@ -3373,6 +3781,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, hub.untrack(member, body))
         elif url.path == "/api/ended":
             self.send_json(200, hub.end_wait(member, body))
+        elif url.path.startswith("/api/teamoverview/"):
+            self.send_json(200, hub.overviews.press(member, url.path[len("/api/teamoverview/"):], body))
         elif url.path.startswith("/api/shared/"):  # the acts that have a row in ROUTES: `enter` let no other through
             self.send_json(200, hub.shared.press(member, url.path[len("/api/shared/"):], body))
         elif url.path == "/api/leave":

@@ -42,6 +42,10 @@ class Failed(Exception):
         self.status = status
 
 
+class Stopped(Exception):
+    """The person ended the turn."""
+
+
 class Acted(Failed):
     """The agent did something else than answer, and the board ended it."""
 
@@ -96,8 +100,8 @@ def greet(client):
     return (started.get("agentInfo") or {}).get("version")
 
 
-def words_of(name, client, sid, mode, prompt, seconds):
-    """Asks in the closed conversation and gives (text, cost), or Failed."""
+def words_of(name, client, sid, mode, prompt, seconds, stopped):
+    """Asks in the closed conversation and gives (text, cost), or Failed, or Stopped."""
     deadline, words, cost = time.monotonic() + seconds, [], None
     call = client.begin("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": prompt}]})
     while True:
@@ -113,6 +117,8 @@ def words_of(name, client, sid, mode, prompt, seconds):
             cost = cost if spent is None else spent
         if over:
             break
+        if stopped():
+            raise Stopped()
         if time.monotonic() > deadline:
             raise Failed(504, name + " did not answer within " + str(seconds) + " seconds. Try again.")
     reason = call.value().get("stopReason")
@@ -121,9 +127,9 @@ def words_of(name, client, sid, mode, prompt, seconds):
     return "".join(words), cost
 
 
-def ask(adapter, driver, task, role, prompt, seconds):
+def ask(adapter, driver, task, role, prompt, seconds, stopped=lambda: False):
     """The agent's answer to `prompt` as (text, cost or None), or Failed. `role` is its system prompt and `task` names in the
-    messages what the turn is for. The place it takes in the turns of the hour goes back when it was not asked."""
+    messages what the turn is for. Stopped once `stopped()` is true. The place it takes in the turns of the hour goes back when it was not asked."""
     name = adapter.SHORT_NAME
     if board_driver.switched_off():
         raise Failed(409, "This board runs no agents: " + board_driver.OFF_VARIABLE + " is off.")
@@ -145,7 +151,7 @@ def ask(adapter, driver, task, role, prompt, seconds):
         if (opened.get("modes") or {}).get("currentModeId") != mode:
             raise Failed(502, name + " did not open a conversation without tools, so the board asked nothing.")
         asked = True
-        text, cost = words_of(name, client, sid, mode, adapter.closed_text(prompt), seconds)
+        text, cost = words_of(name, client, sid, mode, adapter.closed_text(prompt), seconds, stopped)
         driver.note_cost(adapter, "", cost)
         return text, cost
     except Acted:

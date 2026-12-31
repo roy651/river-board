@@ -171,7 +171,7 @@ class TeamDigestServerTest(unittest.TestCase):
         (board_dir / "team.json").write_text(json.dumps({"hub": "http://127.0.0.1:9", "token": "t", "memberId": "alice", "name": "Alice", "role": "member"}))
         link.cache = team_cache()
         copy = board_server.team_cache(link)
-        self.assertEqual(copy, dict(link.cache, backlogReady=0))  # beside the copy, how many cards of the backlog are ready
+        self.assertEqual(copy, dict(link.cache, backlogReady=0, overviewComes=False))  # beside the copy, how many cards of the backlog are ready, and whether the team has an overview today
         copy["cards"]["bob"].clear()
         self.assertEqual(len(link.cache["cards"]["bob"]), 2, "the digest got the cache itself, not a copy")
 
