@@ -28,6 +28,8 @@ The message holds one JSON between a BEGIN and an END line that carry the same r
 
 Write 5 to 10 lines for the person, from that JSON alone: what the team works on (themes, not a list of cards), what moved, what is stuck and on whom, and who waits on a reply. One fact a line, in plain words, with no heading and no bullet. Every line names its cards by the label the JSON gives in "card", such as W12 or Avery's W12.
 
+What is meant for the person alone, such as a private matter or something only they should know, goes on one line, the last, which begins with exactly these words: Only for you: . No other line holds any of it. Leave that line out when there is nothing of that kind.
+
 You have no tools in this conversation and need none. Your whole reply is one JSON object, {"lines": ["the first line", "the second line"]}, with no text before or after it and no code fence.
 """
 

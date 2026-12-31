@@ -88,15 +88,14 @@ def unseen(item):
     return seen is None or (replied is not None and replied > seen)
 
 
-def nobodys_move(card, items, asks=None):
+def nobodys_move(card, items):
     """Whether the card is stored as the person's move and nothing on it is: no open ask, no Read to press, and no reply on its way to the
     agent. So it is once the person closed the last ask by sending a note, which wakes no agent. It shows as idle until the agent writes a new state.
-    The page's rule (board.html nobodysMove). `asks` as in `place`."""
+    A teammate's answer counts too, also for the phone, which does not show it. The page's rule (board.html nobodysMove)."""
     if card.get("archived") or card.get("state") != "you":
         return False
     mine = [item for item in items if item.get("stream") == card["id"]]
-    shown = [item for item in (mine if asks is None else asks) if item.get("stream") == card["id"]]
-    return not any(item.get("status") == "open" and item.get("askedBy") != "you" for item in shown) and not any(unseen(item) for item in mine)
+    return not any(item.get("status") == "open" and item.get("askedBy") != "you" for item in mine) and not any(unseen(item) for item in mine)
 
 
 def works_on_reply(card, items, asks=None):
@@ -118,7 +117,7 @@ def place(card, items, asks=None):
         return "parked"
     if not card.get("archived") and card.get("state") == "blocked" and isinstance(card.get("team"), dict) and card["team"].get("track"):
         return "following"
-    if nobodys_move(card, items, asks):
+    if nobodys_move(card, items):
         return "idle"
     return card["state"] if card.get("state") in STATES else "idle"
 

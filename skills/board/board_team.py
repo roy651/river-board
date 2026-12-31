@@ -1080,6 +1080,23 @@ class TeamLink:
         self.server_row = answer.get("server") if isinstance(answer.get("server"), dict) else None
         return members, answer.get("team")
 
+    def members_again(self, to):
+        """Before words go to `to` (ids): when one of them seems to be gone, the members are read once more, since the copy can be from before that person joined. Never called with the
+        store's lock held, as the hub is asked. When it does not answer, the copy counts (board_conversations.still_fits)."""
+        with self.cache_lock:
+            there = {member["id"] for member in self.cache["members"] or []}
+        if not there or not isinstance(to, list) or all(one in there for one in to if isinstance(one, str) and one in self.names):
+            return
+        try:
+            members = self.roster()[0]
+            with self.cache_lock:
+                self.keep_pass()
+                self.cache["members"] = members
+                self.save_cache()
+        except (Refused, OSError, http.client.HTTPException, CacheDropped):
+            return
+        self.resync_cache()  # the new one's cards, too
+
     def ask_hub(self, method, path, body=None):
         """A request to the hub for the page (the roster, invites), with this board's token."""
         team = self.team()
@@ -2851,6 +2868,7 @@ class TeamLink:
         `clientId` is the page's id of the press: a second one with it changes nothing, here and on the hub."""
         card_id = body.get("card")
         self.require_link()
+        self.members_again(body.get("to"))
         with self.store.lock:
             card, team = self.recipient_card(card_id)
             if team["role"] != "recipient":
@@ -2883,6 +2901,8 @@ class TeamLink:
         text = text.strip() if isinstance(text, str) and text.strip() else None
         if text and len(text) > TEXT_MAX:
             raise Refused(400, "text is at most " + str(TEXT_MAX) + " characters")
+        if text:
+            self.members_again(body.get("to"))
         with self.store.lock:
             track = self.store.get("streams", card_id)
             if body.get("item"):
@@ -3684,6 +3704,7 @@ class TeamLink:
         text = body.get("text")
         if not isinstance(text, str) or not text.strip():
             raise Refused(400, "text is 1 to " + str(TEXT_MAX) + " characters")
+        self.members_again(body.get("to"))
         with self.store.lock:
             card = self.store.get("streams", body.get("card")) if isinstance(body.get("card"), str) else None
             conv = body["item"][len(ANSWER_PREFIX):] if isinstance(body.get("item"), str) and body["item"].startswith(ANSWER_PREFIX) else None

@@ -12146,7 +12146,7 @@ function ownShared() {
   return state.streams.filter(s => !s.archived && !neverShared(s) && !sharedBlock(s) && !marks[s.id]);
 }
 // The state of a card as the team sees it (board_share.shared_state).
-function sharedState(s) { const place = ownPlace(s); return s.state !== "done" && ["you", "running", "parked"].includes(place) ? place : s.state || "idle"; }
+function sharedState(s) { const place = ownPlace(s); return s.state !== "done" && (["you", "running", "parked"].includes(place) || s.state === "you") ? place : s.state || "idle"; }
 function ownForm(s) {
   return { id: s.id, label: hasNumber(s) ? cardLabel(s) : "", title: s.title || s.id, state: sharedState(s), updatedAt: s.updatedAt, asks: facts(s).open.length,
     summary: s.summary, news: s.news, next: s.next, blocked: s.blocked, waitingOn: s.waitingOn, due: s.due, running: s.running, deadline: s.deadline, area: s.area,
@@ -12551,16 +12551,30 @@ function writtenOverview() {
   box.append(list);
   return box;
 }
-// The written overview as plain text, to paste where a team talks: the title with the day it was written, then each line as a bullet, without the card labels in brackets at its end. The line
-// "Only for you: ..." never goes along, and when it stands alone as a heading, nor does what is under it. `hides`: there was one.
-const LABELS_AT_END = /\s*\((?:(?:[^\s(),]+(?: [^\s(),]+)?['’]s )?W\d+(?:\.\d+)?(?:-[A-Z]?\d+)?(?:\s*(?:,|;|and|&)\s*|(?=\))))+\)(?=[.!?:]*\s*$)/;
+// The written overview as plain text, to paste where a team talks: the title with the day it was written, then each line as a bullet, without card labels in brackets. What is for the person alone
+// never goes along. Its line begins with "Only for you:", as whoever writes the overview is told, and other wordings are looked for as well: a line too few is a small matter, a private one in a
+// chat is not. When a sentence begins that way, what comes after it is left out too, up to the next bullet if it was one. `hides`: something was left out.
+function onlyLabels(inner) {
+  const parts = inner.replace(/^\s*cards?\s+/i, "").split(/\s*[,;/&–—]\s*|\s+(?:and|or|to)\s+/i).map(part => part.trim().replace(/^(?:and|or|to)\s+/i, "")).filter(Boolean);
+  return parts.length > 0 && parts.every(part => /^(?:.{1,80}['’]s? )?W\d+(?:\.\d+)?(?:-[A-Z]?\d+)?$/.test(part));
+}
+const plainWords = (text) => text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
+function privacyOf(line) {
+  const name = plainWords(memberName(myId()) || ""), you = "(?:" + ["you", "me"].concat(name ? [name, name.split(" ")[0]] : []).join("|") + ")", only = "(?:only|just|solely|strictly|exclusively)";
+  const begins = new RegExp("^(?:" + only + " for " + you + "|for " + you + "|for your eyes)(?: |$)|^(?:private|privately|personal|confidential|" + only + " you|you (?:only|alone))$");
+  const holds = new RegExp(" (?:" + only + " for " + you + "|for " + you + " (?:only|alone|personally)|" + only + " (?:to )?you|you (?:only|alone)|for your eyes|between us|not for (?:the|your) team) ");
+  const starts = line.split(/[.!?;|()[\]]+|\s[-–—]+\s/).map(sentence => plainWords(sentence.replace(/^[^\p{L}\p{N}]+/u, "").split(/[,:]/)[0]));
+  return starts.some(start => begins.test(start)) ? "begins" : holds.test(" " + plainWords(line) + " ") ? "holds" : "";
+}
 function overviewPlain(lines, at) {
-  const day = showTime(at, "day"), found = []; let hides = false;
-  for (const line of lines) {
-    let text = String(line).trim().replace(/^[-*•]\s+/, "").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1 ($2)").replace(/\*\*|`/g, "").trim();
-    const own = /^[_*\s]*only for you\b[_*\s:.,-]*/i.exec(text);
-    if (own) { hides = true; if (own[0].length === text.length) break; continue; }
-    while (LABELS_AT_END.test(text)) text = text.replace(LABELS_AT_END, "");
+  const day = showTime(at, "day"), found = [], bullet = /^\s*(?:[-*•]|\d+[.)])\s+/; let hides = false, inside = "";
+  for (const line of lines.flatMap(one => String(one).split("\n"))) {
+    if (inside && !(inside === "bullet" && bullet.test(line))) continue;
+    inside = "";
+    let text = line.trim().replace(/^[-*•]\s+/, "").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1 ($2)").replace(/\*\*|`/g, "").trim();
+    const own = privacyOf(text);
+    if (own) { hides = true; if (own === "begins") inside = bullet.test(line) && !/:[\s_*]*$/.test(line) ? "bullet" : "rest"; continue; }
+    text = text.replace(/\s*[([]([^()[\]]*)[)\]]/g, (whole, inner) => onlyLabels(inner) ? "" : whole).trim();
     if (text) found.push("• " + text);
   }
   return { text: ["Overview" + (day ? ", " + day : "")].concat(found).join("\n"), hides };
@@ -12574,10 +12588,10 @@ async function copyText(text) {
   return done;
 }
 function overviewCopyRow(lines, at, id) {
-  const row = el("div", "row"), { text, hides } = overviewPlain(lines, at), b = el("button", "small", "Copy"); b.id = "overviewCopy-" + id; b.setAttribute("aria-label", "Copy the overview as text");
+  const box = el("div"), row = el("div", "row"), { text, hides } = overviewPlain(lines, at), b = el("button", "small", "Copy"); b.id = "overviewCopy-" + id; b.setAttribute("aria-label", "Copy the overview as text");
   b.addEventListener("click", async () => { if (!await copyText(text)) return; b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1500); });
-  row.append(b); if (hides) row.append(el("span", "wait", "without the line for you"));
-  return row;
+  row.append(b); box.append(row); if (hides) box.append(el("div", "wait", "Without the line only for you"));
+  return box;
 }
 // A text with the card labels in it as links to those cards, and with the person's own asks. A label that names no card, or several teammates' cards,
 // stays text.
@@ -13493,12 +13507,12 @@ function atButton(box) {
   return [b];
 }
 const NOTIFY = "Type @ to notify somebody, or @everyone.";
-// Under the box of a discussion: how to notify somebody, and who follows it and notices a new message without that.
+// Under the box of a discussion: how to notify somebody, and who takes part in it or follows it. Of one who muted it the server tells nobody.
 function notifyLine(s) {
   const line = el("div", "wait notifyline"), whole = discWhole[s.disc.id], names = whole && whole.followers; line.id = "notify-" + s.id;
   if (!teamOthers().length) return line;
   line.append(NOTIFY); if (!names) return line;
-  const most = 4, shown = names.length > most ? names.slice(0, most - 1).concat(names.length - most + 1 + " others") : names, who = el("span", null, names.length ? andWords(shown) + (names.length === 1 ? " follows this and will notice." : " follow this and will notice.") : "Nobody else follows this yet.");
+  const most = 4, shown = names.length > most ? names.slice(0, most - 1).concat(names.length - most + 1 + " others") : names, who = el("span", null, names.length ? andWords(shown) + (names.length === 1 ? " takes part in this or follows it." : " take part in this or follow it.") : "Nobody else follows this yet.");
   who.id = "followers-" + s.id; if (names.length > most) who.title = andWords(names); line.append(" ", who);
   return line;
 }

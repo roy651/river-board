@@ -595,7 +595,7 @@ fresh snapshot of it and loads it into the local board. The old page is left as 
 
 - **Workspaces**: title, folder, how many asks need you, running or asleep, and the last change. Open starts the server of one that sleeps.
   The numbers of one that sleeps are read from its files, so looking does not wake it. One that runs is never restarted from here. A
-  workspace whose folder is gone has "Take off the list", which removes the entry of the list and no other file.
+  workspace whose folder is gone has "Remove from the list", which removes the entry of the list and no other file.
 - **Agents**: Claude Code, Codex, IBM Bob and Antigravity. Whether you are signed in comes from `claude auth status`, `codex login status` and
   `agy login --status`, of which only the yes or no is taken. Bob has no such command. An agent that is signed out has the button Sign in, as on a card. Connect shows what [init](#init) would write, or Claude Code's own
   install command, and a second press does it. If the files changed between the two, it shows them again first. Antigravity is connected workspace
@@ -2407,8 +2407,8 @@ older one the page shows no group and no entry for a new one.
   tell the boards of somebody who joins, so for a name that fits nobody the page has the members read again, also before the line goes out. When it still fits nobody, the line under the box says so.
 - **Named in the Inbox** (since 0.63.0): a message that names you is a line of its own in your [Inbox](#the-teams-tab), "Avery named you in <title>", with its first words, Open and Mark as done. Open goes to that very message. The line is gone
   once the message was on your screen. No agent sees it.
-- **Who follows it** stands under the box (since 0.63.0): "Blake and Cara follow this and will notice." These are the ones who started it, wrote in it or were named in it, and who pressed Follow, but not who muted it. For Follow
-  and Mute the team's server needs 0.63.0: with an older one the line goes by who wrote and who was named. Somebody whose board shows no discussions is not in it.
+- **Who follows it** stands under the box (since 0.63.0): "Blake and Cara take part in this or follow it." These are the ones who started it, wrote in it or were named in it, and who pressed Follow. For Follow
+  the team's server needs 0.63.0: with an older one the line goes by who wrote and who was named. A Mute is yours alone: the server tells no colleague's board of it, so your name stays there when you wrote. Somebody whose board shows no discussions is not in it.
 - **What is new**: you follow a discussion you started, wrote in or were named in, and one where you pressed Follow. New lines of others there make a dot on the team's tab and "2 new" on the card, until its Chat
   was on your screen. All others are there without a mark. **Mute** stops the marks. A line that names you counts on the tab all the same, until that very line
   was on your screen. "2 name you" on the card leads to the first one. A folded group says when something in it names you, and a press on the tab's number opens it.
@@ -2482,9 +2482,9 @@ The rest of the discussion does not go along. When the summary changed since the
 
 **The link to the discussion** stands on the card, in the list and open: "From the discussion <title>, 23 messages", and how many are new since you last looked there. A press opens it at the first new one.
 
-**Claude may read the discussion** (your agent's name) is a checkbox in the form and an entry of the card's Actions menu, also on a card you linked. It is off at first. While it is on, the agents of your
-board read the discussion with `board.py discussion <card>` whenever they need to, also messages that came later, each with its writer and marked as information. The card says "Claude may read this discussion", and "Do not allow" beside it
-ends it at once: the command refuses then. When you tick it in the form, your agent begins by writing the card's Summary from the discussion: what it is about, what is agreed, what is open. It never posts there.
+**Claude may read the discussion** (your agent's name) is a checkbox in the form and an entry of the card's Actions menu, also on a card you linked. It is off at first. While it is on, the agent that has the
+card reads the discussion with `board.py discussion <card>` whenever it needs to, also messages that came later, each with its writer and marked as information. The card says "Claude may read this discussion", and "Do not allow" beside it
+ends it at once: the command refuses then. It refuses every other session of your board too. When the card moves to another session, that one may read, and the one before may not. When you tick it in the form, your agent begins by writing the card's Summary from the discussion: what it is about, what is agreed, what is open. It never posts there.
 
 What becomes of it later: a message that its writer takes back leaves the card too. When the discussion is deleted, the card keeps what came along, says who deleted it, and your agent reads nothing there any more. The same when you leave
 the team, or the card is removed from the discussion. Of a private card the team sees only how it stands, as before. While the team's server does not answer, your agent reads the copy of your board and is told from when it is. Colleagues on
@@ -2496,7 +2496,7 @@ Your board tells the hub how the card stands, at each change of its state, also 
 team's page too. Of a private card, one held back, or while you have not answered the sharing question, the team sees "a card of Avery's" and its state. A deleted card comes off.
 
 The card has `teamCard` `{id, link}`: the discussion, and this link's id on the hub. Only the page sets it. A session's write that leaves it out does not lose it, and one that changes it is refused. `reads: true` in it says that the card's agent may read the discussion.
-What came along is in `fromDisc`: `{id, title, at, said: [{what, by, at, text or blocks}], links: [{url, by}], takenBack}`, written by the board's server alone. `GET /api/discussion?card=` is what the command asks, and gives 403 without the person's yes.
+What came along is in `fromDisc`: `{id, title, at, said: [{what, by, at, text or blocks}], links: [{url, by}], takenBack}`, written by the board's server alone. `GET /api/discussion?card=&session=&sid=` is what the command asks, and gives 403 without the person's yes, or to a session that does not have the card.
 
 ### Team backlog
 
@@ -2543,7 +2543,7 @@ Artifacts, "@", Follow, Mute and suggestions work as there. It needs a team serv
 - **Use it** asks where the item holds, this workspace or everywhere, and for a recipe whether your agents get it as a skill, which is off until you tick it. The item then lies in your own knowledge, "from Avery", and your agents are given it as they are given your own: a rule at their start, the others in the list, which says "from Avery" too. Counts,
   "Wrong", "Still true?", "Stop using it" and your own changes work as for your own items. A rule that has no room beside your own is refused.
 - **In several workspaces**: "This workspace" makes an item for this one, and "Everywhere" takes the place of the one you have in another. When you press Use it on new words, every item of yours for this card that holds in this workspace gets them. Should two versions of one card hold there all the same, a session is given the newer one alone.
-- **Not for me** puts it aside for you alone. You can still take it later. An item that you delete from your own knowledge counts as put aside too.
+- **Not for me** puts it aside for you alone. You can still use it later. An item that you delete from your own knowledge counts as put aside too.
 - **A new version is new words.** Your agents keep the ones you said yes to. The item, the drawer and the inbox say that there are others. Its Summary shows them with what changed marked, and under them the words your agents have. "Use it" takes the new ones, and "Keep the words I have" leaves it at that until the next version. A version of a rule needs a
   second yes of its own first, and the one in use is offered until then. Your own change of such an item becomes an older version of it.
 - **"An item you used has changed"** stands on an open card of yours whose agent opened the item and read other words than there are now. The line is on the page alone. It goes when the agent opens the item again after your Use it, or when the card is done.
@@ -2664,7 +2664,7 @@ asks your board's home session, which spends one turn on it. It reads the cards 
 for the next one. The box keeps the latest overview of each window, and the two buttons switch between them. Each stays
 until a new one of its window takes its place, with the time it was written, "from N cards" and how many cards changed
 since. A label in it (W12, or Avery's W12) opens the card. **Copy** (since 0.63.0, also on the morning digest's card) copies it as plain text: "Overview, <date>", then the lines as bullets, without the card labels in brackets
-at their ends. A line that begins with "Only for you:" stays out, and "without the line for you" stands beside the button then. When that line is a heading of its own, what is under it stays out too.
+in brackets. What is only for you stays out, and "Without the line only for you" stands under the button then. It is the last line and begins with "Only for you:". The page looks for near wordings too, such as "For you only" or "Private:", and leaves out what comes after such a line. It rather leaves out a line too many, so look at the text before you send it.
 It stays on your board: teammates do not see it. When no answer came within 30 minutes you can press again. On a board whose
 home session is a Bob the board runs, the server writes it (`board_overview_turn.py`). It builds the same input itself and asks a
 Bob that can only answer, as Explain does: a conversation of its own, without tools, deleted afterwards, since the input holds
