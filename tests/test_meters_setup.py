@@ -11,7 +11,6 @@ import contextlib
 import io
 import json
 import os
-import statistics
 import subprocess
 import sys
 import tempfile
@@ -30,6 +29,8 @@ import board  # noqa: E402
 import board_platform  # noqa: E402
 
 OPTION = "CLAUDE_PLUGIN_OPTION_FEED_METERS"
+# Nothing of this plugin: Python reads and compiles files of its own.
+FIXED_WORK = "import argparse, inspect, tarfile, typing\nfor module in (argparse, inspect, tarfile, typing): compile(inspect.getsource(module), module.__name__, 'exec')"
 
 
 class MetersHookTest(unittest.TestCase):
@@ -50,9 +51,9 @@ class MetersHookTest(unittest.TestCase):
             environment[OPTION] = option
         return environment
 
-    def hook(self, option=None):
+    def hook(self, option=None, **more):
         return subprocess.run([sys.executable, str(CLI), "meters-setup", "--hook"], input="{}", capture_output=True, text=True,
-                              timeout=30, env=self.environment(option))
+                              timeout=30, env=dict(self.environment(option), **more))
 
     def setup_cli(self, *args):
         return subprocess.run([sys.executable, str(CLI), "--project", str(self.project), "meters-setup", *args], capture_output=True,
@@ -283,17 +284,22 @@ class MetersHookTest(unittest.TestCase):
 
     def test_nothing_to_do_is_fast(self):
         """A real python3 process, as Claude Code starts the hook at every session start, on the path taken most: set
-        up already, with the same copies."""
+        up already, with the same copies. It is measured against a process with a fixed amount of work, in turns: a slow or
+        busy machine slows both, and slow code only the hook."""
         self.given_settings({"statusLine": {"type": "command", "command": agent_claude.STATUS_LINE_COMMAND}})
         board.install_scripts(self.folder)
-        times = []
-        for _ in range(5):
+        hooks, fixed = [], []
+        for _ in range(7):
             start = time.monotonic()
-            result = self.hook("true")
-            times.append(time.monotonic() - start)
+            result = self.hook("true", PYTHONDONTWRITEBYTECODE="")  # Python keeps the compiled files, as at a real start
+            hooks.append(time.monotonic() - start)
             self.assertEqual((result.returncode, result.stdout), (0, ""))
-        print("\nmeters-setup --hook with nothing to do, median of 5: " + str(round(statistics.median(times) * 1000)) + " ms")
-        self.assertLess(min(times), 0.5)  # the best of five: a busy machine slows some of them, slow code slows all
+            start = time.monotonic()
+            subprocess.run([sys.executable, "-c", FIXED_WORK], check=True, timeout=30, env=self.environment())
+            fixed.append(time.monotonic() - start)
+        told = "meters-setup --hook with nothing to do: " + str(round(min(hooks) * 1000)) + " ms, the fixed work: " + str(round(min(fixed) * 1000)) + " ms"
+        print("\n" + told)
+        self.assertLess(min(hooks), 2.5 * min(fixed), told)  # the best of each: the hook takes about as long as the fixed work
 
 
 if __name__ == "__main__":
