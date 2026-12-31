@@ -86,6 +86,7 @@ PYTHONS = ("3.10", "3.11", "3.12", "3.13", "3.14", "other")
 PRESENCES = ("online", "idle", "away")
 TEAM_ROLES = ("admins", "managers", "members")
 TEAM_MIN = 5  # a smaller team's figures could be read back to its people
+TEAM_SIZES = ("none", "1-5", "6-20", "more")  # how many members: a number of 1 could point at a person
 METERS_FRESH_SECONDS = 7 * 86400  # meter files stay after `meters-setup --undo`: older ones do not mean the meters are on
 MOST_BUSY_SECONDS = 4 * 3600      # a longer time from a prompt to its stop is a turn broken off without one, such as by Esc
 
@@ -188,8 +189,8 @@ STATS = {
     "rb.snap.boards_on_machine": {"which": ("registered", "running"), "size": BOARD_COUNTS},
     "rb.snap.agents_used": {"agent": AGENT_NAMES},
     "rb.snap.version": {"os": OS_FAMILIES, "python": PYTHONS},
-    "rb.snap.team_presence": {"presence": PRESENCES},
-    "rb.snap.team_roles": {"role": TEAM_ROLES},
+    "rb.snap.team_presence": {"presence": PRESENCES, "size": TEAM_SIZES},
+    "rb.snap.team_roles": {"role": TEAM_ROLES, "size": TEAM_SIZES},
     "rb.snap.team_timezones": {"size": ZONE_COUNTS},
 }
 
@@ -501,7 +502,7 @@ def ask_counts(items, now):
     found = dict.fromkeys(AGES, 0)
     for data in items:
         age = seconds_since(data.get("at"), now)
-        if data.get("status") == "open" and data.get("askedBy") != "you" and age is not None:
+        if data.get("status") == "open" and data.get("askedBy") not in ("you", "team") and age is not None:  # "team": a colleague's note or a wait
             found[bucket(age, AGE_STEPS, AGES)] += 1
     return [("rb.snap.open_asks", n, {"age": age}) for age, n in found.items()]
 
@@ -514,13 +515,14 @@ def feature_states(cards, meta, meters, team):
 
 
 def team_counts(members):
-    """Nothing for a team of fewer than TEAM_MIN members, or with no roster."""
+    """Nothing for a team of fewer than TEAM_MIN members, or with no roster. Who is how is said as a range, in `size`, with the value 1."""
     if not members or len(members) < TEAM_MIN:
         return []
-    found = [("rb.snap.team_presence", sum(member.get("presence") == presence for member in members), {"presence": presence}) for presence in PRESENCES]
+    size = lambda n: bucket(n, (1, 6, 21), TEAM_SIZES)
+    found = [("rb.snap.team_presence", 1, {"presence": presence, "size": size(sum(member.get("presence") == presence for member in members))}) for presence in PRESENCES]
     roles = {"admins": sum(bool(member.get("admin")) for member in members), "managers": sum(bool(member.get("manager")) for member in members),
              "members": sum(not member.get("admin") and not member.get("manager") for member in members)}
-    found += [("rb.snap.team_roles", n, {"role": role}) for role, n in roles.items()]
+    found += [("rb.snap.team_roles", 1, {"role": role, "size": size(n)}) for role, n in roles.items()]
     zones = len({member.get("timeZone") for member in members if member.get("timeZone")})
     if zones:
         found.append(("rb.snap.team_timezones", 1, {"size": bucket(zones, (2, 3, 6), ZONE_COUNTS)}))
@@ -559,17 +561,18 @@ def snapshot_due(board_dir):
 
 
 def snapshot(board_dir, **inputs):
-    """Writes how the board stands (snapshot_counts) once per UTC day. The marker is written after the lines, so a snapshot that failed is
-    taken again."""
+    """Writes how the board stands (snapshot_counts) once per UTC day. The marker is written before the lines: when it cannot be written,
+    nothing is, and the next try does not add the same lines again."""
     if not snapshot_due(board_dir):
         return
     now = datetime.now(timezone.utc)
-    for stat, n, attrs in snapshot_counts(now, **inputs):
-        if n:
-            count(board_dir, stat, n, **attrs)
+    found = snapshot_counts(now, **inputs)
     marker = Path(board_dir) / FOLDER / ("snapshot-" + today())
     marker.parent.mkdir(exist_ok=True)
     marker.touch()
+    for stat, n, attrs in found:
+        if n:
+            count(board_dir, stat, n, **attrs)
 
 
 def day_totals(board_dir, day):

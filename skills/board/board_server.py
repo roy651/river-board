@@ -1038,7 +1038,7 @@ class Store:
             elif collection == "items" and before and board_stats.closed_unanswered(old, data):
                 self.tally("rb.ask.closed_unanswered", kind=board_stats.ask_kind(data.get("kind")))
             elif collection == "streams" and before:
-                if data.get("state") == "done" and old.get("state") != "done":
+                if data.get("state") == "done" and old.get("state") != "done" and not old.get("goesBackTo"):  # a colleague's words had brought it back
                     talk = [line["data"] for line in self.docs["talk"].values() if line["data"].get("stream") == doc["id"]]
                     attrs = board_stats.done_after(data, talk, datetime.now(timezone.utc))
                     if attrs:
@@ -1954,7 +1954,6 @@ class Handler(BaseHTTPRequestHandler):
         elif len(parts) == 3 and parts[:2] == ["api", "attachments"]:
             self.send_attachment(unquote(parts[2]))
         elif url.path == "/api/turns":
-            store.tally("rb.card.full_text_read")
             self.send_json(200, {"turns": card_turns(store, parse_qs(url.query).get("stream", [""])[0])})
         elif len(parts) == 3 and parts[:2] == ["api", "docs"] and parts[2] in SNAPSHOT_COLLECTIONS:
             self.send_json(200, {"docs": store.listing(parts[2]) if wants_all(url) else store.for_agents(parts[2])})

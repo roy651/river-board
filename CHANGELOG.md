@@ -13,6 +13,7 @@ plugin.json has no heading here.
 - **Usage counters**: the board counts how its features are used, per day, in `.claude/board/stats/`.
 - **Usage statistics**: after you say yes and paste the server's line, in the settings menu or when the board asks, the board sends the counts of each finished day to a statistics server. Nothing is sent before that, and nothing with `RIVER_BOARD_TELEMETRY=off` or `DO_NOT_TRACK=1`. A no, or another line, stops what was not sent yet, and only the answer of a statistics server counts as sent.
 - The counters delete old days once a day too, leave colleagues' notes out of the asks, count a repeated press once, and count Add to a card, Undo and further words to a colleague.
+- The team's presence and roles are sent as ranges only, a card that a colleague's words brought back is not counted as done again, notes are no open asks, and the full text counts when you bring it up. The question says that a daily picture of the board's sizes goes too.
 
 ## 0.62.0 (2026-12-31)
 

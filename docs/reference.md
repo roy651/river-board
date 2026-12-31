@@ -1353,7 +1353,7 @@ until you say yes.
   and the number of its script errors. Never a search text, a title or a name.
 - **How the board stands.** Besides counts of what is done, a board writes once a day how it stands: cards per state, open asks by age, its
   size, the features on, its sessions and agents, the boards on the machine, and the system and Python version. Numbers only. On a team of 5 or
-  more members it adds the team's presence, roles and number of time zones.
+  more members it adds the team's presence and roles, each as a range (none, 1 to 5, 6 to 20, more), and the number of time zones.
 - **The question.** A board page asks once, above the cards: "Send usage statistics?", with Yes, No and a field for the server line. The
   settings menu has the same choice, "Send usage statistics", and the line, at any time. A yes counts only from a press on the page:
   an agent cannot give it for you.

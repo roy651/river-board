@@ -14,6 +14,8 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_board  # noqa: E402
+import test_clicks  # noqa: E402
 import test_stats  # noqa: E402  (it puts the skill folder on the path; its classes are reached through the module, so none runs twice)
 from test_board import BoardTest  # noqa: E402
 
@@ -150,7 +152,7 @@ class RouteCounters(Page):
         self.assertEqual(self.request("GET", "/api/turns?stream=w1"), 200)
         phone = {"User-Agent": "Mozilla/5.0 (iPhone) Mobile", "Content-Type": "application/json"}
         self.assertEqual(self.request("POST", "/api/page", json.dumps({"path": "/watch", "keys": []}), phone), 200)
-        self.assertEqual(self.totals("rb.card.full_text_read"), {(): 1})
+        self.assertEqual(self.totals("rb.card.full_text_read"), {})  # the page counts it, when the person brings the text up
         self.assertEqual(self.totals("rb.use.browser_class"), {("phone",): 1})
         self.assertEqual(self.totals("rb.card.watch_opened"), {(): 1})
 
@@ -391,6 +393,41 @@ class ListsAndInit(test_stats.Folder):
         self.assertEqual(self.totals("rb.health.not_listening"), {(): 1})
 
 
+class DoneAgain(Page):
+    def test_a_card_a_colleagues_words_brought_back_is_not_counted_as_done_again(self):
+        back = {"state": "done"}
+        self.card("w1", 1, state="you", goesBackTo=back)
+        self.card("w2", 2, state="you")
+        for card_id in ("w1", "w2"):
+            self.update("streams", card_id, state="done")
+        self.assertEqual(sum(self.totals("rb.card.done_after").values()), 1)
+
+
+# "Full": the card's Chat shows the text of a turn. Its turns are then asked for again, the card is closed and opened once more.
+FULL_TEXT = """
+  await state.db.doc("talk/l1").set({ stream: "w1", who: "claude", kind: "update", text: "Done.", at: new Date().toISOString() });
+  window.board.turns = async () => [{ id: "t1", text: "Done, all of it.", lines: ["l1"], end: new Date().toISOString() }];
+  chatView = "full";
+  press("#head-w1"); await wait(300); press("#tab-talk-w1"); await wait(500);
+  turnsChanged(["w1"]); await wait(500); render();
+  __AGAIN__
+"""
+OPENED_AGAIN = """press("#head-w1"); await wait(300); press("#head-w1"); await wait(500);"""
+
+
+@unittest.skipUnless(test_board.CHROME, "needs Chrome to run the whole page")
+class FullTextPageTest(test_clicks.Clicks):
+    run_page = test_clicks.ClicksPageTest.run_page
+
+    def test_the_full_text_counts_when_the_person_brings_it_up(self):
+        for again, times in (("", 1), (OPENED_AGAIN, 2)):
+            with self.subTest(times=times):
+                counted = self.run_page(FULL_TEXT.replace("__AGAIN__", again), "rb.card.full_text_read")
+                self.assertEqual(counted.get(("rb.card.full_text_read",)), times)
+                self.doCleanups()
+                self.setUp()
+
+
 class Snapshot(Page):
     def take(self, members=None):
         link = mock.MagicMock()
@@ -426,9 +463,29 @@ class Snapshot(Page):
     def test_a_team_of_five(self):
         member = {"presence": "away", "admin": False, "manager": False, "timeZone": "Europe/London"}
         self.take([member] * 4 + [dict(member, presence="online", admin=True, timeZone="Asia/Tokyo")])
-        self.assertEqual(self.totals("rb.snap.team_presence"), {("away",): 4, ("online",): 1})
-        self.assertEqual(self.totals("rb.snap.team_roles"), {("admins",): 1, ("members",): 4})
+        self.assertEqual(self.totals("rb.snap.team_presence"), {("away", "1-5"): 1, ("online", "1-5"): 1, ("idle", "none"): 1})
+        self.assertEqual(self.totals("rb.snap.team_roles"), {("admins", "1-5"): 1, ("managers", "none"): 1, ("members", "1-5"): 1})
         self.assertEqual(self.totals("rb.snap.team_timezones"), {("2",): 1})
+
+    def test_the_ranges_of_a_large_team(self):
+        member = {"presence": "away", "admin": False, "manager": False}
+        for count, size in ((5, "1-5"), (6, "6-20"), (20, "6-20"), (21, "more")):
+            found = {attrs["presence"]: (n, attrs["size"]) for stat, n, attrs in board_stats.team_counts([member] * count) if stat == "rb.snap.team_presence"}
+            self.assertEqual(found, {"away": (1, size), "online": (1, "none"), "idle": (1, "none")}, count)
+
+    def test_a_colleagues_note_is_no_open_ask(self):
+        self.ask("a", at="2020-01-01T00:00:00Z")
+        self.ask("n", at="2020-01-01T00:00:00Z", askedBy="team", kind="team")
+        self.take()
+        self.assertEqual(self.totals("rb.snap.open_asks"), {("ge7d",): 1})
+
+    def test_a_marker_that_cannot_be_written_leaves_nothing_counted(self):
+        line = [("rb.snap.tabs", 1, {"size": "0"})]
+        with mock.patch.object(board_stats, "snapshot_counts", return_value=line), mock.patch.object(Path, "touch", side_effect=OSError("full")):
+            for _ in range(2):
+                with self.assertRaises(OSError):
+                    board_stats.snapshot(self.board_dir)
+        self.assertEqual(self.totals("rb.snap.tabs"), {})
 
     def test_the_meters_are_on_only_with_a_recent_file(self):
         (self.board_dir / "meters").mkdir()

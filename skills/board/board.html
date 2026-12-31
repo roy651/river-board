@@ -6201,6 +6201,14 @@ let chatView = (() => { try { const kept = localStorage.getItem("board-chat-view
 // What a card's Chat shows: Full in place of a Session that this card does not have, or while the person looks at one line of the card (goToSource).
 function viewOf(id) { const held = sessions[id]; return chatView === "session" && (!(window.board && window.board.session) || (held && (held.why || held.aside))) ? "full" : chatView; }
 const turnsOf = {};  // stream id -> { key: the ids of Claude's lines asked for, turns, asking, again }
+// rb.card.full_text_read: the cards whose Chat shows the full text of a turn. A card counts when the person brings it up, not at each drawing
+// or each time its turns are asked for again.
+let fullShown = new Set();
+function countFullText() {
+  const now = new Set([...document.querySelectorAll(".talk[data-full]")].map(box => box.dataset.full));
+  for (const id of now) if (!fullShown.has(id)) tally("rb.card.full_text_read");
+  fullShown = now;
+}
 function cardTurns(s, lines) {
   const key = lines.filter(t => t.who === "claude").map(t => t.id).join("\n");
   const held = turnsOf[s.id] || (turnsOf[s.id] = { key: null, turns: [], asking: false, again: false });
@@ -6701,6 +6709,7 @@ function talkFace(s) {
     face.append(bar);
   }
   const box = el("div", "talk"); box.id = "talk-" + s.id;
+  if (drawn.some(x => x.turn)) box.dataset.full = s.id;  // the full text of a turn shows here (countFullText)
   const newestYours = lines.find(t => t.who === "you");
   const current = chat.at >= 0 ? chat.matches[chat.at] : -1;
   for (let n = 0; n < end; n++) {
@@ -7841,6 +7850,7 @@ function render() {
   placeOpenMenu(); placePickList(); drawAt();
   keepJumpMark();
   findNames(); linkNames();
+  countFullText();
   if (heldLink) focusLink(heldLink);
   carryOldAreas();
   keepPlaceSoon();
@@ -14243,7 +14253,7 @@ if (window.board && window.board.statistics) {
   yes.type = no.type = shut.type = "button"; yes.id = "statsYes"; no.id = "statsNo"; shut.id = "statsShut";
   const buttons = el("div", "row"); buttons.append(yes, no, shut);
   statsAsk.append(title,
-    el("p", null, "River Board counts how its features are used, per day: numbers only, no text, titles, names or paths. With your yes, a statistics server gets the counts of each finished day, also those kept from the last 30 days, with a random id of the board and, on a team board, a code for the team. The yes holds for every board on this machine, and a later yes also sends up to 30 earlier days."),
+    el("p", null, "River Board counts how its features are used, per day: numbers only, no text, titles, names or paths. With your yes, a statistics server gets the counts of each finished day, also those kept from the last 30 days, with a random id of the board and, on a team board, a code for the team. The yes holds for every board on this machine, and a later yes also sends up to 30 earlier days. It also sends a daily picture of the board's sizes, such as how many cards, asks and sessions there are."),
     el("p", "hint", "Whoever runs the server gives you its line. The settings menu has this choice too."),
     statsAskLine, statsAskError, buttons);
   document.getElementById("offers").before(statsAsk);
