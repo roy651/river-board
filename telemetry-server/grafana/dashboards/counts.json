@@ -8,7 +8,7 @@
     "river-board"
   ],
   "time": {
-    "from": "now-30d",
+    "from": "now-30d/d",
     "to": "now"
   },
   "templating": {

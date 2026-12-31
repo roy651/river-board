@@ -35,8 +35,9 @@ FROM riverboard.rb_install_day
 GROUP BY day, team;
 
 -- Each stat per day and set of attributes: the sum over installs, and how many installs sent it.
--- The rb.snap.* stats and rb.use.pages_max are levels: divide their total by the installs that sent the stat,
--- and do not add up days.
+-- The rb.snap.* stats and rb.use.pages_max are levels: average them, and do not add up days. A board writes no row
+-- for a count of zero, so divide a snapshot's total by the installs that sent rb.snap.version that day
+-- (rb.snap.team_roles for the rb.snap.team_* stats), and rb.use.pages_max by its own senders.
 CREATE OR REPLACE VIEW riverboard.rb_stat_day AS
 SELECT day, stat, attributes, sum(value) AS total, uniqExact(install) AS installs
 FROM riverboard.rb_usage

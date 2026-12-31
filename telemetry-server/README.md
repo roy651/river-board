@@ -70,7 +70,7 @@ A new stat needs no change here: it appears in `rb_usage` under its metric name.
 ## Dashboards
 
 Grafana loads them from `grafana/dashboards/` into the folder "River Board"; they cannot be edited in the UI.
-They show counts and averages, never a single install. The default range is the last 30 days (UTC).
+They show counts and averages, never a single install. The default range is the last 30 whole days and today (UTC).
 
 | Dashboard | Shows |
 |---|---|
@@ -80,6 +80,10 @@ They show counts and averages, never a single install. The default range is the 
 
 The level stats are averaged and never added up: the `rb.snap.*` stats say how a board stands on a day, and
 `rb.use.pages_max` is the most pages one install had open on a day.
+
+A board writes no row for a count of zero. The average per install is therefore the total divided by the installs
+that took a snapshot that day (those that sent `rb.snap.version`; for `rb.snap.team_*`, `rb.snap.team_roles`), and a
+day with no row for the stat counts as 0. `rb.use.pages_max` is divided by the installs that sent it.
 A new stat needs no dashboard change: it appears in the stat list under its metric name.
 
 A server that already runs takes them up with `chmod -R a+rX grafana clickhouse`, then `docker compose up -d`,
