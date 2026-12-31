@@ -88,7 +88,7 @@ for (const text of ["It costs $1.", "Give $ARGUMENTS on.", "It costs 1 $."]) { t
 await cancel(); await click("know-help"); await click("knowEdit"); byId("knowSkillTick").click(); await wait(40); result.command = where(); finish(result);""")
         self.assertIn("~/.claude/skills is in the git repository " + str(dotfiles) + ", where git sees the copy.", result["where"])
         self.assertEqual(result["replaced"], [False, True, True, False, False])
-        self.assertIn("help is a command of your agents, and the skill would take its place. So nothing is written", result["command"])
+        self.assertIn("help is a command of your agents, and the skill would replace it. So nothing is written", result["command"])
         self.assertNotIn("The board writes a copy", result["command"])
 
 
