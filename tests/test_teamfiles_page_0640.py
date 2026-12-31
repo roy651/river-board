@@ -15,7 +15,7 @@ from disc_people import Person
 from test_board import CHROME
 from test_teamfiles_link_0640 import PDF, FilesCase
 from test_watch import Browser
-from teamfiles_people import attach, make_place, opened, place, sync
+from teamfiles_people import attach, make_place, opened, place, press, sync
 
 ROWS = '[...document.querySelectorAll(".teamfile")].filter(e => e.getClientRects().length)'
 
@@ -68,6 +68,14 @@ class PageCase(FilesCase):
         """Goes to the note with these words in the inbox."""
         page.front().until("state.items.some(i => i.askedBy === 'team' && JSON.stringify(i.blocks || []).includes(" + json.dumps(words) + "))")
         page.run("if (teamOn) showTeamPage(false); const item = state.items.find(i => i.askedBy === 'team' && JSON.stringify(i.blocks || []).includes(" + json.dumps(words) + ")); openCard(state.streams.find(s => s.id === item.stream));")
+
+
+    def discussion(self, page, card):
+        """Goes to the team's tab and opens this discussion there."""
+        page.front().click('[id^="tab-t:"]')
+        page.until('discCard("disc-%s")' % card)
+        page.click('[data-stream="disc-%s"].splitrow, #head-disc-%s' % (card, card))
+        page.click("#tab-talk-disc-" + card)
 
 
 class StoryTest(PageCase):
@@ -161,6 +169,74 @@ class UnmappedTest(PageCase):
         b.press("Open")
         self.until(lambda: opened(self.blake))
         self.assertEqual(self.files(self.blake)["mapped"], [folder_id])
+
+
+class DiscussionTest(PageCase):
+    def test_a_file_in_a_discussion_and_a_copy_for_the_agent(self):
+        self.shared(self.blake)
+        list_of = lambda member: press(member, "/api/shared/list")
+        self.until(lambda: list_of(self.alice)["can"] and list_of(self.blake)["can"])
+        card = press(self.alice, "/api/shared/create", title="How do the orders go?", text="This month?", press="a" * 24)["card"]
+        self.until(lambda: any(row["id"] == card and row["lines"] for row in list_of(self.blake)["cards"]))
+        a = self.page(self.alice, "alice")
+        self.discussion(a, card)
+        a.click("#ask-disc-" + card)
+        a.type("The orders are in this list.")
+        a.choose_file("ask-disc-" + card, "orders.zip", b"PK\x05\x06")
+        a.says("When you post, a copy goes into")
+        a.press("Remove")
+        a.until("!document.body.innerText.includes('orders.zip')")
+        self.assertEqual(a.run("return document.getElementById('ask-disc-%s').value" % card), "The orders are in this list.")
+        a.choose_file("ask-disc-" + card, "orders.zip", b"PK\x05\x06")
+        a.says("When you post, a copy goes into")
+        a.press("Post to the team")
+        a.until(ROWS + ".some(e => /Show /.test(e.textContent))")
+        self.until(lambda: list(place(self.alice).rglob("orders.zip")))
+        sync(self.alice, self.blake)
+        b = self.page(self.blake, "blake")
+        self.discussion(b, card)
+        b.until(ROWS + ".some(e => /Show /.test(e.textContent))")
+
+        # A note with a file: the agent gets a copy with the tick, and the page says so before.
+        self.sends(self.alice, attach(self.alice, "prices.pdf", PDF), to=["blake"], text="The prices.", card="w12", first=True, inTeam=self.alice.call("GET", "/api/team")[1]["link"]["key"])
+        self.until(lambda: list(place(self.alice).rglob("prices.pdf")))
+        sync(self.alice, self.blake)
+        self.arrived_card(b, "The prices.")
+        b.press("Open", lambda: None)
+        note = b.run("const s = state.streams.find(s => s.state === 'incoming'); chooseWho(boxOf(s), null); render(); return s.id")
+        b.says("With Alice's note and its file")
+        b.click("#with-" + note + "-" + note)
+        b.click("#send-" + note)
+        self.until(lambda: any(item.get("files") for item in self.docs(self.blake, "items").values()))
+
+
+class SettingsTest(PageCase):
+    def test_the_folder_changes_and_goes(self):
+        self.shared(self.blake)
+        new = make_place(self.alice, "web shop files")
+        (self.alice.home / "chosen").write_text(str(new))
+        a = self.page(self.alice, "alice")
+        a.run("showTeamPage(true, 'settings')")
+        a.press("Change...")
+        a.press("Choose another folder..." if a.run("return [...document.querySelectorAll('button')].some(b => b.textContent === 'Choose another folder...')") else "Choose the folder...")
+        a.says('Files sent before stay in "team files".')
+        a.press("Change the folder")
+        a.says("web shop files")
+        self.until(lambda: self.files(self.alice)["folder"]["name"] == "web shop files")
+        make_place(self.blake, "web shop files")
+        sync(self.alice, self.blake, name="web shop files")
+        b = self.page(self.blake, "blake")
+        b.run("showTeamPage(true)")
+        b.says('Alice changed the folder for files to "web shop files".')
+        b.press("Choose my folder...")
+        b.press("Yes, this one")
+        self.until(lambda: len(self.files(self.blake)["mapped"]) == 2)
+        b.until("!document.querySelector('.tfnotice')")
+        self.assertEqual(b.run("showTeamPage(true, 'settings'); return [...document.querySelectorAll('#teamFolder button')].map(x => x.textContent)"), ["Choose another place..."])
+        a.front().press("Remove folder...")
+        a.press("Remove it")
+        a.says('Alice removed "web shop files" on')
+        self.assertTrue((new / "River Board folder.txt").exists())
 
 
 if __name__ == "__main__":

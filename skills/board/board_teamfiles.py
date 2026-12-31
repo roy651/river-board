@@ -1,4 +1,4 @@
-"""Files on notes between colleagues, in a folder that the team shares through Box Drive, OneDrive, Google Drive or a network drive.
+"""Files on notes between colleagues and in the team's discussions, in a folder that the team shares through Box Drive, OneDrive, Google Drive or a network drive.
 
 Such a program shows the folder as a normal one on everybody's computer. The board copies a file into it and reads it there, and signs in nowhere.
 
@@ -17,13 +17,15 @@ A pointer comes from somebody else and can say anything. So:
   nobody can put others in their place;
 - the kind of a file is that of its ending (`kind_of`), and Open looks at the first bytes too. Open gives documents of a closed list to the computer's own program for
   them. Anything else has only Show in Finder, and a program, a script or a shortcut has nothing;
-- only the person's press on the page opens or sends a file. No agent adds one to a note: a line in this form that no press made is made plain (`plain`).
+- only the person's press on the page opens or sends a file. No agent adds one to a note: a line in this form that no press made is made plain (`plain`). An agent gets a copy of
+  a colleague's file when the person ticked it (`copies`).
 
 Nothing in the folder is ever written over, moved or deleted. A copy that breaks off leaves its part there.
 """
 
 import contextlib
 import hashlib
+import mimetypes
 import os
 import re
 import secrets
@@ -79,6 +81,8 @@ NOT_THIS_KIND = "River Board does not open this kind of file."
 NOT_WHAT_IT_SAYS = "It is not what its name says, so River Board does not open it. Show it in its folder, and look at it there."
 NO_ANSWER = "The folder does not answer. Try again in a moment."
 SENDS = ("send", "reply", "done", "writeback", "send-item")  # the acts of board_server.team_action whose words go to colleagues
+POSTS = ("line", "create")                                   # and those of board_shared.SharedCards.act, into a discussion
+HANDS_ON = ("passon", "takeandsend")                         # and those that give a colleague's words to the person's agent
 
 
 class NotThere(Refused):
@@ -574,7 +578,8 @@ class Folders:
     # What the page asks for. board_server lets nobody else in.
 
     def act(self, action, body):
-        acts = {"where": self.say_where, "find": self.search, "choose": self.choose, "yes": self.say_yes, "set": self.set_folder, "look": self.look, "open": self.open, "show": self.show, "folder": self.show_folder}
+        acts = {"where": self.say_where, "find": self.search, "choose": self.choose, "yes": self.say_yes, "set": self.set_folder, "look": self.look, "open": self.open, "show": self.show, "folder": self.show_folder,
+                "remove": self.remove_folder}
         if action not in acts:
             raise Refused(404, "no such address")
         return acts[action](body)
@@ -663,6 +668,13 @@ class Folders:
             self.keep(wanted["id"], path)
         self.link.read_roster_now()
         return {"folder": wanted}
+
+    def remove_folder(self, _):
+        """An admin takes the folder from the team. It and its files stay where they are, and the files sent before still open."""
+        self.check_admin()
+        self.link.ask_hub("POST", "/api/team", {"folder": None})
+        self.link.read_roster_now()
+        return {"removed": True}
 
     def check_admin(self):
         if not self.of_team()[0]:
@@ -787,20 +799,59 @@ class Folders:
 
     # Files that go out.
 
-    def around(self, action, body, by_page, act):
+    def around(self, action, body, by_page, act, sends=SENDS):
         """`act`, one of the server's acts for the team, with the files that the person put on their words (`teamFiles`, [{id, name}]) copied into the folder first. The note
-        goes out only once they lie there."""
-        if action not in SENDS:
+        goes out only once they lie there. Words that go to the person's agent take a copy of the files that the person ticked (`withFiles`)."""
+        if action in HANDS_ON and sends is SENDS and body.get("withFiles"):
+            if not by_page:
+                raise Refused(403, "only the person gives an agent a file, on the board's page")
+            files = body["files"] if isinstance(body.get("files"), list) else []
+            return act(action, dict({key: value for key, value in body.items() if key != "withFiles"}, files=files + self.copies(body["withFiles"], body.get("card"))))
+        if action not in sends:
             return act(action, body)
         if isinstance(body.get("text"), str):
             body = dict(body, text=plain(body["text"]))
         if not body.get("teamFiles"):
             return act(action, body)
-        if not by_page or action == "send-item":
+        if not by_page or action in ("send-item", "create"):
             raise Refused(403, "only the person puts a file on a note, on the board's page")
         lines = self.put(body["teamFiles"], body)
         self.made.update(lines)
         return act(action, dict({key: value for key, value in body.items() if key != "teamFiles"}, text=body["text"].rstrip() + "\n\n" + "\n".join(lines)))
+
+    def copies(self, lines, card_id):
+        """The files of these pointers as attachments of this board, which is how an agent gets any file. It hears nothing of the folder. A pointer counts only when it stands in what a
+        colleague wrote on this card, and the file only when it is the one that was sent."""
+        if not isinstance(lines, list) or len(lines) > FILES_MAX:
+            raise Refused(400, "withFiles is a list of at most " + str(FILES_MAX) + " lines")
+        with self.link.store.lock:
+            theirs = {line for doc in self.link.store.docs["talk"].values() if doc["data"].get("stream") == card_id and doc["data"].get("who") == "team" for line in str(doc["data"].get("text")).split("\n")}
+        pointers = []
+        for line in lines:
+            pointer, path = self.pointed({"line": line}, ("open", "show"))
+            if line not in theirs:
+                raise Refused(404, "No colleague sent this file on this card.")
+            pointers.append((pointer, path))
+        return [within(OPEN_SECONDS, lambda pointer=pointer, path=path: self.copy_out(pointer, path), "Not sent: " + pointer.name + " is still on its way from the web. Try again in a moment.") for pointer, path in pointers]
+
+    def copy_out(self, pointer, path):
+        ending = {"jpeg": "jpg"}.get(ending_of(pointer.name), ending_of(pointer.name))
+        file_id = "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(20)) + ("." + ending if re.fullmatch(r"[a-z0-9]{1,8}", ending) else "")
+        with Opened(path, pointer.folder) as folder, folder.file(pointer.month, pointer.name) as (file, _):
+            if os.fstat(file.fileno()).st_size > FILE_MAX or checksum(file) != pointer.sum:
+                raise Refused(409, "Not sent: " + pointer.name + " is not the file that was sent any more. Send the note without it.")
+            file.seek(0)
+            self.attachments.mkdir(exist_ok=True)
+            temporary, copied = self.attachments / (file_id + ".tmp"), hashlib.sha256()
+            with open(temporary, "xb") as target:
+                for piece in iter(lambda: file.read(1 << 20), b""):
+                    target.write(piece)
+                    copied.update(piece)
+            if copied.hexdigest()[:16] != pointer.sum:
+                temporary.unlink()
+                raise Refused(409, board_files.CHANGED)
+            board_platform.replace(temporary, self.attachments / file_id)
+        return {"id": file_id, "name": pointer.name, "type": mimetypes.guess_type(pointer.name)[0] or "application/octet-stream", "size": pointer.size}
 
     def put(self, files, body):
         """Copies the files, and gives a pointer for each. All that can be refused is refused before the first copy."""

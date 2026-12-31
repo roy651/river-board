@@ -227,6 +227,7 @@ class WaysOutTest(FolderCase):
 
     def test_a_name_in_another_letter_case_is_another_name(self):
         self.lies("prices.pdf")
+        self.assertEqual(self.state(self.pointer("PRICES.pdf"))["state"], "missing")
         self.assertIsInstance(self.why("open", line=self.pointer("PRICES.pdf")), str)
         self.assertEqual(self.started, [])
 

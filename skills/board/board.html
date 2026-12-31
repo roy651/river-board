@@ -741,6 +741,7 @@ input.line:focus-visible, select.line:focus-visible { outline: 2px solid var(--a
 .tfact { grid-column: 3; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .tfstate { grid-column: 1 / -1; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 14px; display: flex; flex-direction: column; gap: 8px; }
 .tfstate p, .tfnotice p { margin: 0; }
+.tfnotice ul { margin: 0; padding-left: 20px; }
 .teamfile.off { border-style: dashed; }
 .teamfile.off .tfname { color: var(--muted); }
 .teamfile.gone .tfname { text-decoration: line-through; text-decoration-thickness: 1px; }
@@ -2925,7 +2926,7 @@ function replyText(choice, reply, from) {
   const txt = el("div", "txt");
   if (choice) txt.append(richText(choice, true, true));
   if (choice && reply) txt.append("\n");
-  if (reply) wordsWithFiles(txt, reply, structured, from);
+  if (reply && /^File: /m.test(reply)) wordsWithFiles(txt, reply, structured, from); else if (reply) txt.append(structured(reply));
   return txt;
 }
 // A transcript line of the person on an item starts with the option they chose when it is one: "done" for "Mark done".
@@ -2955,7 +2956,7 @@ function renderBlocks(blocks, owner) {
     let node = null;
     // A paragraph written with line breaks keeps its lines, lists and fences, as a reply or an answer does.
     if (b.t === "p" && Array.isArray(b.cards)) node = cardLine(b);
-    else if (b.t === "p" && String(b.v == null ? "" : b.v).includes("\n")) { node = el("div", "ptext"); wordsWithFiles(node, b.v, structured, owner && owner.from); }
+    else if (b.t === "p" && String(b.v == null ? "" : b.v).includes("\n")) { node = el("div", "ptext"); if (/^File: /m.test(b.v)) wordsWithFiles(node, b.v, structured, owner && owner.from); else node.append(structured(b.v)); }
     else if (b.t === "p") node = marked("p", b.v);
     else if (b.t === "h") node = marked("h4", b.v);
     else if (b.t === "list") { node = el("ul"); for (const x of b.v || []) node.append(marked("li", x)); }
@@ -5038,7 +5039,9 @@ function boxLines(s, d, person, unseen) {
   if (!person) for (const u of unseen) {
     const label = el("label", "check"), tick = el("input"); tick.type = "checkbox"; tick.id = "with-" + u.key + "-" + s.id; tick.checked = d.withNote === u.key;
     tick.addEventListener("change", () => { d.withNote = tick.checked ? u.key : ""; render(); });
-    label.append(tick, el("span", null, u.words), el("span", "wait", agent + " does not see it otherwise.")); lines.push(label);
+    const along = filesToHand(s, u).length;
+    label.append(tick, el("span", null, u.words + (along ? along === 1 ? " and its file" : " and its " + along + " files" : "")), el("span", "wait", agent + " does not see it otherwise.")); lines.push(label);
+    if (along) lines.push(el("div", "hint", agent + " gets a copy of " + (along === 1 ? "this one file" : "these files") + ". It does not hear where the folder lies."));
   }
   if (person && person.reply && repliedLine(s)) lines.push(repliedLine(s));
   if (person && person.fresh) lines.push(waitChoice("box-" + s.id, { waits: expects(d, person), changed: (on) => { d.expect = on; }, card: takesAnswers(s) }));
@@ -5062,7 +5065,7 @@ function sendFromBox(s, one, anyway) {
   const dk = "ask:" + s.id, { target, reply: text, files } = one.shown, held = Object.assign(anyway ? { sendAnyway: anyway } : {}, files.length && !target.pass ? { page: true, teamFiles: files.map(({ id, name }) => ({ id, name })) } : {}), call = window.board.team;
   return sendOnce(dk + " " + one.press, async () => {
     try {
-      const answer = await (target.pass ? call.passOn(Object.assign({ card: s.id, item: target.pass, text, clientId: one.press }, target.seen ? { seen: target.seen } : {}, files.length ? { files } : {}))
+      const answer = await (target.pass ? call.passOn(Object.assign({ card: s.id, item: target.pass, text, clientId: one.press }, target.withFiles ? { withFiles: target.withFiles } : {}, target.seen ? { seen: target.seen } : {}, files.length ? { files } : {}))
         : target.reply && inInbox(s) ? call.done(Object.assign({ card: s.id, text, inbox: true, clientId: one.press }, target.to ? { to: target.to } : {}, target.all ? { all: true } : {}, target.seen ? { seen: target.seen } : {}, held))
         : target.reply ? call.reply(Object.assign({ card: s.id, text, clientId: one.press }, target.to ? { to: target.to } : {}, target.all ? { all: true } : {}, target.seen ? { seen: target.seen } : {}, held))
         : target.fresh ? call.send(Object.assign({ card: s.id, to: target.to, text, first: true, fyi: !target.waits, track: target.waits, clientId: one.press }, target.waits ? { expects: "answer" } : {}, target.inTeam ? { inTeam: target.inTeam } : {}, held))
@@ -5087,7 +5090,7 @@ function takeAndSend(s, one) {
   const dk = "ask:" + s.id, { reply: text, files, target: pass } = one.shown;
   return sendOnce(dk + " " + one.press, async () => {
     try {
-      const answer = await window.board.team.takeAndSend(Object.assign({ card: s.id, text, clientId: one.press }, inboxPlace(s, boxOf(s)).to, pass ? { withNote: true, ...(pass.pass === s.id ? {} : { item: pass.pass }), ...(pass.seen ? { seen: pass.seen } : {}) } : {}, files.length ? { files } : {}));
+      const answer = await window.board.team.takeAndSend(Object.assign({ card: s.id, text, clientId: one.press }, inboxPlace(s, boxOf(s)).to, pass ? { page: true, withNote: true, ...(pass.withFiles ? { withFiles: pass.withFiles } : {}), ...(pass.pass === s.id ? {} : { item: pass.pass }), ...(pass.seen ? { seen: pass.seen } : {}) } : {}, files.length ? { files } : {}));
       clearSendFailure();
       if (answer.there && (text || files.length)) { bringBack(dk, one); const d = boxOf(s); if (d.back === one) Object.assign(d, { withNote: "", sentAs: null }); }
       else noLongerOnTheWay(dk, one);
@@ -5132,7 +5135,7 @@ function noteBox(s, inTop) {
         else if (person || inbox) { draft.empty = true; render(); focusFirst(ask.id); }
         return;
       }
-      const target = person ? targetOf(s, person, draft) : withNote ? { pass: withNote.key, seen: withNote.seen, name: agent } : null;
+      const target = person ? targetOf(s, person, draft) : withNote ? Object.assign({ pass: withNote.key, seen: withNote.seen, name: agent }, filesToHand(s, withNote).length ? { withFiles: filesToHand(s, withNote) } : {}) : null;
       const one = takeOut(dk, draft, JSON.stringify([text, files].concat(target ? [target] : [])), Object.assign({ reply: text, files }, target ? { target } : {}));
       if (one && (target || inbox)) one.box = { whom: draft.whom, toName: draft.toName, toPeople: draft.toPeople, inTeam: draft.inTeam, shown: draft.shown, withNote: draft.withNote, expect: draft.expect };
       emptyBox(draft);
@@ -5363,6 +5366,7 @@ const FOLDER_WORDS = "A shared folder that everybody on the team has on their ow
 const fileLooks = {};    // line -> {state, ...} as the server said it, with `asked`: when. {state: "none"} for a line that names no file after all
 const fileUi = {};       // where a file is drawn -> what its buttons did: {busy, error, changed, choosing, helped}
 const folderUi = {};     // where the folder is asked for -> {step: "search", "found", "none" or "typed", path, typed, error, busy, asked}
+let folderLater = "";    // the id of a new folder that the person wants to show later
 const folderForm = { open: "", path: "", name: "", link: "", typed: null, error: "", busy: false, places: null };   // of the settings, and of a new team
 let filesWanted = new Set(), filesDrawn = new Set();
 
@@ -5473,7 +5477,7 @@ function teamFileRow(line, from, key) {
     if (look.seen) say("It is not in the folder any more.", "Somebody deleted it, moved it or gave it a new name.");
     else if (young) say("Not on your computer yet.", (who || "You") + " sent it " + ago(Date.now() - sent) + ". It opens here once the folder has it.");
     else say("It is not in the folder.", "It did not arrive, or somebody deleted it.");
-    const canAsk = (look.seen || !young) && from.by && from.by.id && from.card && (team.members || []).some(m => m.id === from.by.id);
+    const canAsk = (look.seen || !young) && from.by && from.by.id && (team.members || []).some(m => m.id === from.by.id);
     state.append(rowOf(canAsk && tfButton(id + "-ask", ui.asked ? "Asked" : "Ask " + who + " for it", "primary", () => askForFile(ui, from, name), ui.asked || ui.busy), again(), !young || look.seen ? tfButton(id + "-folder", "Show the folder", null, () => folderPress(ui, folderId)) : null));
   }
   if (ui.error) { const why = el("p", "err", ui.error); why.setAttribute("role", "alert"); state.append(why); }
@@ -5484,7 +5488,7 @@ async function folderPress(ui, id) { ui.error = ""; try { await filesCall("folde
 async function askForFile(ui, from, name) {
   ui.busy = "ask"; render();
   try {
-    await window.board.team.send(Object.assign({ card: from.card, to: [from.by.id], text: name + " is not in the folder any more. Can you send it again?", fyi: true, clientId: pressId(ui, name) }, team.link.key ? { inTeam: team.link.key } : {}));
+    await window.board.team.send(Object.assign(from.card ? { card: from.card } : {}, { to: [from.by.id], text: name + " is not in the folder any more. Can you send it again?", fyi: true, clientId: pressId(ui, name) }, team.link.key ? { inTeam: team.link.key } : {}));
     ui.asked = true; sayBelow("Your question went to " + from.by.name + ".");
   } catch (e) { ui.error = e && e.message || "It did not go out."; }
   ui.busy = ""; render();
@@ -5541,6 +5545,12 @@ async function askAdmins(ui, text) {
   } catch (e) { ui.error = e && e.message || "It did not go out."; }
   ui.busy = false; render();
 }
+// The files in a colleague's words that go to the agent with them (`unseen`: an entry of unseenWords): those that are there and may be shown.
+function filesToHand(s, unseen) {
+  const item = state.items.find(i => i.id === unseen.key && i.stream === s.id); if (!item || !teamFilesHere()) return [];
+  const texts = (item.replies || []).length ? item.replies.filter(r => !r.passedOn).map(r => r.text) : (item.blocks || []).filter(b => b && b.t === "p").map(b => b.v);
+  return [...new Set(texts.flatMap(text => splitFiles(text).lines))].filter(line => (fileLooks[line] || {}).state === "here" && fileLooks[line].kind !== "none").slice(0, 10);
+}
 function asksForFolder(s, item) { const info = filesInfo(); return !!info && info.can && !info.folder && isAdmin(team.link) && item.id === s.id && ((item.blocks || [])[0] || {}).t === "p" && String(item.blocks[0].v).split("\n")[0] === FOLDER_ASK; }
 function openFolderSettings() { Object.assign(folderForm, { open: "set", path: "", name: "", link: "", typed: null, error: "" }); goAsStep(() => showTeamPage(true, "settings")); focusFirst("folderPick"); }
 
@@ -5558,7 +5568,7 @@ function askForFolder(boxId, d) {
 }
 // What acceptFiles asks before it takes files for a colleague.
 function teamTake(boxId, d) { return { most: (filesInfo() || {}).most || FILE_MAX_BYTES, ready: () => folderReady() || (askForFolder(boxId, d), false) }; }
-function teamBoxLines(boxId, d, only) {
+function teamBoxLines(boxId, d, only, sends = "send") {
   const info = filesInfo(), key = "box-" + boxId, parts = [], admins = otherAdmins().map(m => m.name), ask = d.folderAsk || (d.folderAsk = {});
   if (!info) return parts;
   if (ask.asked && info.folder) {
@@ -5570,8 +5580,8 @@ function teamBoxLines(boxId, d, only) {
     if (!info.can) parts.push(fileNotice("", el("b", null, "Your team's server is too old for files"), el("p", null, "It needs river-board " + info.needs + " or newer. Whoever runs the server can update it."), rowOf(cancel)));
     else if (info.folder) parts.push(folderChoice(key, info.folder, () => { d.needsFolder = false; }));
     else if (!ask.asked) parts.push(fileNotice("", el("b", null, "Your team has no folder for files" + (last ? "" : " yet")),
-      el("p", null, (last ? last.endedBy + " removed it on " + showTime(last.until, "day") + ". " : "") + (isAdmin(team.link) ? "You can set one up." : admins.length ? andWords(admins) + (last ? " can set up a new one." : ", " + (admins.length > 1 ? "the team's admins" : "the team's admin") + ", can set one up.") : "An admin can set one up.") + " Your note stays here until then."),
-      rowOf(isAdmin(team.link) ? tfButton("tfset-" + boxId, "Set up the folder", "primary", openFolderSettings) : admins.length ? tfButton("tfask-" + boxId, "Ask " + andWords(admins), "primary", () => askAdmins(ask, FOLDER_ASK + "\n\nI want to add a file to a note. The team has no folder for files yet."), ask.busy) : null, cancel)));
+      el("p", null, (last ? last.endedBy + " removed it on " + showTime(last.until, "day") + ". " : "") + (isAdmin(team.link) ? "You can set one up." : admins.length ? andWords(admins) + (last ? " can set up a new one." : ", " + (admins.length > 1 ? "the team's admins" : "the team's admin") + ", can set one up.") : "An admin can set one up.") + (sends === "send" ? " Your note stays here until then." : " Your words stay here until then.")),
+      rowOf(isAdmin(team.link) ? tfButton("tfset-" + boxId, "Set up the folder", "primary", openFolderSettings) : admins.length ? tfButton("tfask-" + boxId, "Ask " + andWords(admins), "primary", () => askAdmins(ask, FOLDER_ASK + "\n\nI want to add a file to a note. The team has no folder for files yet.").then(() => { if (ask.asked) d.needsFolder = false; render(); }), ask.busy) : null, cancel)));
     if (ask.error) parts.push(el("p", "err", ask.error));
   }
   if (d.files.length && info.folder) {
@@ -5581,7 +5591,7 @@ function teamBoxLines(boxId, d, only) {
     }
     if (only) parts.push(fileNotice("", el("b", null, "Only " + only + (only.includes(" and ") || /^\d/.test(only) ? " get" : " gets") + " the note. The file can be opened by everybody who can open \"" + info.folder.name + "\"."),
       el("p", "hint", "When you send, a copy goes into that folder. Not for everybody there? Remove the file, and share it with " + only + " in another way.")));
-    else parts.push(el("p", "hint", "When you send, a copy goes into \"" + info.folder.name + "\". Everybody who can open that folder can open it."));
+    else parts.push(el("p", "hint", "When you " + sends + ", a copy goes into \"" + info.folder.name + "\". Everybody who can open that folder can open it."));
   }
   const left = pendingFiles(info.folder ? { files: [], uploading: d.uploading, fileNote: d.fileNote } : d, render);
   if (left.children.length) parts.push(left);
@@ -5610,11 +5620,29 @@ async function saveFolder() {
   catch (e) { f.error = "The folder was not saved: " + (e && e.message || "unknown error"); }
   f.busy = false; render(); focusFirst("folderHead");
 }
+// The same fields where somebody opens a new team, folded: the folder can come later.
+function openTeamFolder() {
+  if (!teamFilesHere()) return [];
+  const box = fold("openfolder", "Folder for files (you can do this later)", [el("p", null, FOLDER_WORDS), ...folderFields("set"), ...(folderForm.error ? [el("div", "err", folderForm.error)] : [])]); box.id = "teamOpenFolder"; return [box];
+}
+async function folderOfNewTeam() {
+  for (let n = 0; n < 20 && !filesInfo(); n++) { await new Promise(done => setTimeout(done, 300)); await loadTeam(); }  // the board reads the new team first
+  await saveFolder();
+  if (folderForm.error) { folderForm.open = "set"; showTeamPage(true, "settings"); } else openInbox();
+}
 function folderPlaces() {
   if (folderForm.places || !teamFilesHere()) return folderForm.places || {};
   folderForm.places = {};
   filesCall("where").then(answer => { folderForm.places = answer.places; render(); }, () => {});
   return {};
+}
+// For somebody who had the team's folder of before: there is another one now.
+function folderNews() {
+  const info = filesInfo(), now = info && info.folder, key = "news";
+  if (!now || folderReady() || folderLater === now.id || !info.before.some(one => info.mapped.includes(one.id))) return [];
+  if (folderUi[key]) return [folderChoice(key, now, () => {})];
+  const words = el("p"); words.append(el("b", null, now.by + " changed the folder for files to \"" + now.name + "\"."), " River Board needs to know once where it lies on your computer. The files sent before still open.");
+  return [fileNotice("calm", words, rowOf(tfButton("folderNewsGo", "Choose my folder...", "primary", () => searchFolder(key, now)), tfButton("folderNewsLater", "Later", null, () => { folderLater = now.id; render(); })))];
 }
 function folderParts(link) {
   const info = filesInfo(), box = el("div", "teamsec"), f = folderForm, head = el("div", "sub", "Folder for files"); box.id = "teamFolder"; head.id = "folderHead"; head.tabIndex = -1; box.append(head);
@@ -5623,13 +5651,33 @@ function folderParts(link) {
   if (!info.can) { box.append(el("div", "hint", "For files on notes, the team's server needs river-board " + info.needs + " or newer.")); return [box]; }
   if (!now && !admin) { box.append(el("div", "hint", "Your team has none. An admin can set one up.")); return [box]; }
   if (now && f.open !== "set") {
-    const mine = folderPlaces()[now.id], name = el("div", "row"), key = "settings";
+    const mine = info.mapped.includes(now.id), path = folderPlaces()[now.id], name = el("div", "row"), key = "settings";
     name.append(el("b", null, now.name), el("span", "chip" + (mine ? "" : " owner"), mine ? "ready" : "not on this computer yet"));
-    box.append(name, el("div", "hint", "River Board puts files of notes there. Set by " + now.by + ", " + showTime(now.at, "day") + ". The team sees this name and the link on the web. Nobody sees where it lies on your computer."));
-    if (mine) box.append(el("div", "hint", "On your computer: " + mine + ". Only you see this line."));
-    if (folderUi[key]) box.append(folderChoice(key, now, () => {})); else box.append(rowOf(tfButton("folderMine", mine ? "Choose another place..." : "Choose my folder...", mine ? null : "primary", () => searchFolder(key, now))));
+    box.append(name, el("div", "hint", "River Board puts files of notes and discussions there. Set by " + now.by + ", " + showTime(now.at, "day") + ". The team sees this name and the link on the web. Nobody sees where it lies on your computer."));
+    if (mine && path) box.append(el("div", "hint", "On your computer: " + path + ". Only you see this line."));
+    const close = () => { Object.assign(f, { open: "", path: "", name: "", link: "", typed: null, error: "" }); render(); focusFirst("folderHead"); }, form = (open, more) => () => { Object.assign(f, { open, path: "", name: "", link: "", typed: null, error: "" }, more); render(); };
+    if (admin && f.open === "change") {
+      const points = el("ul");
+      for (const words of f.path ? ["New files go into \"" + f.name + "\".", "Files sent before stay in \"" + now.name + "\". They open for everybody who still has that folder.", "Everybody shows once where the new folder lies."] : ["Choose another folder, or change the link alone."]) points.append(el("li", null, words));
+      box.append(...folderFields("change"), fileNotice("", points, el("p", null, "River Board moves and deletes nothing.")));
+      error(); box.append(rowOf(tfButton("folderSave", f.path ? "Change the folder" : "Save the link", "primary", saveFolder, f.busy), tfButton("folderCancel", "Cancel", null, close)));
+      return [box];
+    }
+    if (admin && f.open === "remove") {
+      const points = el("ul");
+      for (const words of ["Nobody can add files to notes or discussions any more.", "The folder and its files stay where they are. Files sent before still open for those who have it."]) points.append(el("li", null, words));
+      const go = async () => { f.busy = true; render(); try { await filesCall("remove"); f.busy = false; close(); await loadTeam(); } catch (e) { f.busy = false; f.error = "The folder was not removed: " + (e && e.message || "unknown error"); render(); } };
+      box.append(fileNotice("", el("b", null, "Remove the folder \"" + now.name + "\" from the team?"), points, el("p", "hint", "To stop somebody from opening the files, change who can open the folder in Box, or what your team uses."), rowOf(tfButton("folderRemoveGo", "Remove it", "primary", go, f.busy), tfButton("folderCancel", "Cancel", null, close))));
+      error();
+      return [box];
+    }
+    if (folderUi[key]) box.append(folderChoice(key, now, () => {}));
+    else box.append(rowOf(tfButton("folderMine", mine ? "Choose another place..." : "Choose my folder...", mine ? null : "primary", () => searchFolder(key, now)),
+      admin && tfButton("folderChange", "Change...", null, form("change", { link: now.link })), admin && tfButton("folderRemove", "Remove folder...", null, form("remove"))));
     return [box];
   }
+  const last = info.before[info.before.length - 1];
+  if (last) box.append(el("div", "hint", last.endedBy + " removed \"" + last.name + "\" on " + showTime(last.until, "day") + "."));
   box.append(el("p", null, FOLDER_WORDS), el("div", "hint", "River Board puts files there and opens them from there. It does not sign in anywhere."), ...folderFields("set"), folderWarning());
   error();
   box.append(rowOf(tfButton("folderSave", "Save", "primary", saveFolder, f.busy || !f.path)));
@@ -11598,7 +11646,7 @@ function drawTeam() {
   if (!link) { body.replaceChildren(el("div", "empty", "Reading the team…")); return; }
   if (link.state === "not joined") { body.replaceChildren(...joinParts()); return; }
   if (offTeam(link)) { body.replaceChildren(...statusParts(link), ...leftNotes(), ...linkParts(link)); return; }  // nothing of the colleagues is here any more
-  const parts = [...statusParts(link)];
+  const parts = [...statusParts(link), ...folderNews()];
   if (link.sharing === "asking") parts.push(consentParts(link));
   parts.push(...leftNotes(), teamTabs());
   const tab = teamView.tab;
@@ -11613,7 +11661,7 @@ function drawTeamTop() {
   const shown = !teamOn && isTeamKey(chosenTab()), body = document.getElementById("teamTopBody");
   document.getElementById("streamsHead").hidden = shown;  // the groups there say what they are
   if (!shown) { document.getElementById("teamTop").hidden = true; body.replaceChildren(); return; }
-  const link = team.link, parts = [...statusParts(link)];
+  const link = team.link, parts = [...statusParts(link), ...folderNews()];
   if (offTeam(link) && !link.leaving) { const row = el("div", "row"); row.append(leaveButton(link)); parts.push(row); }  // beside the words that say so
   if (link.sharing === "asking") parts.push(consentParts(link));
   if (!offTeam(link) && !state.query && state.loaded >= COLLECTIONS.length && !state.streams.some(s => !s.archived && onTeamTab(s) && teamPlace(s) === "inbox") && !discCards().some(s => isFresh(s) || isEntry(s) && !s.disc.gone && s.disc.know.inbox)) parts.push(el("div", "empty", "Nothing in the inbox. Notes from colleagues land here, and the answers to yours that have no card to go to."));
@@ -11770,12 +11818,13 @@ function openTeamBox() {
   open.addEventListener("click", () => {
     const f = serverForm;
     teamCall("open", { link: f.openLink.trim(), team: f.openTeam.trim(), name: f.openName.trim(), timeZone: deviceZone }, open)
-      .then(async () => { f.openLink = f.openTeam = f.openName = ""; await loadTeam(); openInbox(); }, () => {});
+      .then(async () => { f.openLink = f.openTeam = f.openName = ""; await loadTeam(); if (folderForm.path) await folderOfNewTeam(); else openInbox(); }, () => {});
   });
   row.append(open);
   box.append(el("div", "sub", "Open a new team"), el("p", "hint", "You need a link from the owner of the server, which works once. You become the team's admin, and invite the others."),
     typedBox("teamOpenLink", serverForm, "openLink", "http://<hub>:<port>/join/<link>.open", "Link to open a team"),
     typedBox("teamOpenTeam", serverForm, "openTeam", "The team's name", "The team's name"), typedBox("teamOpenName", serverForm, "openName", "Your name, as teammates see it", "Your name"),
+    ...openTeamFolder(),
     el("p", "hint", WHO_CAN_READ), row);
   return box;
 }
@@ -13084,7 +13133,7 @@ function discSummaryForm(s, whole, d) {
 function discWrong(d, e) { d.wrong = (e instanceof TypeError ? SERVER_DOWN : e && e.noAnswer ? NO_ANSWER : "Not done: " + (e && e.message || "the board's server refused") + ". Your text is kept."); render(); }
 function wrongLine(d) { if (!d.wrong) return []; const line = el("div", "notechanged", d.wrong); line.setAttribute("role", "alert"); return [line]; }
 function noFilesHere(box) {
-  const files = (transfer) => Array.from(transfer && transfer.files || []), say = () => sayBelow("Files do not go into a discussion yet. Put a link to it.");
+  const files = (transfer) => Array.from(transfer && transfer.files || []), say = () => sayBelow("Files do not go in here. Add them in a note, or in the chat of a discussion.");
   box.addEventListener("paste", (ev) => { if (files(ev.clipboardData).length && !ev.clipboardData.getData("text/plain")) { ev.preventDefault(); say(); } });
   box.addEventListener("dragover", (ev) => { if (ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes("Files")) ev.preventDefault(); });
   box.addEventListener("drop", (ev) => { if (files(ev.dataTransfer).length) { ev.preventDefault(); say(); } });
@@ -13122,7 +13171,7 @@ function discLine(s, line) {
   const names = !!discNamed[s.id] && discNamed[s.id].has(line.n), isNew = !own && !line.withdrawn && (names || line.n > (discFrom[s.id] || 0) && s.disc.follows && !s.disc.muted);
   if (isNew) { box.className += " fresh"; who.append(" ", el("span", "newtag", names ? "new, names you" : "new")); }
   if (line.withdrawn) { box.append(who, el("div", "wait", line.withdrawn.by.id === line.by.id ? (own ? "You" : line.by.name) + " took this line back." : discName(line.withdrawn.by) + " took this line away.")); return box; }
-  box.append(who, replyText("", line.text));
+  box.append(who, replyText("", line.text, { key: "disc-" + s.id + "-" + line.n, at: line.at, by: own ? null : line.by }));
   if (!own || !state.canWrite) return box;
   if (discAsk[s.id] !== line.n) {
     const back = el("button", "linkbtn takeback", "Take it back"); back.id = "takeback-" + s.id + "-" + line.n;
@@ -13149,16 +13198,22 @@ function discBox(s, inTop) {
   text.id = "ask-" + s.id; text.value = d.reply; text.placeholder = "Write to the team. @ and a name tells that person"; text.setAttribute("aria-label", "Write to the team on " + s.title);
   text.dataset.disc = s.id;
   const said = namesLine(text), press = (anyway) => {
-    const words = text.value.trim(); if (!words) return;
-    const one = takeOut(dk, d, JSON.stringify([words]), { reply: words, files: [], target: { name: "the team" }, told: said.textContent.includes(NOBODY) });
+    const words = text.value.trim(), files = d.files || []; if (d.uploading) return;
+    if (!words) { if (files.length) { d.fileNote = "Write a line with the file."; render(); } return; }
+    if (files.length && !folderReady()) { askForFolder(text.id, d); return; }
+    const one = takeOut(dk, d, JSON.stringify([words].concat(files.length ? [files] : [])), { reply: words, files, target: { name: "the team" }, told: said.textContent.includes(NOBODY) });
     emptyBox(d); text.value = ""; closeAt(); showSending(dk, row);
+    if (files.length) render();
     if (one) postDisc(s, one, anyway);
   };
   text.addEventListener("input", () => {
     d.reply = text.value; d.toName = s.title;  // the title is for leaveDiscs
     if (!text.value.trim() && d.toAgent) { delete d.toAgent; render(); }
   });
-  watchAt(text); noFilesHere(text);
+  watchAt(text);
+  d.files = d.files || [];
+  const takeFiles = filesInfo() && !d.toAgent ? acceptFiles(text, d, render, undefined, teamTake(text.id, d)) : noFilesHere(text);
+  post.disabled = d.uploading > 0;
   post.id = "post-" + s.id; post.addEventListener("click", () => press());
   const { line: along, button: ask } = askParts(s, d, text, row);
   // Words that came into the box as a question, by "Ask again" or "Change", go to the agent by Enter too, until the box is empty.
@@ -13166,18 +13221,18 @@ function discBox(s, inTop) {
   const asks = !!d.toAgent;
   enterSends(text, () => { if (!asks) press(); else if (ask.length) ask[0].click(); });
   if (asks) { if (ask.length) ask[0].className = "primary"; post.className = ""; text.setAttribute("aria-label", "Your question to your agent on " + s.title); bar.className = bar.className.replace(" toperson", ""); }
-  row.append(text, post, ...ask, actionsMenu(s, discActions(s)));
+  row.append(text, ...(takeFiles ? [teamClip(text.id, d, takeFiles)] : []), post, ...ask, actionsMenu(s, discActions(s)));
   const going = sendingLines(dk);
-  bar.append(...discRefused(s), ...notSentLines(dk, text.id, one => one.shown.ask ? askDisc(s, one) : postDisc(s, one)), ...heldLine(d, (held) => press(held), "Post anyway"), ...along, row, said, ...(going ? [going] : []));
+  bar.append(...discRefused(s), ...notSentLines(dk, text.id, one => one.shown.ask ? askDisc(s, one) : postDisc(s, one)), ...heldLine(d, (held) => press(held), "Post anyway"), ...along, row, said, ...(going ? [going] : []), ...(takeFiles ? teamBoxLines(text.id, d, "", "post") : []));
   if (!discs.hubOk) bar.append(el("div", "wait", "The team's server does not answer. What you post here goes out when it does."));
   return bar;
 }
 function postDisc(s, one, anyway) {
-  const dk = "ask:" + s.id, { reply: text, told } = one.shown;
+  const dk = "ask:" + s.id, { reply: text, told, files } = one.shown;
   return sendOnce(dk + " " + one.press, async () => {
     try {
       const names = await namesToPost(text);
-      await window.board.shared("line", Object.assign({ card: s.disc.id, text, names, press: one.press }, anyway ? { sendAnyway: anyway } : {}));
+      await window.board.shared("line", Object.assign({ card: s.disc.id, text, names, press: one.press }, anyway ? { sendAnyway: anyway } : {}, files.length ? { teamFiles: files.map(({ id, name }) => ({ id, name })) } : {}));
       clearSendFailure(); await readDiscs();
       const now = discCard(s.id); if (now) await readDisc(now);  // the chat has it before the line that says it is being sent goes
       noLongerOnTheWay(dk, one);
@@ -13190,7 +13245,7 @@ function discRefused(s) {
   return discs.refused.filter(one => s ? DISC + one.card === s.id : !discCard(DISC + one.card)).map(one => {
     const line = said((one.agent ? one.agent + "'s answer to you, not posted" : "You, not posted") + (s ? "" : ", in " + (one.title || "a discussion")), one.text), row = el("div", "row"), again = el("button", "small", "Put it in the box"), off = el("button", "small", "Discard"); line.id = "refused-" + one.press; line.className += " refused";
     const drop = () => window.board.shared("drop", { press: one.press }).then(readDiscs, fail);
-    again.addEventListener("click", () => { const d = boxOf(s); if (d.reply.trim()) { sayBriefly("Send what is in the box first, or clear it."); return; } d.reply = one.text; drop(); render(); focusFirst("ask-" + s.id); });
+    again.addEventListener("click", () => { const d = boxOf(s); if (d.reply.trim()) { sayBriefly("Send what is in the box first, or clear it."); return; } const { words, lines } = splitFiles(one.text); d.reply = words; if (lines.length) sayBriefly("The file does not come along. Add it again."); drop(); render(); focusFirst("ask-" + s.id); });
     off.addEventListener("click", drop);
     row.append(...(s ? [again, off] : [copyButton(one.text), off])); line.append(el("div", "wait", one.why), row);
     return line;
@@ -13610,9 +13665,10 @@ function askParts(s, d, text, row) {
   }
   ask.addEventListener("click", () => {
     const question = text.value.trim(); if (!question) { text.focus(); return; }
+    const files = d.files || [];  // they are for the team, and stay in the box
     const with_ = { session, chat, version: along.version, upTo: along.upTo }, one = takeOut(dk, d, JSON.stringify(["ask", with_, question]), { reply: question, files: [], target: { name: agent }, ask: with_ });
-    emptyBox(d); text.value = ""; closeAt(); showSending(dk, row);
-    if (one) askDisc(s, one);
+    emptyBox(d); d.files = files; text.value = ""; closeAt(); showSending(dk, row);
+    if (one) { one.fromBox.files = []; askDisc(s, one); }
   });
   return { line: [line], button: [ask] };
 }

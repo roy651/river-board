@@ -351,7 +351,7 @@ STAND_IN = """
       copyLink: (body) => call("POST", "/api/team/copylink", Object.assign({ page: true }, body)),
       removeLink: (body) => call("POST", "/api/team/removelink", Object.assign({ page: true }, body)),
       renewLink: (body) => call("POST", "/api/team/renewlink", Object.assign({ page: true }, body)),
-      // The team's folder for files (board_teamfiles.py), one address per act: where, find, choose, yes, set, look, open, show, folder.
+      // The team's folder for files (board_teamfiles.py), one address per act: where, find, choose, yes, set, remove, look, open, show, folder.
       files: (act, body) => call("POST", "/api/teamfiles/" + act, Object.assign({ page: true }, body)),
       close: (body) => call("POST", "/api/team/close", Object.assign({ page: true }, body)),
       // An admin takes a member out ({member}), and closes the team this board is on ({name}).
@@ -1968,7 +1968,7 @@ class Handler(BaseHTTPRequestHandler):
             # The team's discussions, for the page alone, reading too: a browser names its page in Origin, which `check_caller` compared.
             if body.get("page") is not True or self.headers.get("Origin") is None:
                 raise Refused(403, "a discussion is the team's: the person reads and writes there, on the board's page")
-            self.send_json(200, self.server.team.shared.act(url.path[len("/api/shared/"):], body))
+            self.send_json(200, self.server.team_files.around(url.path[len("/api/shared/"):], body, True, self.server.team.shared.act, board_teamfiles.POSTS))
         elif url.path.startswith("/api/team/"):
             self.send_json(200, self.server.team_files.around(url.path[len("/api/team/"):], body, body.get("page") is True and self.headers.get("Origin") is not None, self.team_action))
         elif url.path == "/api/update":

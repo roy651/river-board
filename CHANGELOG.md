@@ -6,6 +6,16 @@ A pull request adds its lines under `## Unreleased` at the top. Whoever merges i
 `.claude-plugin/plugin.json` renames that heading to `## <version> (<date>)`. A test fails when the version in
 plugin.json has no heading here.
 
+## Unreleased
+
+- **Files on notes to colleagues and in discussions.** The paper clip is there too now, for up to 100 MB. When you send, River Board copies the file into a folder that your team shares through Box, OneDrive, Google Drive or a network drive. The note carries the file's name and its place in that folder, never a path of your computer, and River Board signs in nowhere.
+- **An admin sets the folder** in the team's settings, or while they open a new team: the folder itself, and its link on the web for those who do not have it yet. Without one, the paper clip offers to ask the admin. An admin can change or remove it: nothing in it is moved or deleted, and the files sent before still open.
+- **You show once where the folder lies on your computer.** River Board looks for it where Box, OneDrive and Google Drive show their folders, and asks before it takes it. Only your board keeps the path.
+- **Open gives a file to your computer's own program for it**, at your press alone. That is for PDF, pictures, text, Markdown, CSV, Word, Excel and PowerPoint without macros. Any other file has "Show in Finder" or "Show in Explorer". Programs, scripts and shortcuts are not sent, and have no button when they come.
+- **A file that is not there says why**: not on your computer yet, deleted or moved, or the folder is away. A press asks the sender for it again.
+- **Claude sees a colleague's file only with your tick**, "With Blake's note and its file". It gets a copy, and does not hear where the folder lies.
+- Everybody who can open the shared folder can open every file in it, also one on a note to one person. The page says so before you send. The team's server needs this version. A colleague on an older version sees a line with the file's name.
+
 ## 0.62.0 (2026-12-31)
 
 - **One conversation with a colleague stays on one card.** A second word, an answer to an answer and a draft of your agent come to the card that holds the conversation, on your board and on theirs. Before, each made a new card with "Re: " in its title. What you have not read stands under "New from <name>", with Read, Reply and Send to Claude.

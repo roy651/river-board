@@ -2204,7 +2204,7 @@ opens the list, and never sends. On a board without a team, or when you are alon
 - The same button sends the draft of a session, and a note about a teammate's card.
 - What you typed stays when you change the choice. After a send the choice is back at your agent.
 - **Reply** sets the box to everybody in that conversation.
-- Files go to your agent only.
+- Files go to your agent, or to colleagues through the team's shared folder: see "Files of the team".
 - What you typed belongs to the one you wrote it for, also over a reload. When that conversation ends meanwhile, or that person leaves the team, the words stay and Send is off: "This conversation is over. Your words are kept. Choose who gets
   them." While the page has not read the team yet, Send waits too.
 - Writing to one person of several leaves what the others wrote as it is, unread.
@@ -2212,6 +2212,25 @@ opens the list, and never sends. On a board without a team, or when you are alon
 
 A note in the inbox that is no card yet has the same box, which starts with its sender. So has an answer that no card here holds the conversation of: there the list holds colleagues alone, since no agent works on it.
 Once the note is a card, an empty box starts with your agent, and words that you typed for its sender stay for them. Words that you typed for your agent never become a colleague's. An ask of your agent keeps its own answer field.
+
+### Files of the team
+
+A file on a note, or on a message in a discussion, lies in a folder that the team shares through Box Drive, OneDrive, Google Drive or a network drive. Such a program shows the folder as a normal one on
+everybody's computer. River Board copies files into it and opens them from there. It signs in nowhere, and no file goes to the team's server.
+
+- **The folder.** An admin sets it on the team's page under Settings, "Folder for files", or while opening a new team: "Choose the folder...", and its link on the web (https only). The team's server keeps the folder's name, the link and an id. In the folder
+  River Board writes one small text file, `River Board folder.txt`, with that id. The server needs river-board 0.64.0.
+- **Where it lies on your computer** you say once: "Choose my folder...". River Board looks in `~/Library/CloudStorage`, `~/Box`, `~/OneDrive` and `/Volumes` on a Mac, in `Box`, the OneDrive folders and the drive letters on Windows, for a folder with that name and
+  that id, one or two levels deep. Else your computer's own window for choosing a folder opens. The path stays in `~/.river-board/trust`, outside the project, and only the page shows it to you. `RIVER_BOARD_FOLDER_PLACES` names other places to look in.
+- **Sending.** The paper clip beside the box, a drop or a paste. At most 10 files on a note, each at most 100 MB. The copy goes into the folder when you press Send, under the month (`2026-12/prices.pdf`), and the note goes out once it lies there. When it cannot, nothing goes out. A name that some system cannot store is changed. The same file
+  with the same name is used as it is, and another one gets "prices (2).pdf". Nothing is written over, moved or deleted. A copy that breaks off leaves its part.
+- **Who can open it**: everybody who can open the folder. River Board cannot limit that, and says so before you send.
+- **Opening.** Open gives the file to your computer's own program for it: PDF, PNG, JPEG, GIF, WebP, HEIC, text, Markdown, CSV, TSV, log, `.docx`, `.xlsx` and `.pptx`, each only when its content is of that kind and holds no macros. Any other file has "Show in Finder" or "Show in Explorer" alone. Programs, scripts, shortcuts and names that say that
+  the file may hold a secret are not sent, and have no button when they come. When the file is not the one that was sent, River Board says so and asks first.
+- **A file that does not open** says why: the folder is not shown yet, the folder is away (is Box running?), the file is not on your computer yet, or it was there and is gone. "Ask <name> for it" sends them a note.
+- **Another folder, or none.** "Change..." and "Remove folder..." under Settings. The files sent before stay where they are, and open for those who still have that folder.
+- **Your agent** gets a copy of a colleague's file when you tick "With <name>'s note and its file", as it gets any file you attach, and only while it is the file that was sent. It does not hear where the folder lies, and cannot add a file to a note. "Ask Claude" on a discussion leaves files out.
+- In the data a file is a line at the end of the words: `File: team files/2026-12/prices.pdf (84213 bytes, folder <id>, sum <checksum>)`. An older board shows that line as it is.
 
 ### What your agent sees of a teammate's words
 
@@ -2378,7 +2397,7 @@ older one the page shows no group and no entry for a new one.
   there stays.
 - **Summary**: its owner writes it, and the title. When somebody else changed it while you wrote, the present one stands beside yours, and you put the two together: "Save my text in its place" then
   replaces the one you see.
-- **Artifacts**: each web link of the chat, the summary and the outcome. Files do not go into a discussion yet: put a link.
+- **Artifacts**: each web link of the chat, the summary and the outcome. A file goes into the chat (see "Files of the team").
 - **Close...**, in the Actions menu, is the owner's too, and asks for one sentence, what came out. The sentence stands on the card and on top of its Summary. Closed ones are folded under the open ones. Anybody
   opens one again. After a week without a sign of the owner on it, or once the owner left the team, everybody may edit the summary and close.
 - **Delete...** is for the owner and an admin. It says first how many people wrote there, and who. It goes for everybody. Words you had begun there stay in its place, with who deleted it: copy them, start a new

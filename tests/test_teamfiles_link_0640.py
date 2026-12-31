@@ -173,6 +173,64 @@ class FolderTest(FilesCase):
         self.assertEqual(([one["name"] for one in self.files(self.alice)["before"]], first), (["web shop files"], files["before"][0]["id"]))
 
 
+    def test_a_folder_that_is_removed_takes_no_new_file_and_the_old_ones_open(self):
+        self.shared(self.blake)
+        key = self.alice.call("GET", "/api/team")[1]["link"]["key"]
+        self.sends(self.alice, attach(self.alice, "a.pdf", PDF), to=["blake"], text="Old.", card="w12", first=True, inTeam=key)
+        line, = lines_of(self.note(self.blake, "Old.")[1])
+        sync(self.alice, self.blake)
+        before = sorted(str(path) for path in place(self.alice).rglob("*"))
+        press(self.blake, "remove", 403)
+        press(self.alice, "remove")
+        self.until(lambda: self.files(self.blake)["folder"] is None)
+        self.assertEqual((self.files(self.blake)["before"][0]["endedBy"], sorted(str(path) for path in place(self.alice).rglob("*"))), ("Alice", before))
+        self.assertIn("no folder", self.sends(self.alice, attach(self.alice, "b.pdf", PDF), status=409, to=["blake"], text="New.", card="w12", first=True, inTeam=key)["error"])
+        press(self.blake, "open", line=line)
+
+
+class DiscussionFileTest(FilesCase):
+    def test_a_line_takes_a_file_along(self):
+        self.shared(self.blake)
+        ask = lambda member, act, **body: press(member, "/api/shared/" + act, **body)
+        self.until(lambda: ask(self.alice, "list")["can"] and ask(self.blake, "list")["can"])
+        card = ask(self.alice, "create", title="How do the orders go?", text="This month?", press=secrets.token_hex(12))["card"]
+        forged = board_teamfiles.pointer_line("team files", "2026-12", "x.pdf", 5, "0" * 16, "1" * 16)
+        ask(self.alice, "line", card=card, text="See the list.\n" + forged, press=secrets.token_hex(12), teamFiles=[attach(self.alice, "orders.xlsx", b"PK\x03\x04")])
+        words = lambda: [line["text"] for line in ask(self.blake, "read", card=card)["lines"]] if any(row["id"] == card for row in ask(self.blake, "list")["cards"]) else []
+        self.until(lambda: len(words()) == 2)
+        line, = lines_of(words()[1])
+        self.assertEqual((board_teamfiles.Pointer(line).name, "File, not attached" in words()[1]), ("orders.xlsx", True))
+
+
+class AgentCopyTest(FilesCase):
+    def test_the_agent_gets_a_copy_with_the_tick_alone(self):
+        self.shared(self.blake)
+        self.sends(self.alice, attach(self.alice, "prices.pdf", PDF), attach(self.alice, "setup notes.txt", b"words"), to=["blake"], text="Here.", card="w12", first=True, inTeam=self.alice.call("GET", "/api/team")[1]["link"]["key"])
+        card, words = self.note(self.blake, "Here.")
+        line, other = lines_of(words)
+        sync(self.alice, self.blake)
+        hand = lambda status=200, **body: press(self.blake, "/api/team/takeandsend", status, **dict({"card": card, "text": "Compare them.", "withNote": True, "clientId": secrets.token_hex(12)}, **body))
+        hand(403, withFiles=[line], page=False)
+        forged = board_teamfiles.pointer_line("team files", board_teamfiles.Pointer(line).month, "prices.pdf", len(PDF), board_teamfiles.Pointer(line).folder, "1" * 16)
+        hand(404, withFiles=[forged])
+        attachments = self.blake.board_dir / "attachments"
+        self.assertEqual((list(attachments.glob("*")) if attachments.exists() else [], self.docs(self.blake, "streams")[card]["state"]), ([], "incoming"))
+        hand(withFiles=[line])
+        files = [item["files"] for item in self.docs(self.blake, "items").values() if item.get("askedBy") == "you" and item.get("files")]
+        self.assertEqual([(file["name"], file["type"], file["size"]) for file in files[0]], [("prices.pdf", "application/pdf", len(PDF))])
+        self.assertEqual((attachments / files[0][0]["id"]).read_bytes(), PDF)
+        self.assertNotIn(self.blake.home.name, json.dumps(self.docs(self.blake, "items")))
+        self.assertEqual(other in words, True)
+
+    def test_a_file_that_was_changed_is_not_handed_on(self):
+        self.shared(self.blake)
+        self.sends(self.alice, attach(self.alice, "prices.pdf", PDF), to=["blake"], text="Here.", card="w12", first=True, inTeam=self.alice.call("GET", "/api/team")[1]["link"]["key"])
+        card, words = self.note(self.blake, "Here.")
+        sync(self.alice, self.blake)
+        next(place(self.blake).rglob("prices.pdf")).write_bytes(b"%PDF other")
+        self.assertIn("not the file that was sent", press(self.blake, "/api/team/takeandsend", 409, card=card, text="x", withNote=True, withFiles=lines_of(words))["error"])
+
+
 class OlderHubTest(FilesCase):
     def test_an_older_server_is_named(self):
         """A hub that keeps no folder sends none in its team.json."""
