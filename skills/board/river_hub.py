@@ -29,7 +29,7 @@ totals and their own row. A member file from before 0.40.0 has only `role`: its 
 them (a leave is not refused; `role` then makes an admin again).
 
 A team's folder holds team.json (with the team's visibility, public or private, and visibilityAt, when an admin last
-changed it), members/<id>.json, invites/<id>.json, notes/<id>.json, an event log per member (events/<id>.jsonl, with
+changed it, and its folder for files with those it had before, see set_folder), members/<id>.json, invites/<id>.json, notes/<id>.json, an event log per member (events/<id>.jsonl, with
 its last number in events/<id>.seq), the answers already given per member to each client id in the last 30 days
 (clients/<id>.json), the latest version of each card a member shares (cards/<member id>/<card id>.json) and a line per
 change of a member's shared cards in the last 190 days (changes/<id>.jsonl). A removed member leaves a tombstone,
@@ -131,6 +131,10 @@ HISTORY_LINE_MAX = 400
 AREA_MAX = 40                           # characters of a card's area, and of each of the team's areas
 AREAS_MAX = 30                          # areas in the team's list
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+FOLDER_ID = re.compile(r"[0-9a-f]{16}")  # of the team's folder for files, see folder_problem
+FOLDER_NAME_MAX = 80
+FOLDER_LINK_MAX = 500
+FOLDERS_BEFORE_MAX = 20
 
 # The change log (changes/<member>.jsonl) and what GET /api/insights computes from it.
 CHANGE_DAYS = float(os.environ.get("RIVER_HUB_CHANGE_DAYS", 190))  # change-log lines older than this are trimmed; 26 weeks fit
@@ -475,12 +479,32 @@ def is_removed(data, member_id):
     return (data / "removed" / (member_id + ".json")).exists()
 
 
+def folder_problem(folder):
+    """What is wrong with the team's folder for files, {id, name, link}, or "". The files are in a folder that Box Drive, OneDrive or the like shows on each member's
+    computer, and never here: the hub keeps the folder's name, its link on the web and the id that the boards know it by, and refuses anything that looks like a place on
+    somebody's computer."""
+    if not isinstance(folder, dict) or set(folder) != {"id", "name", "link"} or not all(isinstance(value, str) and value.isprintable() for value in folder.values()):
+        return "folder is {id, name, link}, or null"
+    if not FOLDER_ID.fullmatch(folder["id"]):
+        return "the folder's id is 16 of 0 to 9 and a to f"
+    if not folder["name"].strip(" .") or folder["name"] != folder["name"].strip() or len(folder["name"]) > FOLDER_NAME_MAX or "/" in folder["name"] or "\\" in folder["name"]:
+        return "the folder's name is 1 to " + str(FOLDER_NAME_MAX) + " characters, without a slash"
+    try:
+        link = urlparse(folder["link"])
+        good = link.scheme == "https" and bool(link.hostname) and "@" not in link.netloc and " " not in folder["link"] and len(folder["link"]) <= FOLDER_LINK_MAX
+    except ValueError:
+        good = False
+    return "" if good else "the folder's link begins with https:// and has at most " + str(FOLDER_LINK_MAX) + " characters"
+
+
 def team_info(data):
     team = read_json(data / "team.json")
     if not isinstance(team, dict):
         team = {"name": "Team", "mode": "hub", "visibility": "public"}
         write_json(data / "team.json", team)
     team.setdefault("areas", [])  # a team.json from before areas has none
+    team.setdefault("folder", None)  # by these two a board knows that this hub keeps the folder for files
+    team.setdefault("foldersBefore", [])
     return team
 
 
@@ -1474,10 +1498,10 @@ class Hub:
                         "label": entry["card"].get("label"), "title": entry["card"].get("title")}
         raise Refused(409, "that card is not shared")
 
-    def set_team(self, body):
-        """POST /api/team: the team's name, its visibility and its list of areas, any of them. All are checked before
-        one is written."""
-        if "visibility" not in body and "areas" not in body and "name" not in body:
+    def set_team(self, member, body):
+        """POST /api/team: the team's name, its visibility, its list of areas and its folder for files (null takes it away), any of them. All are
+        checked before one is written."""
+        if "visibility" not in body and "areas" not in body and "name" not in body and "folder" not in body:
             raise Refused(400, "visibility is public or private")
         name = clean_name(body["name"], "a team") if "name" in body else None
         if "visibility" in body and body["visibility"] not in ("public", "private"):
@@ -1486,14 +1510,31 @@ class Hub:
         if "areas" in body and not (isinstance(areas, list) and len(areas) <= AREAS_MAX
                                     and all(isinstance(area, str) and area.strip() and len(area) <= AREA_MAX for area in areas)):
             raise Refused(400, "the team's boards are a list of at most " + str(AREAS_MAX) + " texts of 1 to " + str(AREA_MAX) + " characters")
+        if body.get("folder") is not None and folder_problem(body["folder"]):
+            raise Refused(400, folder_problem(body["folder"]))
         with self.lock:
             if name is not None:
                 write_json(self.data / "team.json", dict(team_info(self.data), name=name))
+            if "folder" in body:
+                self.set_folder(member, body["folder"])
             if "areas" in body:
                 write_json(self.data / "team.json", dict(team_info(self.data), areas=list(dict.fromkeys(areas))))
             if "visibility" in body:
                 return self.set_visibility(body["visibility"])
             return {"team": team_info(self.data)}
+
+    def set_folder(self, member, folder):
+        """Keeps the team's folder for files, with who set it and when. The one it had goes to foldersBefore, so that the files sent until then keep their meaning."""
+        team, at = team_info(self.data), now_text()
+        old, before = team["folder"], team["foldersBefore"]
+        if folder is None and old is None:
+            return
+        if old and (folder is None or folder["id"] != old["id"]):
+            before = before + [dict(old, until=at, endedBy=person(member))]
+        if folder is not None:
+            before = [one for one in before if one["id"] != folder["id"]]
+            folder = dict(folder, by=person(member), at=at)
+        write_json(self.data / "team.json", dict(team, folder=folder, foldersBefore=before[-FOLDERS_BEFORE_MAX:]))
 
     def set_visibility(self, visibility):
         """The team's visibility, and when it changed. Cards put before then stay hidden until their boards put them
@@ -3348,7 +3389,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/team":
             with hub.lock:
                 still_admin(data, member)
-                changed = hub.set_team(body)
+                changed = hub.set_team(member, body)
             self.send_json(200, changed)
         elif url.path == "/api/track":
             hub.count_track_call(member["id"])

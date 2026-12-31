@@ -74,6 +74,7 @@ import board_session
 import board_share
 import board_shared
 import board_team
+import board_teamfiles
 import board_trust
 import board_teams
 import board_update_now
@@ -113,7 +114,7 @@ ID_LETTERS = string.ascii_lowercase + string.digits
 ISO_START = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 # Files the person pastes or drops into a reply box. Each is one file in <project>/.claude/board/attachments/, named
 # by a random id and an extension: the image's for the four image types, else the original name's when it is plain.
-# Any type is kept, at most 25 MB each. Only the four image types are served inline. Every other file is served as a
+# Any type is kept, at most 25 MB each, and 100 MB for one that goes to a colleague (board_teamfiles.py). Only the four image types are served inline. Every other file is served as a
 # download, so nothing uploaded can run as a page on the board's address, where it could read the token.
 INLINE_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
 MAX_ATTACHMENT = 25 * 1024 * 1024
@@ -350,6 +351,8 @@ STAND_IN = """
       copyLink: (body) => call("POST", "/api/team/copylink", Object.assign({ page: true }, body)),
       removeLink: (body) => call("POST", "/api/team/removelink", Object.assign({ page: true }, body)),
       renewLink: (body) => call("POST", "/api/team/renewlink", Object.assign({ page: true }, body)),
+      // The team's folder for files (board_teamfiles.py), one address per act: where, find, choose, yes, set, look, open, show, folder.
+      files: (act, body) => call("POST", "/api/teamfiles/" + act, Object.assign({ page: true }, body)),
       close: (body) => call("POST", "/api/team/close", Object.assign({ page: true }, body)),
       // An admin takes a member out ({member}), and closes the team this board is on ({name}).
       remove: (body) => call("POST", "/api/team/remove", Object.assign({ page: true }, body)),
@@ -398,8 +401,8 @@ STAND_IN = """
     keepKnowledge: (body) => call("POST", "/api/knowledge", Object.assign({ page: true }, body)),
     onKnowledge(callback) { knowledgeListeners.push(callback); },
     // Uploads a pasted or dropped file as it is, and gives back {id, name, type, size}. The server checks its size.
-    async attach(file) {
-      const headers = { "Content-Type": file.type || "application/octet-stream", "X-File-Name": encodeURIComponent(file.name || ""), "X-Board-Token": TOKEN };
+    async attach(file, forTeam) {
+      const headers = { "Content-Type": file.type || "application/octet-stream", "X-File-Name": encodeURIComponent(file.name || ""), "X-Board-Token": TOKEN, ...(forTeam ? { "X-For-Team": "1" } : {}) };
       const response = await fetch("/api/attach", { method: "POST", headers, body: file });
       const answer = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(answer.error || "the board's server answered " + response.status);
@@ -1747,7 +1750,7 @@ class Handler(BaseHTTPRequestHandler):
             link = board_team.files_tried(self.server.team.info)
             answer = {"link": link, "members": None, "rosterError": "", "overview": None, "fetchedAt": None, "hubOk": False, "areas": []}
             if link["state"] != "not joined":
-                answer.update(self.server.team.cached_team())
+                answer.update(self.server.team.cached_team(), files=self.server.team_files.for_page())
             self.send_json(200, answer)
         elif url.path == "/api/team/invites":
             self.send_json(200, self.server.team.read_links("invites"))
@@ -1845,6 +1848,11 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("page") is not True or self.headers.get("Origin") is None:
                 raise Refused(403, "only the person opens a file, on the board's page")
             self.send_json(200, self.server.files.act(url.path[len("/api/files/"):], body))
+        elif url.path.startswith("/api/teamfiles/"):
+            # The team's folder and the files in it, by a press on the page alone, as for /api/files.
+            if body.get("page") is not True or self.headers.get("Origin") is None:
+                raise Refused(403, "only the person opens the team's files, on the board's page")
+            self.send_json(200, self.server.team_files.act(url.path[len("/api/teamfiles/"):], body))
         elif url.path.startswith(board_files.PREFIX):
             if self.headers.get("Origin") is None:
                 raise Refused(403, "only the person opens a file, on the board's page")
@@ -1962,7 +1970,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(403, "a discussion is the team's: the person reads and writes there, on the board's page")
             self.send_json(200, self.server.team.shared.act(url.path[len("/api/shared/"):], body))
         elif url.path.startswith("/api/team/"):
-            self.send_json(200, self.team_action(url.path[len("/api/team/"):], body))
+            self.send_json(200, self.server.team_files.around(url.path[len("/api/team/"):], body, body.get("page") is True and self.headers.get("Origin") is not None, self.team_action))
         elif url.path == "/api/update":
             if self.headers.get("Origin") is None:
                 raise Refused(403, "only the person starts an update, on the board's page")
@@ -2144,9 +2152,9 @@ class Handler(BaseHTTPRequestHandler):
         kind = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() or "application/octet-stream"
         name = Path(unquote(self.headers.get("X-File-Name") or "")).name
         name = "".join(letter for letter in name if letter.isprintable())[:200] or "file"
-        length = self.content_length()
-        if length > MAX_ATTACHMENT:
-            raise Refused(413, "a file may be at most 25 MB")
+        length, most = self.content_length(), board_teamfiles.FILE_MAX if self.headers.get("X-For-Team") == "1" else MAX_ATTACHMENT
+        if length > most:
+            raise Refused(413, "a file may be at most " + str(most // (1024 * 1024)) + " MB")
         data = self.rfile.read(length)
         if length == 0 or len(data) != length:
             raise Refused(400, "the file did not arrive whole")
@@ -2556,6 +2564,7 @@ def main():
     register(project, board_dir.parent / "board.json")
     server.team = board_team.TeamLink(server.store, board_dir, lambda: server.store.count("page"))
     server.team.late.version = server.version
+    server.team_files = board_teamfiles.Folders(server.team, server.store.driver.trust, board_dir / "attachments")
     server.team.server_tokens = [server.token, board_door.page_key(server.token)]
     threading.Thread(target=stop_when_idle, args=(server.store, args.idle_seconds), daemon=True).start()
     threading.Thread(target=run_server_cards, args=(server.store, server.team, project), daemon=True).start()

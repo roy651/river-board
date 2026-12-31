@@ -88,6 +88,7 @@ import board_late
 import board_notes
 import board_platform
 import board_share
+import board_teamfiles
 import board_links
 import board_shared
 import board_waits
@@ -463,6 +464,7 @@ class TeamLink:
         self.over_before = set()             # the cards left out for the 2,000 cap at the last compare
         self.findings = {}                   # card id -> the secret check's open findings at its last judging
         self.hub_fields = set()              # the optional form keys the hub takes, from its hello at each full compare
+        self.files_made = set()              # the lines for files that the person put on their words, since the start (board_teamfiles.Folders)
         self.server_tokens = []              # this board's server token and its page's key, never shared (set by board_server.py)
         # The team cache (see the module's docstring). cache_lock guards `cache` and `cache_tasks` and is never held
         # across a hub call. hub_ok: the last hub read answered; fetchedAt in the cache: when it last did.
@@ -1538,6 +1540,8 @@ class TeamLink:
         there by then or is refused."""
         client_id = body.get("clientId") or new_id()
         body = dict(body, clientId=client_id)
+        if isinstance(body.get("text"), str):  # whoever wrote it: only the person's press puts a file on words (board_teamfiles.py)
+            body["text"] = board_teamfiles.plain(body["text"], self.files_made)
 
         def added(outbox):
             self.require_link()
@@ -2132,7 +2136,7 @@ class TeamLink:
         -> {hash, card, effectiveAt}, every member's list) and fetchedAt (the last good hub read); areas (the team's
         list, from the roster read) and memberId (this board's member, so the digest can tell teammates' cards from
         the person's own); insights (the hub's answer for 8 weeks, or null) and insightsAt (when it was read); teamName
-        and server ({owner}, null from a hub before 0.48.0), from the roster read."""
+        and server ({owner}, null from a hub before 0.48.0), from the roster read, and folder ({now, before}, the team's folder for files, null from a hub that keeps none)."""
         try:
             cache = read_file(self.cache_path(), {})
         except LocalFile:
@@ -2140,7 +2144,7 @@ class TeamLink:
         cache = cache if isinstance(cache, dict) else {}
         return {"members": cache.get("members"), "overview": cache.get("overview"), "cards": cache.get("cards") or {},
                 "fetchedAt": cache.get("fetchedAt"), "areas": cache.get("areas") or [], "memberId": cache.get("memberId"),
-                "insights": cache.get("insights"), "insightsAt": cache.get("insightsAt"), "teamName": cache.get("teamName"), "server": cache.get("server")}
+                "insights": cache.get("insights"), "insightsAt": cache.get("insightsAt"), "teamName": cache.get("teamName"), "server": cache.get("server"), "folder": cache.get("folder")}
 
     def save_cache(self):
         """Called with cache_lock held."""
@@ -2283,7 +2287,8 @@ class TeamLink:
             if row_before is not None and row is not None and permissions_of(row_before)["manager"] and not permissions_of(row)["manager"]:
                 self.clear_manager_data()
             self.cache.update(members=members, overview=overview, areas=areas, memberId=(self.team() or {}).get("memberId"),
-                              teamName=hub_team.get("name") if isinstance(hub_team, dict) else None, server=self.server_row)
+                              teamName=hub_team.get("name") if isinstance(hub_team, dict) else None, server=self.server_row,
+                              folder={"now": hub_team["folder"], "before": hub_team.get("foldersBefore")} if isinstance(hub_team, dict) and "folder" in hub_team else None)
             self.save_cache()
         if reread:
             for member in members:
