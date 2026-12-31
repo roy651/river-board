@@ -67,7 +67,7 @@ class NotesCase(unittest.TestCase):
 
     def ask(self, *to, text="Does the update work on your fork?", **body):
         """The id of a note Alice sends from w12, once it reached everybody."""
-        sent = self.team(self.alice, "send", to=list(to), text=text, card="w12", expects="answer", **body)
+        sent = self.team(self.alice, "send", to=list(to), text=text, card="w12", expects="answer", first=True, **body)
         self.until(lambda: not self.wait(sent["note"])["note"].get("onItsWay"))
         return sent["note"]
 
@@ -81,7 +81,7 @@ class NotesCase(unittest.TestCase):
         self.until(lambda: "note-" + note in member.docs("streams"))
 
     def answered(self, note, count=1):
-        self.until(lambda: len(self.wait(note).get("replies") or []) == count and self.wait(note)["status"] == "open")
+        self.until(lambda: len((self.wait(note) or {}).get("replies") or []) == count and self.wait(note)["status"] == "open")
         return self.wait(note)
 
     def seen(self, note):
@@ -123,12 +123,12 @@ class WaitTest(NotesCase):
         # Blake answers on that card, which stays his.
         self.team(blake, "reply", card="note-" + note, text="Yes, on both.")
         item = self.answered(note)
-        self.assertEqual((item["title"], item["blocks"], item["by"]["name"], self.shown()), ("Blake answered", [{"t": "p", "v": "Yes, on both."}], "Blake", "you"))
+        self.assertEqual((item["title"], item["blocks"], item["by"]["name"], self.shown()), ("New from Blake", [{"t": "p", "v": "Yes, on both."}], "Blake", "you"))
         self.assertEqual(blake.card("note-" + note)["state"], "idle")
 
-        # That is all: the line is gone, and the card is as it was. Nobody's write was touched meanwhile.
+        # Read: the line is gone, and the card is as it was. Nobody's write was touched meanwhile.
         self.team(self.alice, "done", card="w12", item="reply-" + note, seen=[reply["id"] for reply in item["replies"]])
-        self.assertEqual((self.wait(note)["status"], self.wait(note)["reply"], self.shown()), ("closed", "That is all", "idle"))
+        self.assertEqual((self.wait(note)["status"], self.wait(note)["reply"], self.shown()), ("closed", "Read", "idle"))
         self.assertEqual(self.alice.card("w12"), before)
 
         # His Done without a word afterwards is no news.
@@ -184,19 +184,17 @@ class WaitTest(NotesCase):
         self.team(blake, "done", card="note-" + note, text="Which one?")
         item = self.answered(note)
         press = "a" * 24
-        body = dict(card="w12", item="reply-" + note, seen=[item["replies"][0]["id"]], text="The one of today.", waits=True, clientId=press)
+        body = dict(card="w12", item="reply-" + note, seen=[item["replies"][0]["id"]], text="The one of today.", clientId=press)
         self.team(self.alice, "writeback", **body)
         self.assertTrue(self.team(self.alice, "writeback", **body)["again"])
-        wait = self.wait(note)
-        self.assertEqual((wait["status"], wait["note"]["ids"], self.shown()), ("waiting", [note, press], "parked"))
-        self.arrived(blake, press)
-        self.assertEqual(blake.docs("items")["note-" + press]["data"]["blocks"][0]["v"], "Re: Does the update work on your fork?\n\nThe one of today.")
-        self.team(blake, "done", card="note-" + press, text="That works.")
+        self.assertEqual((self.wait(note)["status"], self.shown()), ("closed", "idle"))  # a further word waits for nothing
+        self.until(lambda: "reply-" + note in blake.docs("items"))
+        self.assertEqual((set(blake.docs("streams")), blake.docs("items")["reply-" + note]["data"]["blocks"][0]["v"]), ({"note-" + note}, "The one of today."))
+        self.team(blake, "done", card="note-" + note, text="That works.", inbox=True)
         self.assertEqual(self.answered(note)["blocks"], [{"t": "p", "v": "That works."}])
-        # A last word that waits for nothing ends it.
-        self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Thanks.", waits=False, seen=self.seen(note))
+        self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Thanks.", seen=self.seen(note))
         self.assertEqual((self.wait(note)["status"], self.shown()), ("closed", "idle"))
-        self.until(lambda: any(data["blocks"][0]["v"].endswith("Thanks.") and data["fyi"] for data in self.docs(blake, "items").values()))
+        self.until(lambda: any(line["text"] == "Thanks." for line in self.docs(blake, "talk").values()))
 
     def test_stop_waiting_and_a_late_answer(self):
         blake = self.joined("Blake")
@@ -209,7 +207,7 @@ class WaitTest(NotesCase):
         self.until(lambda: "Took it" in self.lines())
         self.assertEqual(self.wait(note)["status"], "closed")
         self.team(blake, "reply", card="note-" + note, text="Sorry, yes.")
-        self.assertEqual((self.answered(note)["title"], self.shown()), ("Blake answered", "you"))
+        self.assertEqual((self.answered(note)["title"], self.shown()), ("New from Blake", "you"))
         self.team(self.alice, "stopwaiting", card="w12", item="reply-" + note, status=409)
         self.team(self.alice, "done", card="w12", item="reply-" + note)
         self.assertEqual(self.wait(note)["status"], "closed")
@@ -238,28 +236,28 @@ class WaitTest(NotesCase):
 
         quiet()
         self.until(lambda: self.wait(note)["status"] == "open")
-        again = self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Did you see this?")["note"]
-        self.assertEqual((self.wait(note)["status"], self.wait(note)["note"]["ids"]), ("waiting", [note, again]))
-        self.arrived(blake, again)
+        self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Did you see this?")
+        self.assertEqual((self.wait(note)["status"], self.wait(note)["note"]["ids"]), ("waiting", [note]))
+        self.until(lambda: "reply-" + note in blake.docs("items"))
         # A sign after the ask came takes it away again.
         quiet()
         self.until(lambda: self.wait(note)["status"] == "open")
         self.until(lambda: self.alice.team_state() == "connected")
-        self.team(blake, "take", card="note-" + again)
+        self.team(blake, "take", card="note-" + note)
         self.until(lambda: self.wait(note)["status"] == "waiting")
 
-    def test_a_done_card_hears_nothing_after_three_days_and_its_answer_gets_a_card(self):
+    def test_a_done_card_hears_nothing_after_three_days_and_its_answer_brings_it_back(self):
         blake = self.joined("Blake")
         note = self.ask("blake")
         self.arrived(blake, note)
         asked = self.alice.call("POST", "/api/close", {"card": "w12", "page": True})[1]
-        self.assertEqual(asked["asks"], ["It waits on Blake for an answer. That answer then comes as a card of its own."])
+        self.assertEqual(asked["asks"], ["It waits on Blake for an answer. That answer then brings this card back."])
         self.assertEqual(self.alice.call("POST", "/api/close", {"card": "w12", "page": True, "sure": asked["sure"]})[0], 200)
         self.write(self.alice, "items", "reply-" + note, "update", note=dict(self.wait(note)["note"], lastSign=ago(days=9)))
         self.restarted(self.alice)
         self.team(blake, "done", card="note-" + note, text="Yes.")
-        self.until(lambda: "reply-" + note in self.alice.docs("streams"))
-        self.assertEqual((self.alice.card("reply-" + note)["state"], self.alice.card("w12")["state"], self.wait(note)["stream"]), ("incoming", "done", "reply-" + note))
+        self.answered(note)
+        self.assertEqual((set(self.alice.docs("streams")), self.alice.card("w12")["state"], self.wait(note)["stream"]), ({"w12"}, "you", "w12"))
 
     def test_the_ice_box_refuses_a_card_that_waits(self):
         self.joined("Blake")
@@ -314,7 +312,7 @@ class WaitTest(NotesCase):
 
     def test_for_information_nobody_waits_and_the_sender_hears_nothing(self):
         blake = self.joined("Blake")
-        note = self.team(self.alice, "send", to=["blake"], text="The shop is live.", card="w12", fyi=True)["note"]
+        note = self.team(self.alice, "send", to=["blake"], text="The shop is live.", card="w12", fyi=True, first=True)["note"]
         self.arrived(blake, note)
         before = (self.docs(self.alice, "items"), self.docs(self.alice, "talk"))
         self.team(blake, "done", card="note-" + note)
@@ -338,8 +336,9 @@ class CrossingTest(NotesCase):
         note = self.draft("Avery is late again: send her this " + SECRET + "?", "Is the build ready?\nIt is due.")
         self.assertEqual(self.wait(note)["note"]["title"], "Is the build ready?")
         again = self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Please answer.")["note"]
-        self.arrived(avery, again)
-        self.assertEqual(avery.docs("items")["note-" + again]["data"]["blocks"][0]["v"], "Re: Is the build ready?\n\nPlease answer.")
+        out = lambda: [json.loads(line)["note"]["text"] for line in (self.hub.data / "events" / "avery.jsonl").read_text().splitlines() if again in line]
+        self.until(out)
+        self.assertEqual(out(), ["Re: Is the build ready?\n\nPlease answer."])  # for a board from before 0.62.0
 
     def test_the_secret_check_reads_all_that_goes_out(self):
         self.joined("Avery")
@@ -360,12 +359,8 @@ class CrossingTest(NotesCase):
             again = self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Did you see this?", to=["avery"], **seen)
             wait = self.wait(note)
             self.assertEqual((again["left"], wait["status"], [reply["text"] for reply in wait["replies"]], self.shown()), (1, "open", ["Yes, all fine."], "you"))
-            self.assertIn(again["note"], wait["note"]["ids"])
         self.team(self.alice, "done", card="w12", item="reply-" + note)
-        self.assertEqual(self.wait(note)["status"], "waiting")  # the new note counts, and Avery owes an answer to it
-        self.arrived(avery, again["note"])
-        self.team(avery, "done", card="note-" + again["note"], text="Now I did.")
-        self.assertEqual(self.answered(note)["blocks"], [{"t": "p", "v": "Now I did."}])
+        self.assertEqual(self.wait(note)["status"], "closed")
 
     def test_write_back_keeps_an_answer_the_person_was_not_shown(self):
         blake, cara = self.joined("Blake"), self.joined("Cara")
@@ -378,7 +373,7 @@ class CrossingTest(NotesCase):
         self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="The new one.", seen=[shown["replies"][0]["id"]])
         wait = self.wait(note)
         self.assertEqual((wait["status"], [reply["text"] for reply in wait["replies"]]), ("open", ["Fits here."]))
-        self.assertEqual([member["name"] for member in board_notes.still_owe(wait["note"])], ["Blake"])
+        self.assertEqual(board_notes.still_owe(wait["note"]), [])
 
     def test_a_refused_write_back_leaves_the_wait_as_it_was(self):
         blake, cara = self.joined("Blake"), self.joined("Cara")
@@ -408,21 +403,8 @@ class CrossingTest(NotesCase):
         card = self.alice.card("w12")
         self.assertEqual((card["state"], card["archived"], self.wait(note)["title"]), ("you", False, "Your note was not sent"))
 
-    def test_a_done_card_opened_again_does_not_wait_for_what_came(self):
-        avery = self.joined("Avery")
-        note = self.ask("avery")
-        self.arrived(avery, note)
-        self.team(avery, "done", card="note-" + note, text="Which?")
-        self.answered(note)
-        second = self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="This one.", seen=self.seen(note))["note"]
-        self.arrived(avery, second)
-        self.write(self.alice, "streams", "w12", "update", state="done")
-        self.team(avery, "done", card="note-" + second, text="Good.")
-        self.until(lambda: "reply-" + second in self.alice.docs("streams"))
-        self.assertEqual(self.alice.call("POST", "/api/reopen", {"card": "w12"})[0], 200)
-        self.assertEqual((self.shown(), self.wait(note)["note"]["status"]["avery"]["answered"]), ("idle", True))
-
-    def test_write_back_changes_the_wait_only_for_those_it_goes_to(self):
+    def test_a_further_word_leaves_the_wait_of_the_first_note(self):
+        """The note waits until each has marked it done. What is said meanwhile changes nothing about that."""
         avery, cara = self.joined("Avery"), self.joined("Cara")
         note = self.team(self.alice, "send", to=["avery", "cara"], text="Please do it", card="w12", expects="done")["note"]
         self.arrived(avery, note), self.arrived(cara, note)
@@ -434,13 +416,12 @@ class CrossingTest(NotesCase):
         self.team(cara, "reply", card="note-" + note, text="Which one?")
         self.answered(note)
         self.assertEqual(owing(), ["Avery", "Cara"])
-        self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="The big one.", waits=True, seen=self.seen(note))
-        self.assertEqual((owing(), self.wait(note)["note"]["expects"], self.wait(note)["note"]["status"]["cara"]["expects"]), (["Avery", "Cara"], "done", "answer"))
-        self.team(cara, "reply", card="note-" + note, text="Fine.")
+        self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="The big one.", to=["cara"], seen=self.seen(note))
+        self.assertEqual((owing(), self.wait(note)["status"], self.wait(note)["note"]["expects"]), (["Avery", "Cara"], "waiting", "done"))
+        self.team(cara, "done", card="note-" + note, text="Done, the big one.")
         self.answered(note)
         self.assertEqual(owing(), ["Avery"])
-        self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Thanks.", waits=False, seen=self.seen(note))  # just so she knows: nobody waits for her
-        self.assertEqual((owing(), self.wait(note)["status"]), (["Avery"], "waiting"))
+        self.team(self.alice, "done", card="w12", item="reply-" + note)
         self.team(avery, "done", card="note-" + note)
         self.until(lambda: self.wait(note)["status"] == "open")
         self.assertEqual(self.wait(note)["title"], "Avery marked it as done")

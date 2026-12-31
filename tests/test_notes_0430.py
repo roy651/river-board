@@ -142,7 +142,7 @@ class SendTest(NotesTest):
         self.assertIn("cara is not on the team", self.refused(alice, "/api/team/send-item", {"inTeam": self.in_team(alice), "item": "ask", "to": "cara", "text": "Second", "how": "board"}, 409))
         self.assertNotIn("again", press("Second")[1])
         self.assertTrue(wait_until(lambda: len([e for e in self.sent_events("bob") if e["type"] == "note"]) == 2, 10))
-        self.assertEqual([e["note"]["text"] for e in self.sent_events("bob")], ["First", "Second"])
+        self.assertEqual([e["note"]["text"] for e in self.sent_events("bob")], ["First", "Re: First\n\nSecond"])  # it goes on in the conversation that the first began
         self.assertEqual(alice.docs("items")["ask"]["data"]["status"], "closed")
 
     def test_a_note_that_cannot_be_kept_for_sending_is_not_called_sent(self):
@@ -232,8 +232,8 @@ class AnswerTest(NotesTest):
         self.assertIs(answer[1]["again"], True)  # so that the page can say it
         self.assertTrue(wait_until(lambda: len(self.incoming(alice)) == 1, 10))
         (card_id, back), = self.incoming(alice).items()
-        self.assertEqual((back["title"], back["team"]["fyi"]), ("From Bob: Re: The lab moves on Friday.", True))
-        self.assertEqual(alice.docs("items")[card_id]["data"]["blocks"][0]["v"], "Re: The lab moves on Friday.\n\nI have ten boxes")
+        self.assertEqual((back["title"], back["team"]["fyi"]), ("From Bob: I have ten boxes", True))
+        self.assertEqual(alice.docs("items")[card_id]["data"]["blocks"][0]["v"], "I have ten boxes")
         self.assertEqual([c for c in bob.docs("streams") if c.startswith("track-")], [])  # no tracking card
         self.assertEqual((bob.card(card)["state"], [line["text"] for line in self.talk(bob, card, who="you")]), ("incoming", ["I have ten boxes"]))
         time.sleep(1)

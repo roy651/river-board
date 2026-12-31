@@ -386,7 +386,7 @@ class TeamTest(unittest.TestCase):
         self.assertEqual(sorted((t["by"]["name"], t["text"]) for t in lines), [("Bob", "Fixed two typos"), ("Bob", "On it"), ("Bob", "Took it")])
         # (The person's own lines are checked apart: the hub stamps seconds and this board milliseconds, so a sort within one second is not by time.)
         self.assertEqual({d["data"]["text"] for d in alice.docs("talk").values() if d["data"]["stream"] == card_id and d["data"]["who"] == "you"},
-                         {"Sent to bob: Can you check the release notes?\nThey are in docs/.", "That is all."})
+                         {"Sent to bob: Can you check the release notes?\nThey are in docs/.", "Read."})
         self.assertEqual((waits()["status"], alice.card(card_id)["state"]), ("closed", "done"))
         # Each event landed once: nothing more after a restart of A's server, which replays nothing (lastSeq kept).
         count = len(alice.docs("talk"))
@@ -435,7 +435,7 @@ class TeamTest(unittest.TestCase):
         # Without a tracking card, Bob's answer lands on a small incoming card on A's board.
         bob.call("POST", "/api/team/done", {"card": "note-" + note, "text": "Seen, thanks"})
         self.assertTrue(wait_until(lambda: (alice.card("reply-" + note) or {}).get("state") == "incoming", 10))
-        self.assertEqual(alice.docs("items")["reply-" + note]["data"]["title"], "Seen, thanks")
+        self.assertEqual(alice.docs("items")["reply-" + note]["data"]["title"], "New from Bob")
         self.assertEqual(alice.call("POST", "/api/team/done", {"card": "reply-" + note})[0], 200)
         self.assertEqual(alice.card("reply-" + note)["state"], "done")
 
@@ -922,7 +922,7 @@ class TeamPageTest(unittest.TestCase):
 
     def team_script(self):
         page = test_board.PAGE.read_text()
-        names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "answersHere", "heldLine", "heldBack", "isUnblockAsk", "teamControls", "inboxControls", "inboxPlace", "inboxBusy", "boxOf", "boxHolds", "takenNote",
+        names = ["whoName", "teamJoined", "teamCall", "underChoices", "underSelect", "teamItem", "answersHere", "isTalkItem", "inboxTalk", "cardFor", "inInbox", "heldLine", "heldBack", "isUnblockAsk", "teamControls", "inboxControls", "inboxPlace", "inboxBusy", "boxOf", "boxHolds", "takenNote",
                  "cardTeamButtons", "sendForm", "receiversButton", "sendButton", "myId", "andWords", "namesOf", "reaches", "waitChoice", "sentWords", "memberName", "isNoteAnswer", "replyKeys", "moveForm", "hasNumber", "cardLabel", "telling", "pressId", "openPanel", "closePanel", "focusFirst"]
         return self.page_helpers(page) + "\n".join(test_board.page_function(name, page) for name in names) + """
 FakeNode.prototype.addEventListener = function (type, handler) { (this.on = this.on || {})[type] = handler; };
@@ -946,7 +946,7 @@ window.board = { team: {}, moveUnder: async (card, parent) => { calls.push(["mov
 for (const action of ["take", "reply", "done", "send"]) window.board.team[action] = async ({ clientId, ...body }) => { calls.push([action, body]); return {}; };
 const sendingTo = {}, movingUnder = {}, movingArea = {};
 panel = null;
-const pickers = {}, WAIT_NAMES_MAX = 4;
+const pickers = {}, adding = {}, WAIT_NAMES_MAX = 4;
 let picking = null;
 document.getElementById = () => null;
 const repliedLine = () => null, showTaken = () => {};
@@ -991,7 +991,7 @@ const item = (s, extra) => Object.assign({ id: s.id, stream: s.id, askedBy: "tea
         self.assertEqual(result["line"], "From Alice to you, Cara. Alice waits for your answer.")
         # Under: not under a card, or one of the person's open numbered cards; never the note itself, a done card or another note.
         self.assertEqual(result["under"], ["", "w3"])
-        self.assertEqual((result["fyi"], result["answers"], result["closed"]), (["Read", "Make it a card"], ["Got it"], []))
+        self.assertEqual((result["fyi"], result["answers"], result["closed"]), (["Read", "Make it a card"], ["Read"], []))
         self.assertEqual(result["calls"], [["take", {"card": "note-n1", "under": "w3"}], ["done", {"card": "note-n2"}]])
         self.assertIn("Done, tell Alice...", result["taken"])  # asks what to tell her
         self.assertEqual(result["whoNames"], ["Alice", "Claude", "You", "Teammate"])

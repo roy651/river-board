@@ -61,17 +61,14 @@ type(box(id), "On my way"); key(box(id), "Enter"); await wait(30); finish(Object
         self.assertEqual(result["lines"], ["Waits on Bob and Cara: no replies so far, Bob marked it as done without a reply.", "Alice replied, Bob marked it as done without a reply, Cara not yet.",
                                            "Waits on 6 people: 1 of 6 replied, 1 marked it as done without a reply."])
 
-    def test_a_further_word_on_a_note_that_waits_can_be_just_so_you_know(self):
-        """The choice stood above the box only once an answer was there, so that a further word before it always asked for an answer."""
-        script = """
-await open("w1"); button(byId("head-w1"), "Write again").click(); await wait(20); const picks = () => [...bar("w1").querySelectorAll('.waitchoice [type="radio"]')], result = { shown: picks().map(r => r.checked) };
-if (%s) picks()[1].click(); type(box("w1"), "The file is in the shop"); go("w1").click(); await wait(30); finish(Object.assign(result, { sent: sent() }));
-"""
-        for tell in (False, True):
-            with self.subTest(tell=tell):
-                result = self.look(self.board([card("w1", 1, "idle")], [wait("w1", ALICE)]), script % str(tell).lower())
-                self.assertEqual(result["shown"], [True, False])
-                self.assertEqual(result["sent"], [["writeBack", {"card": "w1", "item": "reply-n-w1", "text": "The file is in the shop", "waits": not tell, "to": ["alice"], "seen": []}]])
+    def test_a_further_word_on_a_note_that_waits_asks_nothing(self):
+        """Since 0.62.0 there is no choice for a further word: the conversation goes on, and the first note waits as before."""
+        result = self.look(self.board([card("w1", 1, "idle")], [wait("w1", ALICE)]), """
+await open("w1"); choose("w1", "Alice"); await wait(20); const result = { choice: !!bar("w1").querySelector(".waitchoice"), again: buttons(byId("head-w1")) }; type(box("w1"), "The file is in the shop"); go("w1").click(); await wait(30);
+finish(Object.assign(result, { sent: sent() }));
+""")
+        self.assertEqual((result["choice"], [label for label in result["again"] if "again" in label]), (False, []))
+        self.assertEqual(result["sent"], [["writeBack", {"card": "w1", "item": "reply-n-w1", "text": "The file is in the shop", "to": ["alice"], "seen": []}]])
 
 
 class NoteDoneTest(NotesCase):
@@ -87,7 +84,7 @@ class NoteDoneTest(NotesCase):
         self.assertEqual((waiting(), in_digest()), (0, set()))
         self.until(lambda: self.wait(note)["status"] == "open")
         self.assertEqual((self.wait(note)["title"], self.wait(note).get("blocks"), self.shown()), (CLOSED, None, "you"))
-        self.team(self.alice, "done", card="w12", item="reply-" + note)  # That is all
+        self.team(self.alice, "done", card="w12", item="reply-" + note)  # Read
         self.assertEqual((self.wait(note)["status"], self.shown()), ("closed", "idle"))
 
     def test_with_several_receivers_it_ends_only_this_ones_part(self):
@@ -98,31 +95,20 @@ class NoteDoneTest(NotesCase):
         self.until(lambda: self.wait(note)["note"]["status"]["blake"]["done"])
         self.assertEqual((self.wait(note)["status"], self.shown(), cara.card("note-" + note)["state"]), ("waiting", "parked", "incoming"))
         self.team(cara, "done", card="note-" + note, text="It works.")
-        self.assertEqual(self.answered(note)["title"], "Cara answered")
+        self.assertEqual(self.answered(note)["title"], "New from Cara")
 
-    def test_closing_the_first_of_two_notes_leaves_the_wait_for_the_second(self):
+    def test_a_note_closed_after_a_further_word_ends_the_wait_and_says_that_both_were_read(self):
         blake = self.joined("Blake")
         first = self.ask("blake")
-        again = lambda text: self.team(self.alice, "writeback", card="w12", item="reply-" + first, text=text, waits=True, seen=[], to=["blake"])["note"]
-        for turn in (1, 2):
-            with self.subTest(turn=turn):
-                older, newer = first if turn == 1 else newer, again("And on the phone?")
-                self.arrived(blake, older), self.arrived(blake, newer)
-                self.until(lambda: not self.wait(first)["note"].get("onItsWay"))
-                self.team(blake, "done", card="note-" + older)
-                self.until(lambda: self.lines().count("Done") == turn)
-                self.assertEqual((self.wait(first)["status"], self.wait(first)["note"]["status"]["blake"]["done"], self.shown()), ("waiting", False, "parked"))
-        self.team(blake, "done", card="note-" + newer)
+        self.arrived(blake, first)
+        again = self.team(self.alice, "writeback", card="w12", item="reply-" + first, text="And on the phone?", seen=[], to=["blake"])["note"]
+        self.assertEqual((self.wait(first)["status"], self.shown()), ("waiting", "parked"))
+        self.until(lambda: "reply-" + first in blake.docs("items"))
+        self.team(blake, "done", card="note-" + first, seen=[reply["id"] for reply in blake.docs("items")["reply-" + first]["data"]["replies"]])
+        self.assertEqual((blake.card("note-" + first)["state"], {doc["data"]["status"] for doc in blake.docs("items").values()}), ("done", {"closed"}))
         self.until(lambda: self.wait(first)["status"] == "open")
         self.assertEqual(self.wait(first)["title"], CLOSED)
-
-    def test_a_further_word_just_so_you_know_asks_for_no_answer(self):
-        blake = self.joined("Blake")
-        note = self.ask("blake")
-        again = self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="The file is in the shop", waits=False, seen=[], to=["blake"])["note"]
-        self.arrived(blake, again)
-        self.assertIs(blake.docs("items")["note-" + again]["data"]["fyi"], True)
-        self.assertEqual(self.wait(note)["status"], "closed")
+        self.until(lambda: list(self.docs(self.alice, "talk")["reply-" + again].get("readBy") or {}) == ["blake"])
 
 
 class NoteDoneOlderTest(NotesCase):

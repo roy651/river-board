@@ -32,7 +32,7 @@ class Base(test_notes_0430.NotesTest):
         return answer
 
     def send(self, member, to="bob", text="The release is out.\nIt has the fix.", **body):
-        return self.call(member, "send", to=[to], text=text, **body)["note"]
+        return self.call(member, "send", to=[to], text=text, first=True, **body)["note"]
 
     def sent_before(self, member, **body):
         """A note from no card with the card that a board before 0.55.0 made for it."""
@@ -83,7 +83,7 @@ class ChoiceTest(Base):
         for n, state in enumerate(("idle", "running", "parked"), 1):
             extra = {"waitingOn": "a run", "due": "2099-01-01T00:00:00Z", "atDue": "check"} if state == "parked" else {}
             self.put(alice, "w" + str(n), no=n, title="Card " + state, state=state, **extra)
-        for n, after in enumerate(("you", "running", "parked"), 1):
+        for n, after in enumerate(("idle", "running", "parked"), 1):
             card = "w" + str(n)
             note = self.send(alice, card=card, text="Out: " + str(n) + "\nMore.", **FYI)
             self.assertIsNone(alice.card("track-" + note))
@@ -91,11 +91,11 @@ class ChoiceTest(Base):
             self.assertIs(bob.card(received)["team"]["fyi"], True)
             self.call(bob, "reply", card=received, text="Thanks!\nWhich branch?")
             item = self.opened(alice, "reply-" + note)
-            self.assertEqual((item["stream"], item["title"], item["by"]["name"], item["blocks"]), (card, "Bob replied", "Bob", [{"t": "p", "v": "Thanks!\nWhich branch?"}]))
-            self.assertEqual(alice.card(card)["state"], after)  # a card that runs or waits for something else goes on doing so
+            self.assertEqual((item["stream"], item["title"], item["by"]["name"], item["blocks"]), (card, "New from Bob", "Bob", [{"t": "p", "v": "Thanks!\nWhich branch?"}]))
+            self.assertEqual(alice.card(card)["state"], after)  # each goes on with what it does: its open item alone brings it under You
             self.assertEqual([line["text"] for line in self.talk(alice, card, who="team")], ["Thanks!\nWhich branch?"])
             self.call(alice, "done", card=card, item="reply-" + note)
-            self.assertEqual((alice.card(card)["state"], self.item(alice, "reply-" + note)["status"]), ({"you": "idle"}.get(after, after), "closed"))
+            self.assertEqual((alice.card(card)["state"], self.item(alice, "reply-" + note)["status"]), (after, "closed"))
         self.assertEqual(self.incoming(alice), {})
 
     def test_an_answer_to_a_note_with_no_card_any_more_gets_its_own(self):
@@ -105,8 +105,8 @@ class ChoiceTest(Base):
         self.put(alice, "w1", no=1, title="Release", state="done")
         for sent, words in ((note, "Late answer"), (loose, "To nobody's card")):
             self.call(bob, "reply", card=self.arrives(bob, sent), text=words)
-        self.assertTrue(wait_until(lambda: len(self.incoming(alice)) == 2, 20))
-        self.assertEqual(alice.card("w1")["state"], "done")
+        self.assertTrue(wait_until(lambda: len(self.incoming(alice)) == 1, 20))
+        self.assertEqual((self.opened(alice, "reply-" + note)["stream"], alice.card("w1")["state"]), ("w1", "you"))  # since 0.62.0 the finished card comes back
         said = json.dumps(alice.docs("items"))
         self.assertIn("Late answer", said)
         self.assertIn("To nobody's card", said)
@@ -127,7 +127,7 @@ class ChoiceTest(Base):
         # A hub of 0.45.0 names the note: two of one first line are told apart.
         self.call(bob, "reply", card=self.arrives(bob, second), text="To the second")
         self.assertEqual(self.opened(alice, "reply-" + second)["stream"], "w2")
-        self.assertEqual([alice.card(card)["state"] for card in ("w1", "w2")], ["idle", "you"])
+        self.assertEqual([alice.card(card)["state"] for card in ("w1", "w2")], ["idle", "idle"])
         # An older board names it by the first line. Two cards sent one: no guess.
         note = self.older_answer(bob, "alice", "Hi,", "Which one?", "olderanswer1")
         self.assertIn("Which one?", self.item(alice, self.arrives(alice, note))["blocks"][0]["v"])
@@ -174,7 +174,7 @@ class ChoiceTest(Base):
                 item = self.item(alice, item_id)
                 self.assertEqual((item["status"], item["blocks"], item["replies"][0]["text"]), ("open", [{"t": "p", "v": "STOP the deploy"}], "STOP the deploy"))
                 self.assertNotIn("2 replies", item["title"])
-                self.assertTrue(alice.card(body["card"])["state"] not in ("done", "blocked", "idle") or item_id == "reply-" + awaited)  # a card that waits stands under You for its open ask alone
+                self.assertTrue(alice.card(body["card"])["state"] not in ("done", "blocked", "idle") or item_id in ("reply-" + awaited, "reply-" + told))  # a card of the person's own stands under You for its open ask alone
                 self.call(alice, "done", seen=[item["replies"][0]["id"]], **body)
                 self.assertEqual(self.item(alice, item_id)["status"], "closed")
         self.assertEqual(alice.card("w1")["state"], "idle")
@@ -223,14 +223,16 @@ class ChoiceTest(Base):
             self.call(bob, "done", card=taken, **({"item": "reply-" + note} if press else {}))
             self.assertEqual((self.item(bob, "reply-" + note)["status"], bob.card(taken)["state"]), ("closed", "idle"))
             self.refused(bob, "/api/team/done", {"card": taken, "item": "reply-" + note}, 409)  # a second press finishes nothing
-        self.assertEqual([e for e in self.sent_events("alice") if e["type"] == "status" and e["status"] == "done"], [])
+        # She hears that her answers were read, and nothing about her note.
+        finished = lambda: [e for e in self.sent_events("alice") if e["type"] == "status" and e["status"] == "done" and "note-" + e["noteId"] == taken]
+        self.assertEqual(finished(), [])
         # Finishing the note with an answer still open there: the page's own question, or words, always finish it.
         note = self.send(bob, to="alice", card=taken, text="Told again", **FYI)
         self.call(alice, "reply", card=self.arrives(alice, note), text="three")
         self.opened(bob, "reply-" + note)
         self.call(bob, "done", card=taken, tell=True)
         self.assertEqual(bob.card(taken)["state"], "done")
-        self.assertTrue(wait_until(lambda: any(e["type"] == "status" and e["status"] == "done" for e in self.sent_events("alice")), 10))
+        self.assertTrue(wait_until(finished, 10))
 
     def test_a_teammates_answer_is_the_persons_alone(self):
         alice, bob = self.pair()
@@ -302,7 +304,7 @@ class RepliesTest(Base):
         self.call(bob, "reply", card=received, text="dfdffd")
         self.assertTrue(wait_until(lambda: len(self.item(alice, "track-" + note).get("replies", [])) == 2, 20))
         item = self.item(alice, "track-" + note)
-        self.assertEqual((item["title"], item["n"]), ("2 replies from Bob", 1))
+        self.assertEqual((item["title"], item["n"]), ("New from Bob", 1))
         self.assertEqual([block["v"] for block in item["blocks"] if block["t"] == "p"], ["test", "dfdffd"])
         self.assertRegex(item["blocks"][0]["v"], r"^Bob, \d\d-\d\d \d\d:\d\d UTC$")
         self.assertIsNone(item["passedOn"])
@@ -326,7 +328,7 @@ class RepliesTest(Base):
         old = {"status": "open", "by": {"id": "bob", "name": "Bob"}, "title": "Bob replied", "at": "2026-12-22T10:00:00.000Z", "blocks": [{"t": "p", "v": "from 0.44.0"}]}
         new = {"by": {"id": "cara", "name": "Cara"}, "at": "2026-12-23T11:30:00.000Z", "text": "from today", "title": "Cara replied"}
         shown = board_notes.showing(board_notes.replies_of(old) + [new])
-        self.assertEqual((shown["title"], [block["v"] for block in shown["blocks"]]), ("2 replies from Bob and Cara", ["Bob, 12-22 10:00 UTC", "from 0.44.0", "Cara, 12-23 11:30 UTC", "from today"]))
+        self.assertEqual((shown["title"], [block["v"] for block in shown["blocks"]]), ("New from Bob and Cara", ["Bob, 12-22 10:00 UTC", "from 0.44.0", "Cara, 12-23 11:30 UTC", "from today"]))
         self.assertEqual((board_notes.replies_of(dict(old, status="closed")), board_notes.replies_of(None)), ([], []))
         self.assertEqual(board_notes.showing(board_notes.replies_of(old))["title"], "Bob replied")
         self.assertEqual([len(board_notes.not_shown(old, seen)) for seen in (["2026-12-22T10:00:00.000Z bob"], ["another"])], [0, 1])

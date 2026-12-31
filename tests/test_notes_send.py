@@ -136,8 +136,10 @@ class SendTest(test_notes_0430.NotesTest):
         self.assertEqual((ask("half")["status"], ask("half")["sent"]["to"]), ("open", "Bob"))
         self.press(alice, "plain", to=["bob"])
         self.assertEqual((ask("plain")["status"], ask("plain")["choice"]), ("closed", "Send through the board"))
-        self.assertTrue(wait_until(lambda: len(self.incoming(bob)) == 3, 20))
-        self.assertEqual(len(self.sent_events("bob")), 3)
+        # The second and the third go on in the conversation that the first began: one card for Bob.
+        self.assertTrue(wait_until(lambda: len(self.sent_events("bob")) == 3, 20))
+        self.assertTrue(wait_until(lambda: len(self.talk(bob, "note-" + first["noteId"])) == 3, 20))
+        self.assertEqual(len(self.incoming(bob)), 1)
 
     def test_an_action_that_is_only_a_note_closes_with_it_whatever_its_options(self):
         alice, _, _ = self.three()
@@ -191,9 +193,9 @@ class SendTest(test_notes_0430.NotesTest):
         ask = lambda item_id: alice.docs("items")[item_id]["data"]
         port = self.hub.port
         self.hub.stop()
-        waits = self.press(alice, "wait", to=["bob", "cara"])
-        fyi = self.press(alice, "fyi", to=["bob", "cara"], waits=False)
-        gone = self.press(alice, "gone", to=["cara"], text="For Cara")
+        waits = self.press(alice, "wait", to=["bob", "cara"], first=True)
+        fyi = self.press(alice, "fyi", to=["bob", "cara"], waits=False, first=True)
+        gone = self.press(alice, "gone", to=["cara"], text="For Cara", first=True)
         self.assertEqual(ask("gone")["status"], "closed")
         self.leave(port, "cara")
         self.assertTrue(wait_until(lambda: alice.call("GET", "/api/ping")[1]["team"]["outbox"] == 0, 70))
@@ -275,7 +277,7 @@ result.words = [sentWords({ to: "", by: "self", at: 0 }), sentWords({ to: "Alice
 finish(Object.assign(result, { sends: sends.map(({ draft, keepOpen, ...body }) => body) }));""")
         self.assertEqual((result["two"], result["focus"], result["one"], result["all"]), (["Alice", "Cara"], "to-draft-q", ["Cara"], ["Everyone"]))
         self.assertEqual((result["empty"], result["reload"], result["left"]), ([["Cara", "Alice"], True, True], [["Cara", "Alice"], False, False], ["Alice"]))
-        self.assertEqual(result["sends"], [{"item": "q", "to": ["cara", "alice"], "text": "My words", "how": "board", "waits": True}, {"item": "strange", "to": [], "text": NOTE, "how": "self", "waits": True}])
+        self.assertEqual(result["sends"], [{"item": "q", "to": ["cara", "alice"], "text": "My words", "how": "board", "waits": True, "first": True}, {"item": "strange", "to": [], "text": NOTE, "how": "self", "waits": True}])
         self.assertEqual((result["copy"], result["still"], [c[1] for c in result["calls"] if c[0] == "copied"]), ("Copied", True, [NOTE, NOTE]))
         self.assertEqual((result["words"][0].startswith("You send it yourself, since "), result["words"][1][:20]), (True, "Sent to Alice, Cara "))
 

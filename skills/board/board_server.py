@@ -137,7 +137,7 @@ STAND_IN = """
 
   // What a person's press waits for ends after WAIT_MS without an answer, so that their button comes back. A press has an id,
   // so the same one again writes nothing twice. Explain, and what asks the hub first, may take longer.
-  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "close", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/takeandsend", "team/done", "team/writeback", "team/passon", "shared/list", "shared/read", "shared/mark", "shared/line", "shared/ask", "shared/putaway"].map(name => "/api/" + name);
+  const WAIT_MS = 20000, SENDS = ["write", "answer", "reopen", "close", "ice", "acquire", "team/send", "team/send-item", "team/reply", "team/take", "team/takeandsend", "team/done", "team/addto", "team/takeback", "team/writeback", "team/passon", "shared/list", "shared/read", "shared/mark", "shared/line", "shared/ask", "shared/putaway"].map(name => "/api/" + name);
   async function ask(path, options) {
     if (!SENDS.includes(path) && !path.startsWith("/api/docs/")) return fetch(path, options);
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), WAIT_MS);
@@ -308,6 +308,9 @@ STAND_IN = """
       // The same, and the card's agent gets the person's words with that press: {card, under or area or session, text, files, withNote, clientId}.
       takeAndSend: (body) => call("POST", "/api/team/takeandsend", Object.assign({ page: true }, body)),
       done: (body) => call("POST", "/api/team/done", body),
+      // A note in the inbox goes to one of the person's cards, {card, to}, and is taken back from there, {card, item}, while nothing was done with it.
+      addTo: (body) => call("POST", "/api/team/addto", Object.assign({ page: true }, body)),
+      takeBack: (body) => call("POST", "/api/team/takeback", Object.assign({ page: true }, body)),
       // Team phase 2: the answer to the sharing question and the admin's default. Teammates' shared cards come from
       // the board's team cache (phase 3), each answer with fetchedAt and hubOk.
       share: (body) => call("POST", "/api/team/share", Object.assign({ page: true }, body)),
@@ -1172,6 +1175,9 @@ class Store:
         # `doneBy` says that the person marked the card done (board_close.py), until it is open again, by whatever write.
         if collection == "streams" and not restore and data.get("state") != "done":
             data = {key: value for key, value in data.items() if key not in ("doneBy", "doneAt")}
+        # `goesBackTo` says what a card was before a colleague's words brought it back (board_conversations.raised), until it is anything but the person's move.
+        if collection == "streams" and not restore and "goesBackTo" in data and (data.get("state") != "you" or data.get("archived")):
+            data = {key: value for key, value in data.items() if key != "goesBackTo"}
         # Only an archived card is on ice. One that comes back to the board, by whatever write, is off it, so that a later
         # archiving puts it in the archive, also when an older board brought it back and left the field.
         if collection == "streams" and not restore and "onIce" in data:
@@ -2075,6 +2081,10 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("page") is not True and self.headers.get("Origin") is None:
                 raise Refused(403, "only the person passes a teammate's words on to an agent, on the board's page")
             return team.pass_on(body) if action == "passon" else board_team.files_tried(lambda: team.take_and_send(body))
+        if action in ("addto", "takeback"):
+            if body.get("page") is not True or self.headers.get("Origin") is None:
+                raise Refused(403, "only the person adds a note to a card, on the board's page")
+            return board_team.files_tried(lambda: team.talks.add(body) if action == "addto" else team.talks.take_back(body))
         if action in ("send", "reply", "take", "done", "writeback"):  # each writes the outbox first, so nothing is done yet when a file fails
             return board_team.files_tried(lambda: getattr(team, action)(body))
         if action == "share" and body.get("answer") == "choose" and body.get("page") is not True and self.headers.get("Origin") is None:
