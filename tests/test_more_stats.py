@@ -18,7 +18,9 @@ import test_stats  # noqa: E402  (it puts the skill folder on the path; its clas
 from test_board import BoardTest  # noqa: E402
 
 import board  # noqa: E402
+import board_aside  # noqa: E402
 import board_driver  # noqa: E402
+import board_hooks  # noqa: E402
 import board_init  # noqa: E402
 import board_items  # noqa: E402
 import board_server  # noqa: E402
@@ -91,6 +93,17 @@ class BatchCounters(Page):
         self.assertEqual(self.totals("rb.card.mark_read"), {("finished",): 1})
         self.assertEqual(self.totals("rb.ask.closed_unanswered"), {})
 
+    def test_mark_read_on_a_finished_and_a_digest_card_but_no_other(self):
+        self.card("done", 2, state="done")
+        self.card("digest", 3)
+        self.write({"op": "set", "collection": "items", "doc_id": "r", "data": board_items.read_ask("digest", "2026-12-30T07:00:00Z")})
+        self.card("working", 4)
+        self.write({"op": "set", "collection": "items", "doc_id": "old",
+                    "data": dict(board_items.finish_ask("working", "x", "2026-12-30T07:00:00Z"), status="closed")})
+        for card_id in ("w1", "done", "digest", "working"):
+            self.put("reads", card_id, at="2026-12-31T07:00:00Z")
+        self.assertEqual(self.totals("rb.card.mark_read"), {("finished",): 1, ("digest",): 1})
+
     def test_an_ask_closed_without_a_reply(self):
         self.ask("a", kind="decision")
         self.write({"op": "update", "collection": "items", "doc_id": "a", "data": {"status": "closed"}}, page=False)
@@ -159,8 +172,40 @@ class TeamCounters(Page):
 class HookCounters(Page):
     SID = "0a1b2c3d-1111-2222-3333-444455556666"
 
-    def seen(self, event):
-        self.assertEqual(self.post("/api/seen", {"sid": self.SID, "event": event, "agent": "bob"})[0], 200)
+    def seen(self, event, **more):
+        self.assertEqual(self.post("/api/seen", dict({"sid": self.SID, "event": event, "agent": "bob"}, **more))[0], 200)
+
+    def test_an_agent_counts_once_a_day_from_its_hooks(self):
+        self.seen("start")
+        self.seen("prompt")
+        self.seen("stop")
+        self.assertEqual(self.post("/api/seen", {"sid": self.SID[::-1].replace("-", "")[:8] + self.SID[8:], "event": "start", "agent": "claude"})[0], 200)
+        self.assertEqual(self.totals("rb.snap.agents_used"), {("bob",): 1, ("claude",): 1})
+
+    def test_a_stop_of_a_continued_turn_is_not_a_second_turn(self):
+        self.seen("prompt")
+        self.seen("stop")
+        self.seen("stop", continued=True)
+        self.assertEqual(self.totals("rb.model.turns"), {("bob",): 1})
+
+    def test_the_hook_says_when_a_stop_is_continued(self):
+        with mock.patch.object(board, "request") as request:
+            for hook in ({}, {"stop_hook_active": True}, {"continuation_active": True}):
+                board_hooks.seen({}, self.SID, "stop", self.project, None, again=board_hooks.continued(hook))
+        self.assertEqual([call.args[3].get("continued") for call in request.call_args_list], [None, True, True])
+
+    def test_no_busy_time_for_a_turn_that_broke_off(self):
+        self.seen("start")
+        self.seen("prompt")
+        self.store.prompted[self.SID] -= board_stats.MOST_BUSY_SECONDS + 1  # as after Esc: a later turn's stop
+        self.seen("stop")
+        self.seen("prompt")
+        now = datetime.now(timezone.utc).isoformat()
+        with mock.patch.object(board_server.board_stops, "take_in", return_value=[{"sid": self.SID, "agent": "claude", "error": "server_error", "at": now}]):
+            self.store.take_stops()
+        self.seen("stop")
+        self.assertEqual(self.totals("rb.model.turns"), {("bob",): 2})
+        self.assertEqual(self.totals("rb.model.busy_seconds"), {})
 
     def test_a_prompt_and_its_stop(self):
         self.seen("prompt")
@@ -181,7 +226,8 @@ class HookCounters(Page):
         self.card("w1", 1)
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         self.put("talk", "t1", stream="w1", who="claude", kind="update", text="x", at=now, sid=self.SID, sidAt=now)
-        self.assertTrue(board_server.keep_turn(self.store, {"sid": self.SID, "start": "2020-01-01T00:00:00Z", "text": "words"})["kept"])
+        for _ in range(2):  # the second time as after a Stop hook that made the turn go on
+            self.assertTrue(board_server.keep_turn(self.store, {"sid": self.SID, "start": "2020-01-01T00:00:00Z", "text": "words"})["kept"])
         with mock.patch.object(board_server.board_stops, "take_in", return_value=[{"sid": self.SID, "agent": "claude", "error": "rate_limit", "at": now}]):
             self.store.take_stops()
         self.assertEqual(self.totals("rb.model.turns_with_board_lines"), {("bob",): 1})
@@ -201,6 +247,7 @@ class HookCounters(Page):
         self.card("w1", 1, state="running", owner="other")
         self.store.waiter_heard["other"] = "2020-01-01T00:00:00Z"
         board_server.count_minute(self.store)
+        board_stats.day_values.clear()  # as in a server that started again
         board_server.count_minute(self.store)
         self.assertEqual(self.totals("rb.health.not_listening"), {(): 1})
 
@@ -224,6 +271,39 @@ class DriverCounters(Page):
         with mock.patch("board_allow.note_yes"), mock.patch("board_allow.note_no"):
             board_driver.Session.pass_answers(session, turn)
         self.assertEqual(self.totals("rb.model.driven_tool_calls"), {("bob",): 1})
+        self.assertEqual(self.totals("rb.ask.permission"), {("allowed",): 1, ("refused",): 1})
+
+    def test_a_turn_the_board_runs_is_counted_at_its_start_and_its_end(self):
+        self.ask("a", status="answered", reply="Yes")
+        item = dict(self.store.get("items", "a")["data"], id="a")
+        session = self.session()
+        session.sid, session.tries_anyway, session.adapter.DRIVE_ENDS_WITH_TURN = "sid", False, False
+        session.name, session.adapter.SHORT_NAME = "bob", "Bob"
+        session.driver.conversation.return_value = (None, str(self.project))
+
+        def follow(turn):
+            board_driver.Session.begin(session, turn)
+            turn.over = turn.whole = True
+        session.follow.side_effect = follow
+        with mock.patch("board_hooks.read_handed", return_value={"sid": [board_hooks.reply_key(item)]}), mock.patch("board_aside.take_up"), \
+                mock.patch("board_allow.turn_is_over"):
+            board_driver.Session.turn(session, [({"id": "w1"}, item)], None)
+        self.assertEqual(self.totals("rb.model.driven_turns"), {("bob", "started"): 1, ("bob", "ended"): 1})
+        self.assertEqual(self.totals("rb.snap.agents_used"), {("bob",): 1})
+
+    def test_the_answer_to_a_permission_ask_set_aside(self):
+        session = mock.Mock(store=self.store)
+        session.name = "bob"
+        session.driver.kept = {"tell": {}, "aside": {}}
+        kept = {"request": {"method": "session/request_permission"}, "call": {}, "card": "w1", "replies": [], "state": "idle"}
+        for item_id, choice in (("yes", "Allow"), ("no", "Deny")):
+            self.ask(item_id, options=["Allow", "Deny"], status="answered", choice=choice)
+            data = dict(self.store.get("items", item_id)["data"])
+            turn = mock.Mock(resumed=(item_id, kept, data), resumed_with=[], told=[], given=[], tokens=0, replies=[])
+            with mock.patch("board_close.heard"), mock.patch("board_aside.is_answer", return_value=True), mock.patch("board_aside.signature"), \
+                    mock.patch("board_aside.option_of"), mock.patch("board_aside.open_replies", return_value=[]), \
+                    mock.patch("board_aside.made_again", return_value=mock.Mock(runs=("Allow",))), mock.patch("board_allow.note_yes"), mock.patch("board_allow.note_no"):
+                board_aside.take_up(session, turn, [])
         self.assertEqual(self.totals("rb.ask.permission"), {("allowed",): 1, ("refused",): 1})
 
     def test_how_a_turn_came_out(self):
@@ -324,6 +404,17 @@ class Snapshot(Page):
         self.assertEqual(self.totals("rb.snap.team_presence"), {("away",): 4, ("online",): 1})
         self.assertEqual(self.totals("rb.snap.team_roles"), {("admins",): 1, ("members",): 4})
         self.assertEqual(self.totals("rb.snap.team_timezones"), {("2",): 1})
+
+    def test_the_meters_are_on_only_with_a_recent_file(self):
+        (self.board_dir / "meters").mkdir()
+        meters = self.board_dir / "meters" / "a.json"
+        meters.write_text(json.dumps({"at": "2020-01-01T00:00:00Z"}))
+        self.take()
+        meters.write_text(json.dumps({"at": datetime.now(timezone.utc).isoformat()}))
+        with mock.patch.object(board_stats, "today", return_value="2099-01-02"):
+            self.take()
+            self.assertEqual(self.totals("rb.snap.features_on")[("meters", "on")], 1)
+        self.assertEqual(self.totals("rb.snap.features_on")[("meters", "off")], 1)
 
     def test_a_failed_snapshot_leaves_no_marker(self):
         with mock.patch.object(board_stats, "snapshot_counts", side_effect=ValueError("no")):

@@ -12,6 +12,7 @@ RIVER_BOARD_TELEMETRY=off or DO_NOT_TRACK=1 nothing is counted.
 import json
 import os
 import sys
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -82,6 +83,8 @@ PYTHONS = ("3.10", "3.11", "3.12", "3.13", "3.14", "other")
 PRESENCES = ("online", "idle", "away")
 TEAM_ROLES = ("admins", "managers", "members")
 TEAM_MIN = 5  # a smaller team's figures could be read back to its people
+METERS_FRESH_SECONDS = 7 * 86400  # meter files stay after `meters-setup --undo`: older ones do not mean the meters are on
+MOST_BUSY_SECONDS = 4 * 3600      # a longer time from a prompt to its stop is a turn broken off without one, such as by Esc
 
 # Every stat there is: its attributes and the values each may have. A new stat is one line here.
 STATS = {
@@ -233,8 +236,9 @@ def on_off(value):
 
 # What the person did, seen in a written batch of the page or the phone page.
 
-def page_batch(changes):
-    """(stat, attrs) of each thing the person did in one batch. `changes`: (collection, id, data before or None, data after or None)."""
+def page_batch(changes, cards=None, items=()):
+    """(stat, attrs) of each thing the person did in one batch. `changes`: (collection, id, data before or None, data after or None).
+    `cards`, by id, and `items`: the board's, to tell what kind of card was marked read."""
     scheduled = any(collection == "streams" and before and isinstance(before.get("repeat"), dict) for collection, _, before, _ in changes)
     found = []
     for collection, doc_id, before, after in changes:
@@ -244,9 +248,22 @@ def page_batch(changes):
             found += card_changes(before, after)
         elif collection == "items" and after is not None:
             found += item_changes(before, after, scheduled)
+        elif collection == "reads" and after is not None:  # "Mark read" on a card's Summary tab
+            found += read_changes((cards or {}).get(doc_id), [item for item in items if item.get("stream") == doc_id])
         elif collection == "pins" and (before is None) != (after is None):
             found.append(("rb.card.pins", {"action": "pin" if before is None else "unpin"}))
     return found
+
+
+def read_changes(card, items):
+    """A finished or a digest card marked read. Another card's news is not counted."""
+    if card is None:
+        return []
+    asks = [item for item in items if board_items.is_read_ask(item)]
+    if "run" in card or any(not board_items.is_finish_ask(item) for item in asks):  # a read digest is done too: tell it first
+        return [("rb.card.mark_read", {"card": "digest"})]
+    finished = card.get("state") == "done" or card.get("archived") or any(item.get("status") == "open" for item in asks)
+    return [("rb.card.mark_read", {"card": "finished"})] if finished else []
 
 
 def meta_changes(doc_id, before, after):
@@ -365,16 +382,39 @@ def append(path, line):
         board_platform.unlock(lock)
 
 
+day_values_lock = threading.Lock()
+day_values = {}  # board folder -> (day, {(stat, attributes): total}), for the two functions below: the day file is read once a day
+
+
+def values_of_today(board_dir):
+    """The caller holds day_values_lock."""
+    day, held = today(), day_values.get(str(board_dir))
+    if held is None or held[0] != day:
+        held = day_values[str(board_dir)] = day, {(total["stat"], tuple(sorted(total["attrs"].items()))): total["value"] for total in day_totals(board_dir, day)}
+    return held[1]
+
+
 def count_once_a_day(board_dir, stat, **attrs):
-    if not any(total["stat"] == stat for total in day_totals(board_dir, today())):
-        count(board_dir, stat, **attrs)
+    """Counts a stat with these attributes, unless it was counted today."""
+    if switched_off():
+        return
+    with day_values_lock:
+        values, key = values_of_today(board_dir), (stat, tuple(sorted(attrs.items())))
+        if key not in values:
+            values[key] = 1
+            count(board_dir, stat, **attrs)
 
 
 def count_day_maximum(board_dir, stat, value):
-    """Keeps today's total of a stat at the largest value seen: adds only what is above it."""
-    total = sum(entry["value"] for entry in day_totals(board_dir, today()) if entry["stat"] == stat)
-    if value > total:
-        count(board_dir, stat, value - total)
+    """Keeps today's total of a stat without attributes at the largest value seen: adds only what is above it."""
+    if switched_off():
+        return
+    with day_values_lock:
+        values = values_of_today(board_dir)
+        total = values.get((stat, ()), 0)
+        if value > total:
+            values[stat, ()] = value
+            count(board_dir, stat, value - total)
 
 
 def note_version(board_dir, version):
@@ -457,12 +497,6 @@ def feature_states(cards, meta, meters, team):
     return [("rb.snap.features_on", 1, {"feature": feature, "value": "on" if on[feature] else "off"}) for feature in FEATURES]
 
 
-def agents_seen(seen, day):
-    """The agents one of whose conversations had a hook that day (hooks_seen.json)."""
-    return sorted({agent_name(entry.get("agent")) for entry in seen.values()
-                   if any(str(entry.get(event) or "").startswith(day) for event in ("start", "stop", "prompt"))})
-
-
 def team_counts(members):
     """Nothing for a team of fewer than TEAM_MIN members, or with no roster."""
     if not members or len(members) < TEAM_MIN:
@@ -483,8 +517,14 @@ def version_counts():
     return [("rb.snap.version", 1, {"os": family, "python": python if python in PYTHONS else "other"})]
 
 
-def snapshot_counts(now, docs, seen, sessions, tabs, boards, meters, team, members):
-    """(stat, n, attrs) of how the board stands. `docs`: the store's streams, items, talk and meta by id; `seen`: the hook sightings;
+def meters_on(at, now):
+    """Whether the newest meter file, written `at`, is recent enough for the meters to count as on."""
+    age = seconds_since(at, now)
+    return age is not None and age < METERS_FRESH_SECONDS
+
+
+def snapshot_counts(now, docs, sessions, tabs, boards, meters, team, members):
+    """(stat, n, attrs) of how the board stands. `docs`: the store's streams, items, talk and meta by id;
     `sessions`: (agent, listening) of each session; `boards`: boards_on_machine; `members`: the team's roster, or None."""
     cards = [doc["data"] for doc in docs["streams"].values()]
     found = card_counts(cards) + ask_counts([doc["data"] for doc in docs["items"].values()], now)
@@ -495,7 +535,6 @@ def snapshot_counts(now, docs, seen, sessions, tabs, boards, meters, team, membe
     found.append(("rb.snap.tabs", 1, {"size": bucket(tabs, (1, 3, 6), TAB_SIZES)}))
     found += [("rb.snap.boards_on_machine", 1, {"which": which, "size": bucket(n, (2, 4, 8), BOARD_COUNTS)})
               for which, n in zip(("registered", "running"), boards)]
-    found += [("rb.snap.agents_used", 1, {"agent": name}) for name in agents_seen(seen, now.strftime("%Y-%m-%d"))]
     return found + version_counts() + team_counts(members)
 
 

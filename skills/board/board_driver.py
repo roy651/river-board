@@ -840,6 +840,7 @@ class Session:
         import board_aside
         turn.begun = True
         self.store.tally("rb.model.driven_turns", event="started", agent=board_stats.agent_name(self.adapter.NAME))
+        self.store.tally_agent(self.adapter.NAME)
         self.busy_since = None
         if self.store.usage:
             self.store.usage.turn_began(self.adapter, turn.sid, self.spent)

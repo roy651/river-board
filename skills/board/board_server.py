@@ -719,7 +719,6 @@ class Store:
         self.usage = None           # what the usage panel shows (board_usage.py)
         self.minute_counted = {}    # page id -> time.monotonic() when its last minute of use was counted
         self.prompted = {}          # conversation id -> time.monotonic() of its last typed prompt, until it stops (tally_hook)
-        self.quiet_sessions = set()  # the busy sessions counted as not listening (count_not_listening)
         # True while the team link waits on the hub for something that must not be dropped (a removal, a leave): the
         # server does not exit idle then.
         self.busy = None
@@ -1050,20 +1049,28 @@ class Store:
         with self.lock:
             changes = [(w["collection"], r["id"], held.get((w["collection"], w.get("doc_id"))), (self.docs[w["collection"]].get(r["id"]) or {}).get("data"))
                        for w, r in zip(writes, results) if not r.get("again")]
-        for stat, attrs in board_stats.page_batch(changes):
+            cards = {doc_id: doc["data"] for doc_id, doc in self.docs["streams"].items()}
+            items = [doc["data"] for doc in self.docs["items"].values()]
+        for stat, attrs in board_stats.page_batch(changes, cards, items):
             self.tally(stat, **attrs)
 
-    def tally_hook(self, sid, event):
-        """The turns and typed prompts that the hooks of the conversations tell of, and the seconds from a prompt to its stop."""
+    def tally_agent(self, name):
+        """An agent worked on the board today: counted once a day each."""
+        board_stats.count_once_a_day(self.data_dir.parent, "rb.snap.agents_used", agent=board_stats.agent_name(name))
+
+    def tally_hook(self, sid, event, continued=False):
+        """The turns and typed prompts that the hooks of the conversations tell of, and the seconds from a prompt to its stop. `continued`:
+        a stop of a turn that a Stop hook made go on, which was counted at its first stop."""
         with self.lock:
             name = board_stats.agent_name((self.hooks_seen.get(sid) or {}).get("agent"))
+            self.tally_agent(name)
             if event == "prompt" and not (self.driver and self.driver.turns_now(sid)):  # the board's own turn was not typed
                 self.tally("rb.model.prompts_typed", agent=name)
                 self.prompted[sid] = time.monotonic()
-            elif event == "stop":
+            elif event == "stop" and not continued:
                 self.tally("rb.model.turns", agent=name)
                 began = self.prompted.pop(sid, None)
-                if began is not None:
+                if began is not None and time.monotonic() - began <= board_stats.MOST_BUSY_SECONDS:
                     self.tally("rb.model.busy_seconds", round(time.monotonic() - began), agent=name)
 
     def count_idle_pages(self):
@@ -1080,12 +1087,11 @@ class Store:
             board_stats.count_day_maximum(self.data_dir.parent, "rb.use.pages_max", self.count("page"))
 
     def count_not_listening(self):
-        """Once a minute: a busy session whose waiter is gone, counted once until it listens or is done."""
+        """Once a minute: a busy session whose waiter is gone. Counted once a day for the board, so a restart does not count it again."""
         quiet = board_stats.not_listening(self.busy_sessions(), self.waiting_sessions(), self.driver.driven_names() if self.driver else [],
                                           self.heard(), datetime.now(timezone.utc), board_doctor.BUSY_AWAY)
-        for _ in quiet - self.quiet_sessions:
-            self.tally("rb.health.not_listening")
-        self.quiet_sessions = quiet
+        if quiet:
+            board_stats.count_once_a_day(self.data_dir.parent, "rb.health.not_listening")
 
     def not_answered(self, item_ids):
         """{id: status} of those of these items that stand on the board and are not answered."""
@@ -1352,6 +1358,7 @@ class Store:
         with self.lock:
             changed = False
             for stop in board_stops.take_in(self.data_dir.parent):
+                self.prompted.pop(stop.get("sid"), None)  # the turn ended without a Stop hook: its time is not a turn's
                 entry = self.records.get(stop.get("sid"))
                 if entry is None:
                     continue
@@ -1720,8 +1727,9 @@ def keep_turn(store, body):
                  if doc["data"].get("sid") == sid and begun <= (iso_utc(doc["data"].get("sidAt")) or datetime.min.replace(tzinfo=timezone.utc)) <= now]
         if not lines:
             return {"kept": False}
-        store.tally("rb.model.turns_with_board_lines", agent=board_stats.agent_name((store.hooks_seen.get(sid) or {}).get("agent")))
         doc_id = "turn-" + "".join(c for c in start if c.isdigit())[:14] + "-" + sid[:8]
+        if doc_id not in store.docs["turns"]:  # the same turn is sent again when it goes on after its Stop hook
+            store.tally("rb.model.turns_with_board_lines", agent=board_stats.agent_name((store.hooks_seen.get(sid) or {}).get("agent")))
         others = sorted(other for other in store.docs["turns"] if other != doc_id)
         oldest = others[:max(0, len(others) + 1 - TURNS_KEPT)]
         data = {"sid": sid, "start": start, "end": now.isoformat(timespec="milliseconds").replace("+00:00", "Z"), "text": text, "lines": lines}
@@ -2046,7 +2054,7 @@ class Handler(BaseHTTPRequestHandler):
             # A hook of the plugin ran (board_hooks.py start, prompt, or stop), from `folder`, whose
             # session name is `session`.
             self.server.store.note_hook(body.get("sid"), body.get("event"), body.get("agent"), body.get("folder"), body.get("session"))
-            self.server.store.tally_hook(body.get("sid"), body.get("event"))
+            self.server.store.tally_hook(body.get("sid"), body.get("event"), body.get("continued") is True)
             self.send_json(200, {"noted": True})
         elif url.path == "/api/explain":
             # Runs on this request's own thread for as long as the agent takes; the server answers other
@@ -2689,9 +2697,10 @@ def take_snapshot(store, link):
         sessions = [(row["agent"], row.get("listening")) for row in store.session_rows() if row["latest"] and row["name"]]
         with store.lock:
             docs = {name: dict(store.docs[name]) for name in ("streams", "items", "talk", "meta")}
-            seen, tabs = dict(store.hooks_seen), len(store.tabs())
-        board_stats.snapshot(board_dir, docs=docs, seen=seen, sessions=sessions, tabs=tabs, boards=board_stats.boards_on_machine(registry_dir()),
-                             meters=bool(read_meters(board_dir, None)), team=on_team, members=members)
+            tabs = len(store.tabs())
+        meters = board_stats.meters_on(read_meters(board_dir, None).get("at"), datetime.now(timezone.utc))
+        board_stats.snapshot(board_dir, docs=docs, sessions=sessions, tabs=tabs, boards=board_stats.boards_on_machine(registry_dir()),
+                             meters=meters, team=on_team, members=members)
     except Exception as error:
         print("The daily usage snapshot was not taken: " + repr(error), file=sys.stderr, flush=True)
 

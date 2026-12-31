@@ -336,6 +336,8 @@ def take_up(session, turn, given):
             if same:
                 turn.given.append({"about": signature(one["request"], one["call"]), "call": one["call"] if permission else None, "choice": data.get("choice") or "", "words": words_of(data), "option": option_of(session, one, data), "at": now.get("repliedAt")})
             # Else the person took it back or changed it since the prompt was made: the agent has to ask again.
+            if permission and same:
+                session.store.tally("rb.ask.permission", answer="allowed" if data.get("choice") in made_again(session, one).runs else "refused")
             if permission and same and data.get("choice") in made_again(session, one).runs:
                 board_allow.note_yes(session, one["call"])
             elif permission:
