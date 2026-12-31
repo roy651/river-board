@@ -507,7 +507,7 @@ def teammates_on(store, card_id):
     if came.get("titleBy") or came.get("theirs") and came.get("passedOn"):
         names.append(board_passed.name_of(came.get("by")))
     disc = board_passed.fields_of(card.get("fromDisc"))   # made from a discussion
-    names += [str(one.get("by")) for one in [{"by": disc["titleBy"]}] * bool(disc.get("titleBy")) + (disc.get("said") or []) + (disc.get("links") or []) if not one.get("mine")]
+    names += [str(one.get("by")) for one in ([{"by": disc["titleBy"]}] if disc.get("titleBy") else []) + (disc.get("said") or []) + (disc.get("links") or []) if not one.get("mine")]
     if isinstance(team.get("track"), dict):   # it follows a card of theirs, and says so in its title: "Avery's W12: ..."
         owner = re.match(r"(.{1,60}?)'s ", str(card.get("title") or ""))
         names.append(owner.group(1) if owner else str(team["track"].get("member") or "A teammate"))

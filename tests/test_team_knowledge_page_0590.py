@@ -300,7 +300,7 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
         b.until('document.querySelector("#entryscope-me-disc-%s")' % card)
         self.assertIn("Your item in the workspace “" + self.blake.project.name + "” stays as it is.", self.text(b, ".entrydo"))
         b.click("#entryscope-me-disc-" + card)
-        self.assertIn("It takes the place of your item in the workspace “" + self.blake.project.name + "”.", self.text(b, ".entrydo"))
+        self.assertIn("It replaces your item in the workspace “" + self.blake.project.name + "”.", self.text(b, ".entrydo"))
         b.browser.send("Page.navigate", b.page, url="about:blank")
         self.ask_board(self.blake, "own", name=name, base=self.entry(self.blake, name)["hash"])
         b = self.page(self.blake, "blake")
@@ -348,7 +348,7 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
         b.press("Not for me")
         b.until('discCard("disc-%s").disc.know.status === "aside"' % rule)
         self.assertIsNone(b.run('const n = document.querySelector(\'[id^="tab-t:"] .n\'); return n && n.textContent'))
-        self.assertIn("You can still take it.", self.text(b, "#entrystate-disc-" + rule))
+        self.assertIn("You can still use it.", self.text(b, "#entrystate-disc-" + rule))
 
     def test_a_new_version_shows_what_changed_beside_the_words_one_has(self):
         card = self.shares(**dict(FINDING, text="One.\nTwo.\nThree."))

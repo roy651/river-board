@@ -310,7 +310,7 @@ def digest_blocks(texts, now):
         return []
     lines = [line.strip().lstrip("-*• ").strip() for line in texts[window]["text"].splitlines()]
     source = "Written " + iso(at)[5:16].replace("T", " ") + " UTC, over " + WINDOW_WORDS[window] + ", from " + str(texts[window].get("cards")) + " cards."
-    return [{"t": "h", "v": "Overview", "overview": True}, {"t": "list", "v": [line for line in lines if line], "overview": True},
+    return [{"t": "h", "v": "Overview", "overview": True, "at": iso(at)}, {"t": "list", "v": [line for line in lines if line], "overview": True},
             {"t": "p", "v": source, "overview": True}]
 
 

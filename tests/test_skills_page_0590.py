@@ -86,7 +86,7 @@ knowTyped.new = { title: "T", description: "S", text: "", tags: "", kind: "recip
 const result = {}, replaced = () => !byId("knowReplaces").hidden; await click("knowNew"); await toRest("What it costs."); await inForm("#knowkind-recipe"); await inForm("#knowscope-me"); result.where = where(); result.replaced = [replaced()];
 for (const text of ["It costs $1.", "Give $ARGUMENTS on.", "It costs 1 $."]) { type(byId("knowText"), text); result.replaced.push(replaced()); } type(byId("knowText"), "$1"); byId("knowSkillTick").click(); await wait(40); result.replaced.push(replaced());
 await cancel(); await click("know-help"); await click("knowEdit"); byId("knowSkillTick").click(); await wait(40); result.command = where(); finish(result);""")
-        self.assertIn("~/.claude/skills lies in the git repository " + str(dotfiles) + ", where git sees the copy.", result["where"])
+        self.assertIn("~/.claude/skills is in the git repository " + str(dotfiles) + ", where git sees the copy.", result["where"])
         self.assertEqual(result["replaced"], [False, True, True, False, False])
         self.assertIn("help is a command of your agents, and the skill would take its place. So nothing is written", result["command"])
         self.assertNotIn("The board writes a copy", result["command"])

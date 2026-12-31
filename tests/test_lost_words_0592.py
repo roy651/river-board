@@ -194,8 +194,7 @@ class TypedMeanwhileTest(PageCase):
         self.assertEqual(a.run(self.FOOT), "The discussion is closed with the sentence as you sent it. What you typed since is in the box of its chat.")
 
     def test_in_the_form_of_a_work_card_they_stay(self):
-        gate = "const real = state.db.batch; state.db.batch = async (writes) => { const answer = await real(writes); await new Promise(done => { window.goOn = done; }); return answer; };"
-        for place, slow, press, said in (("a board", gate, "Send to Claude", "Claude has the card as you sent it."), ("the team backlog", SLOW % "put", "Add to the team backlog", "It is in the team backlog, and stands under the summary here.")):
+        for place, slow, press, said in (("a board", SLOW % "work", "Send to Claude", "Claude has the card as you sent it."), ("the team backlog", SLOW % "put", "Add to the team backlog", "It is in the team backlog, and stands under the summary here.")):
             with self.subTest(place):
                 card = self.talk("For " + place)
                 a = self.opens(card)

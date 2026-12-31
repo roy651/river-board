@@ -326,7 +326,7 @@ class CancelTest(PageCase):
     def test_cancel_asks_once_when_something_was_typed_and_keeps_nothing(self):
         result = self.one("""
 await click("knowNew"); await click("knowCancel"); const result = { empty: [dialog.open, sentKnow.length] };
-await click("knowNew"); type(byId("knowSentence"), "Half a sen"); await click("knowCancel"); result.asks = [names(), words("knowDo").includes("Drop what you typed?"), dialog.open]; await click("knowDropYes"); result.double = dialog.open; await click("knowDropNo"); result.on = [names(), val("knowSentence")];
+await click("knowNew"); type(byId("knowSentence"), "Half a sen"); await click("knowCancel"); result.asks = [names(), words("knowDo").includes("Discard what you typed?"), dialog.open]; await click("knowDropYes"); result.double = dialog.open; await click("knowDropNo"); result.on = [names(), val("knowSentence")];
 await escape_(); result.escape = names(); await escape_(); result.twice = [names(), dialog.open]; await cancel(); result.gone = [dialog.open, sessionStorage.getItem(KNOW_TYPED), document.activeElement.id]; await click("knowNew"); result.fresh = val("knowSentence");
 await toRest("Again."); await click("knowkind-rule"); await cancel(); result.sent = sentKnow.map(b => [b.action, b.draft]); finish(result);""")
         self.assertEqual((result["empty"], result["asks"], result["double"], result["on"]), ([False, 0], [["Go on writing", "Discard"], True, True], True, [["Next", "Cancel"], "Half a sen"]))
