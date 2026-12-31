@@ -68,6 +68,7 @@ class PressTest(PeopleCase):
                 self.discussion(self.blake, card, b)
                 b.until(LINES + ".length === 1")
                 self.assertEqual(b.run("return " + LINES), [["Alice", FIRST + " @Blake", "new, names you"]])
+                b.click('#line-disc-%s-1' % card)  # the line in the Inbox takes room above, so the message may stand below the window
                 b.until("!" + TEAM_TAB + '.querySelector(".n")')
 
                 # He answers, and Alice, whose card is open, sees the line as new. It counts as read once she moves.

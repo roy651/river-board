@@ -383,7 +383,7 @@ class TeamTest(unittest.TestCase):
         self.assertEqual([reply["text"] for reply in waits()["replies"]], ["On it", "Fixed two typos"])
         self.assertEqual(alice.call("POST", "/api/team/done", {"card": card_id, "item": sent["waits"], "seen": [reply["id"] for reply in waits()["replies"]]})[0], 200)
         lines = sorted((d["data"] for d in alice.docs("talk").values() if d["data"]["stream"] == card_id and d["data"]["who"] == "team"), key=lambda t: t["at"])
-        self.assertEqual(sorted((t["by"]["name"], t["text"]) for t in lines), [("Bob", "Fixed two typos"), ("Bob", "On it"), ("Bob", "Made it a card")])
+        self.assertEqual(sorted((t["by"]["name"], t["text"]) for t in lines), [("Bob", "Fixed two typos"), ("Bob", "Made it a card"), ("Bob", "On it")])
         # (The person's own lines are checked apart: the hub stamps seconds and this board milliseconds, so a sort within one second is not by time.)
         self.assertEqual({d["data"]["text"] for d in alice.docs("talk").values() if d["data"]["stream"] == card_id and d["data"]["who"] == "you"},
                          {"Sent to bob: Can you check the release notes?\nThey are in docs/.", "Read."})
@@ -451,7 +451,7 @@ class TeamTest(unittest.TestCase):
         others["Cara"].call("POST", "/api/team/reply", {"card": "note-" + note, "text": "Not me this week", "all": True})
         others["Cara"].call("POST", "/api/team/done", {"card": "note-" + note})
         others["Dan"].call("POST", "/api/team/done", {"card": "note-" + note, "text": "Reviewed"})
-        self.assertTrue(wait_until(lambda: alice.card(track)["blocked"] == "Bob: taken, no answer yet\nCara: answered\nDan: answered", 10), alice.card(track)["blocked"])
+        self.assertTrue(wait_until(lambda: alice.card(track)["blocked"] == "Bob: made a card, no answer yet\nCara: answered\nDan: answered", 10), alice.card(track)["blocked"])
         # Cara's reply to all reached Bob's and Dan's note cards too.
         for name in ("Bob", "Dan"):
             self.assertTrue(wait_until(lambda m=others[name]: any(d["data"]["text"] == "Not me this week" for d in m.docs("talk").values()), 10))

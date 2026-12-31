@@ -348,7 +348,7 @@ return part ? [part[0][0] * text.height + text.top, tabs.bottom, text.top] : nul
         b.press("Not for me")
         b.until('discCard("disc-%s").disc.know.status === "aside"' % rule)
         self.assertIsNone(b.run('const n = document.querySelector(\'[id^="tab-t:"] .n\'); return n && n.textContent'))
-        self.assertIn("You can still take it.", self.text(b, "#entrystate-disc-" + rule))
+        self.assertIn("You can still use it.", self.text(b, "#entrystate-disc-" + rule))
 
     def test_a_new_version_shows_what_changed_beside_the_words_one_has(self):
         card = self.shares(**dict(FINDING, text="One.\nTwo.\nThree."))

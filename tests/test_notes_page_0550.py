@@ -57,7 +57,7 @@ const group = (id) => byId("head-" + id).closest(".stategroup").id, held = () =>
                                 "way": ["Waits on Alice: on its way, the team's server has not taken it yet."], "left": ["Waits on Alice and Cara: no replies so far, Alice left the team."], "all": ["Waits on the team: no replies so far."],
                                 "replied": ["All replied."], "single": [], "many": ["Waits on 6 people: no replies so far, 1 marked it as done without a reply."]})
         self.assertEqual({name: (result[name][1][0], result[name][2]) for name in ("one", "works", "none", "some", "single")},
-                         {"one": ("parked", "group-parked"), "works": ("running", "group-running"), "none": ("your move", "group-you"), "some": ("blocked", "group-blocked"), "single": ("your move", "group-you")})
+                         {"one": ("parked", "group-parked"), "works": ("running", "group-running"), "none": ("parked", "group-parked"), "some": ("blocked", "group-blocked"), "single": ("your move", "group-you")})
         self.assertLessEqual(self.small(fixture, script)["wide"], 0)
 
     def test_an_answer_has_read_and_reply_and_goes_to_the_agent_only_by_a_press(self):
