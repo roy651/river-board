@@ -1713,8 +1713,8 @@ def card_findings(card, board, now):
     pending = [i for i in mine if i.get("status") in ("open", "answered")]
     if pending and (card.get("archived") or card.get("state") == "done"):
         findings.append(card_name(card) + " is done or archived but has " + str(len(pending)) + " open or answered items" + named_asks(pending, card) + ".")
-    if card.get("state") == "you" and board_items.place(card, mine) == "you" and not any(i.get("status") == "open" for i in mine):
-        findings.append(card_name(card) + " waits on the person but has no open item.")
+    if card.get("state") == "you" and board_items.place(card, mine) != "running" and not any(i.get("status") == "open" for i in mine):
+        findings.append(card_name(card) + " waits on the person but has no open item." + (" The board shows it as " + board_items.place(card, mine) + ": give it the state it is in." if board_items.nobodys_move(card, mine) else ""))
     if card.get("state") == "parked" and not card.get("archived"):
         if not parkable(card):
             findings.append(card_name(card) + " is parked without waitingOn, due (ISO UTC) and atDue (check or ask).")

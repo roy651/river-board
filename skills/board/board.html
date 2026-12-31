@@ -1477,10 +1477,10 @@ let flipId = "";
 // A card just marked read keeps its place until the operator clicks outside it or opens another card.
 let heldRead = null;        // { id, rank, unread }
 // The cards that stay in the group they were drawn in, though their asks or their state would move them: card id -> group (see
-// holdPlaces). drawnIn: each card's group in the last drawing. drawnUp: the cards under You for their asks alone then. leftFor:
+// holdPlaces). drawnIn: each card's group in the last drawing. drawnUp: the cards under You for their asks alone then, drawnYours: those stored `you` with something on them. leftFor:
 // the card the person just went to ("" for none), until the next drawing; null when they went nowhere.
 const held = new Map();
-let drawnIn = new Map(), drawnUp = new Set(), leftFor = null;
+let drawnIn = new Map(), drawnUp = new Set(), drawnYours = new Set(), leftFor = null;
 // drawnForReply: the cards that ran for a read reply alone in the last drawing (runsForReply). heldForReply: those held since then.
 let drawnForReply = new Set();
 const heldForReply = new Set();
@@ -3676,7 +3676,11 @@ function archiveOrder(a, b) { return rankOf(a) - rankOf(b) || (a.order || 0) - (
 // A card's frame and its row in the split view's list read alike: the state's colour on the left edge (class st-<state>,
 // a state not in STATE_ORDER goes with idle) and a dimmer look for a parked, blocked or done card. A card with news or
 // an open ask, parked past its due time, or blocked past its nudge date, is not dimmed.
-function stateKey(s) { const st = String(s.state || "idle"); return STATE_ORDER.includes(st) ? st : "idle"; }
+// A card stored as the person's move on which nothing is theirs goes with idle too (nobodysMove).
+function stateKey(s) { const st = String(s.state || "idle"); return STATE_ORDER.includes(st) && !nobodysMove(s) ? st : "idle"; }
+// No open ask, no Read to press, and no reply on its way to the agent: so it is once the person closed the last ask by sending a note, which wakes no
+// agent. The card shows as idle until its agent writes a new state. board_items.nobodys_move is the same rule for all that the server says.
+function nobodysMove(s) { return s.state === "you" && !s.archived && !state.items.some(i => i.stream === s.id && (i.askedBy !== "you" && i.status === "open" || unseen(i))); }
 // A card with an open ask is the person's move, also while it runs, is blocked, idle or parked: it stands under You and says "your
 // move". Its stored state stays as it is, and shows in a second pill (doingPill). board_items.moves_up is the same rule for the
 // phone page, the status and the snapshot.
@@ -3777,7 +3781,7 @@ function wouldHide(s) { return isFolded(ownPlace(s)) && unsent(s); }
 // is when its agent has read a reply on it, as long as that is all that moves it, and does not go into a folded group when the agent closes that reply.
 // A card held stays until the person goes elsewhere (letGo). A change to done moves any card, but for the words. The split view has rules of its own (staysInList).
 function holdPlaces(inHand, reading) {
-  const drawn = new Map(), up = new Set(), forReply = new Set();
+  const drawn = new Map(), up = new Set(), yours = new Set(state.streams.filter(s => stateKey(s) === "you").map(s => s.id)), forReply = new Set();
   const split = splitShown();
   for (const s of state.streams.filter(x => !x.archived)) {
     const own = ownPlace(s), was = drawnIn.get(s.id), done = own === "done", focused = s.id === inHand && (!isAway() || unsent(s));
@@ -3791,7 +3795,7 @@ function holdPlaces(inHand, reading) {
     if (heldForReply.has(s.id) && !forReply.has(s.id)) held.delete(s.id);  // the reply is closed, or its session wrote a state: it moves as any card
     if (held.has(s.id)) { if (own === held.get(s.id) || own === "incoming" || (done && !wouldHide(s))) held.delete(s.id); }
     else if (was && was !== own && was !== "incoming" && own !== "incoming") {
-      const seen = focused || reading.has(s.id), answered = was === "you" && drawnUp.has(s.id) && seen;
+      const seen = focused || reading.has(s.id), answered = was === "you" && (drawnUp.has(s.id) || drawnYours.has(s.id) && nobodysMove(s)) && seen;
       const comes = focused && (own === "you" || isFolded(own));
       const pickedUp = seen && forReply.has(s.id) && !drawnForReply.has(s.id), putDown = seen && drawnForReply.has(s.id) && isFolded(own);
       if ((!done && (answered || comes || pickedUp || putDown)) || wouldHide(s)) {
@@ -3803,7 +3807,7 @@ function holdPlaces(inHand, reading) {
     drawn.set(s.id, placeKey(s));
   }
   for (const id of held.keys()) if (!drawn.has(id)) held.delete(id);
-  drawnIn = drawn; drawnUp = up; drawnForReply = forReply; leftFor = null;
+  drawnIn = drawn; drawnUp = up; drawnYours = yours; drawnForReply = forReply; leftFor = null;
   for (const id of heldForReply) if (!held.has(id) || !forReply.has(id)) heldForReply.delete(id);
   for (const id of heldByFocus) if (!held.has(id)) heldByFocus.delete(id);
   watchFocusHolds();
@@ -7211,7 +7215,7 @@ function cardTabs(s, f, things) {
 // A card moved up for its open asks says "your move", and with `own` what it would say without them.
 function statePill(s, f, links, own) {
   if (!own && movedUp(s, f)) return el("span", "pill you", "your move");
-  const st = String(s.state || "idle");
+  const st = nobodysMove(s) ? "idle" : String(s.state || "idle");
   // An agent the board runs that asks something waits for the person, whatever else is sent or under way.
   const asks = st === "you" && f.open.some(i => i.drive);
   const sending = !asks && f.mine.some(unseen);

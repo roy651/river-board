@@ -170,7 +170,7 @@ check off there.
 - **Cards in groups by state**: Incoming, Needs you, Running, Blocked, Idle, Parked, Done, each a group with a band
   at its left that names the state, counts the cards in it (the tooltip of Needs you says how many of them you have answered) and folds or opens the group on a click. Idle and Parked start
   folded, and what you fold is kept per viewer. A state with no card has no group. A card with an open ask is
-  under Needs you whatever its state, says "your move", and shows what it does meanwhile in a small second pill ("running",
+  under Needs you whatever its state. One whose agent left it as your move, with no open ask, no Read and no reply on its way, stands under Idle (since 0.63.0), or under Parked while it waits for a colleague's answer, until the agent writes a new state. A card under Needs you says "your move", and shows what it does meanwhile in a small second pill ("running",
   "blocked by W81"); after your answer it goes back once you click outside it or open another card. In the split view its row goes as soon as the agent has read the answer. A card with words you have not sent does not go into a folded group: it stays, with its pencil. A card you type in stays where it is until you leave
   it; one that only has the focus, until the page was not touched for a minute. The board refuses any other state, and tells the
   session what to use; a card that has one from before 0.45.0 shows under Idle as "unknown state <its state>". Within a group, news first, but

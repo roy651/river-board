@@ -60,7 +60,7 @@ def parks_itself(card, items):
     """Whether an idle card shows as parked, since all there is to do on it waits for a teammate's answer: it has a wait, no open
     ask, and no reply its session has not dealt with. The page's rule (board.html parksItself). The stored state stays idle."""
     mine = [item for item in items if item.get("stream") == card["id"]]
-    return (not card.get("archived") and (card.get("state") == "idle" or card.get("state") not in STATES)
+    return (not card.get("archived") and (card.get("state") == "idle" or card.get("state") not in STATES or nobodys_move(card, items))
             and any(item.get("status") == board_notes.WAITING for item in mine)
             and not any(item.get("status") == "answered" or (item.get("status") == "open" and item.get("askedBy") != "you") for item in mine))
 
@@ -88,6 +88,17 @@ def unseen(item):
     return seen is None or (replied is not None and replied > seen)
 
 
+def nobodys_move(card, items, asks=None):
+    """Whether the card is stored as the person's move and nothing on it is: no open ask, no Read to press, and no reply on its way to the
+    agent. So it is once the person closed the last ask by sending a note, which wakes no agent. It shows as idle until the agent writes a new state.
+    The page's rule (board.html nobodysMove). `asks` as in `place`."""
+    if card.get("archived") or card.get("state") != "you":
+        return False
+    mine = [item for item in items if item.get("stream") == card["id"]]
+    shown = [item for item in (mine if asks is None else asks) if item.get("stream") == card["id"]]
+    return not any(item.get("status") == "open" and item.get("askedBy") != "you" for item in shown) and not any(unseen(item) for item in mine)
+
+
 def works_on_reply(card, items, asks=None):
     """Whether the card's agent has read a reply on it and not closed it yet. A card that is the person's for another ask stays theirs.
     The page's rule (board.html worksOnReply)."""
@@ -107,6 +118,8 @@ def place(card, items, asks=None):
         return "parked"
     if not card.get("archived") and card.get("state") == "blocked" and isinstance(card.get("team"), dict) and card["team"].get("track"):
         return "following"
+    if nobodys_move(card, items, asks):
+        return "idle"
     return card["state"] if card.get("state") in STATES else "idle"
 
 
@@ -119,6 +132,8 @@ def state_words(card, items, unknown):
     if stands == "parked" and state != "parked":
         return "parked, waits on " + waits_on(card, items)
     elsewhere = {"you": " (the person's move)", "running": " (shown under Running: a reply is read and not closed)"}
+    if state == "you" and stands == "idle":
+        return state + " (shown as idle: nothing on it waits for the person)"
     return state + (elsewhere.get(stands, "") if stands != state else "")
 
 

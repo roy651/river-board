@@ -68,6 +68,8 @@ def at_work(store, card, closing=()):
     if not board_waits.is_ordinary(card):
         return "is a team card, which follows the hub"
     state = data.get("state") or "idle"
+    if board_items.nobodys_move(dict(data, id=card["id"]), [doc["data"] for doc in store.docs["items"].values()]):
+        state = "idle"
     if state in STATES and state not in ("idle", "parked") and not (state == "you" and closing):
         return "is " + ("your move" if state == "you" else state) + ": only an idle or a parked card can go to a backlog"
     waiting = [doc for doc in store.docs["items"].values() if doc["data"].get("stream") == card["id"]]

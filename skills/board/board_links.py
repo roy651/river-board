@@ -55,7 +55,7 @@ def state_of(card_id, card, items):
     if card.get("archived") or card.get("state") == DONE:
         return DONE
     place = board_items.place(mine, items)
-    if place in ("you", "running"):
+    if place in ("you", "running") or board_items.nobodys_move(mine, items) and place == "idle":
         return place
     due = str(card.get("due") or "") if card.get("state") == "parked" else ""
     return "parked until " + due[5:10] if re.match(r"\d{4}-\d\d-\d\dT", due) else "parked" if place == "parked" else str(card.get("state") or "idle")[:20]
