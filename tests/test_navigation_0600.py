@@ -18,7 +18,7 @@ import test_board
 import test_team3_page
 from disc_people import PeopleCase, Person
 from test_backlog_0590 import BacklogCase
-from test_board import CHROME
+from test_board import CHROME, wait_until
 from test_buttons_0590 import PressCase
 from test_layout_0380 import card
 from test_page_0430 import item, team_note
@@ -79,6 +79,10 @@ class Still(Person):
     def open_cards(self):
         """The cards that show open, in split view the one in the pane."""
         return self.run('return teamOn ? ["team " + teamView.tab] : splitShown() ? [chosenId] : [...document.querySelectorAll(".stream-head[aria-expanded=true]")].map(h => h.id.slice(5));')
+
+    def opens(self, card_id):
+        """Waits until this card alone shows open: after a reload the page is there a moment before its card."""
+        self.case.assertTrue(wait_until(lambda: self.open_cards() == [card_id], 15), (card_id, self.open_cards()))
 
     def scrolled(self):
         return self.run("return scrolledTo();")
@@ -474,16 +478,15 @@ class BackTest(WaysCase):
             page.press_card(name)
         page.wait(300)  # a slow machine hands the last press on a moment later
         page.again()
-        self.assertEqual(page.open_cards(), ["w3"])
+        page.opens("w3")
         page.back()
-        self.assertEqual(page.open_cards(), ["w2"])
+        page.opens("w2")
         # The browser leaves the page, and comes back to another entry than the one it left.
         page.browser.send("Page.navigate", page.page, url="about:blank")
         entries = page.browser.send("Page.getNavigationHistory", page.page)
         page.browser.send("Page.navigateToHistoryEntry", page.page, entryId=entries["entries"][entries["currentIndex"] - 2]["id"])
         page.until("state.loaded >= COLLECTIONS.length && document.getElementById('streams').children.length")
-        page.wait(300)
-        self.assertEqual(page.open_cards(), ["w1"])
+        page.opens("w1")
 
     def test_after_a_reload_back_opens_the_group_and_the_archive_of_its_card(self):
         fixture = dict(self.board([card("w1", 1, "running", blocks=[{"t": "p", "v": "W4, W5 and W2"}]), card("w2", 2, "running"), card("w4", 4, "idle"), card("w5", 5, "done", archived=True)]), folds=["sent", "following", "over", "idle"])
