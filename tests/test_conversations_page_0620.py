@@ -14,7 +14,7 @@ from test_notes_page_0550 import ALICE, CARA
 from test_one_box_0560 import ALL, BOB
 from test_page_0430 import team_note
 
-KEY, DAN = "teamkey", {"id": "dan", "name": "Dan"}
+TEAM_KEY, KEY, DAN = "teamkey", "teamkey:bob", {"id": "dan", "name": "Dan"}
 TODAY = "2026-12-01T%02d:%02d:00Z"
 
 
@@ -42,7 +42,7 @@ applyZone("UTC"); render();
 
     def board(self, streams, items=(), **docs):
         fixture = test_page_0430.PageTest.board(self, streams, items, **docs)
-        fixture["team"]["link"]["key"] = KEY
+        fixture["team"]["link"]["key"] = TEAM_KEY
         fixture["team"]["members"].append(dict(fixture["team"]["members"][0], id="dan", name="Dan"))
         return fixture
 

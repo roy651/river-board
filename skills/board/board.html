@@ -4620,16 +4620,15 @@ function sendNote(s, one) {
 // unread or waited for, title: the first line of the first note, last: the last line with words, said: whether there is more than a first note, own: the one of the note that this card was made from, at}. One from before 0.62.0 is known by its item alone.
 function otherMembers() { return (team && team.members || []).filter(m => m.id !== myId()).map(m => m.id); }
 function talksOf(s) {
-  const key = team && team.link && team.link.key, me = myId(), found = new Map(), t = s.team || {};
-  if (!teamJoined() || t.teamLeft) return [];
+  if (!teamJoined() || (s.team || {}).teamLeft) return [];
+  const me = myId(), key = team.link.key + ":" + me, found = new Map(), t = s.team || {};
   const talk = (id) => { if (!found.has(id)) found.set(id, { id, people: new Map(), item: null, title: "", last: null, said: false, at: "" }); return found.get(id); };
   const add = (one, people) => { for (const m of people || []) if (m && m.id && m.id !== me && !one.people.has(m.id)) one.people.set(m.id, { id: m.id, name: m.name }); };
   if (t.role === "recipient") {  // the card of a note: its sender comes first
     const first = state.talk.find(line => line.stream === s.id && line.noteId === t.noteId && line.conv), note = state.items.find(i => i.id === s.id), one = talk(first ? first.conv : t.noteId); one.own = true;
     add(one, [t.from].concat(t.to || [])); one.title = note && note.title || "";
   }
-  for (const line of state.talk) {
-    if (line.stream !== s.id || !line.conv || !line.turn || line.inTeam !== key) continue;
+  for (const line of state.talk.filter(l => l.stream === s.id && l.conv && l.turn && l.inTeam === key).sort((a, b) => a.turn - b.turn)) {
     const one = talk(line.conv); add(one, [line.by]); add(one, line.with);
     if (line.turn === 1) one.title = noteTitle(line.who === "team" ? line.text : String(line.text).replace(/^Sent to [^:]*: /, ""));
     if (line.turn > 1) one.said = true;

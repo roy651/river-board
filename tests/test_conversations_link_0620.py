@@ -268,14 +268,14 @@ class WhereTest(TalksCase):
         self.until(lambda: self.docs(self.alice, "talk")["reply-" + alone].get("notSent"))
         self.assertIn("Not delivered: ", self.lines()[-1])
 
-    def test_another_team_with_the_same_people_is_another_conversation(self):
+    def test_to_leave_a_team_ends_its_conversations_also_for_one_who_comes_back(self):
         blake, note = self.begun()
+        self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Still there?")
         self.team(self.alice, "leave")
         self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="Hello?", status=409)
         self.assertEqual(self.alice.cli("team", "join", self.hub.invite("Alice"), "--tz", "Europe/London").returncode, 0)
         self.until(lambda: self.alice.team_state() == "connected")
-        # The same team again: the exchange was ended by the leave, as each of its waits was.
-        self.assertNotIn("conversation", self.team(self.alice, "send", to=["blake"], text="I am back.", card="w12", expects="answer", first=True))
+        self.assertNotIn("conversation", self.team(self.alice, "send", to=["blake"], text="I am back.", card="w12", expects="answer"))
 
 
 class AddTest(TalksCase):

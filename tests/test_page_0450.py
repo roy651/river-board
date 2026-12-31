@@ -332,7 +332,7 @@ const answer = byId("src-note-n5-ireply-n2"); result.answer = [text("src-note-n5
 button(answer, "Read").click(); await wait(50); result.box = [byId("ask-note-n5").value, drafts["ask:note-n5"].whom];
 finish(result);
 """)
-        for words in ("From Alice, Cara, on your note.", "Alice, 12-23 09:10 UTC", "test", "dfdffd"):
+        for words in ("From Alice, Cara, on your note.", "Alice, 12-23 09:10", "test", "dfdffd"):
             self.assertIn(words, result["two"])
         self.assertLess(result["two"].index("test"), result["two"].index("dfdffd"))
         self.assertIn("Cara replied", result["answer"][0])

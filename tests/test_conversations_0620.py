@@ -48,7 +48,7 @@ class FindTest(TalkCase):
         self.assertEqual([self.find("n5"), self.find("n4")], [None, None])
 
     def test_lines_of_a_conversation_name_its_card_and_only_in_their_team(self):
-        words = dict(who="team", kind="note", text="Hello", at="2026-12-20T14:00:00.000Z", conv="n1", inTeam=self.link.team_key())
+        words = dict(who="team", kind="note", text="Hello", at="2026-12-20T14:00:00.000Z", conv="n1", inTeam=self.link.talks.key())
         self.set("streams", "w13", no=13, title="Shop", state="idle")
         self.set("talk", "l1", stream="w12", noteId="n1", turn=1, **words)
         self.set("talk", "l2", stream="w13", noteId="n2", turn=2, **words)

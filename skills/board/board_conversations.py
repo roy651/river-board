@@ -6,7 +6,7 @@ conversation in the chat lines of the card that holds it. A line with words of o
   noteId   the note these words are, or the note they answer
   turn     its place in the conversation, 1 for the first note. By it the page knows who wrote last: two machines' clocks differ
   with     [{id, name}], the others who are in it by this line, without the person
-  inTeam   the team it is in (TeamLink.team_key), since another team may have a member with the same id
+  inTeam   the membership it is of (`key`): another team may have a member with the same id, and to leave a team ends its conversations
   readBy   {member id: when}, on a line of the person's: who pressed Read on it
 Lines from before have none of these. Their conversation is found by the ids of the card, the item and the line (`find`), and nothing is rewritten.
 What waits for the person is the item reply-<conversation> on that card, as it was for the answers to a note. On a card to which the person added a note from the
@@ -40,7 +40,7 @@ class Conversations:
 
     def lines(self, conv, card_id=None):
         """The chat lines with words of this conversation, in the present team, in their order."""
-        key = self.link.team_key()
+        key = self.key()
         found = [doc for doc in self.store.docs["talk"].values() if doc["data"].get("conv") == conv and doc["data"].get("inTeam") == key and doc["data"].get("turn")
                  and (card_id is None or doc["data"].get("stream") == card_id)]
         return sorted(found, key=lambda doc: doc["data"]["turn"])
@@ -49,7 +49,7 @@ class Conversations:
         """(the conversation this note belongs to, the card that holds it), or None when no card here does: the note is unknown, or its card was deleted."""
         if not isinstance(note_id, str):
             return None
-        key = self.link.team_key()
+        key = self.key()
         named = [doc["data"] for doc in self.store.docs["talk"].values() if note_id in (doc["data"].get("noteId"), doc["data"].get("conv")) and doc["data"].get("inTeam") == key
                  and doc["data"].get("turn") and self.card(doc["data"].get("stream"))]
         if named:
@@ -78,7 +78,8 @@ class Conversations:
     # Who and what a conversation is.
 
     def key(self):
-        return self.link.team_key()
+        """The team and the person's id in it, which the server gives nobody again, also when they come back. The page puts it together the same way (talksOf)."""
+        return self.link.team_key() + ":" + str(self.me())
 
     def me(self):
         return (self.link.team() or {}).get("memberId")

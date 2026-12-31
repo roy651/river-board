@@ -3829,7 +3829,7 @@ class TeamLink:
         else:
             writes.append({"op": "update", "collection": "streams", "doc_id": card_id, "data": fields})
         line["data"].update(stream=card_id, **self.talks.marks(conv, line["data"].pop("noteId"), ()))
-        writes.append({"op": "set", "collection": "items", "doc_id": card_id, "data": self.answer_item(card_id, card_id, member, line, inTeam=self.team_key(), fyi=True)})
+        writes.append({"op": "set", "collection": "items", "doc_id": card_id, "data": self.answer_item(card_id, card_id, member, line, inTeam=self.talks.key(), fyi=True)})
         self.store.write(writes + [line])
 
 

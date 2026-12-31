@@ -2187,7 +2187,7 @@ What you and a colleague write to each other about one matter stays on one card,
 - Somebody who leaves the team is named on that line, and your words go to the others. After you leave a team, its conversations are over.
 - A colleague whose board is older than 0.62.0 gets each further word as a note of its own, "Re: " and the first line of the first note, as before. Their answers come to your card. A further word of theirs comes as a new note: "Add to W149"
   puts it where it belongs. The team's server needs 0.55.0 to keep a conversation together. With an older one the answers still come to the card, and a further word makes a new one.
-- In the data each line of a conversation in `talk` has `conv` (the id of its first note), `noteId`, `turn`, `with` (who else is in it) and `inTeam`, and a line of yours `readBy`. What you have not read is the item `reply-<conv>`.
+- In the data each line of a conversation in `talk` has `conv` (the id of its first note), `noteId`, `turn`, `with` (who else is in it) and `inTeam` (the team and your id in it), and a line of yours `readBy`. What you have not read is the item `reply-<conv>`.
 
 ### One box
 
