@@ -114,6 +114,7 @@ class OneCardTest(TalksCase):
 
     def test_three_people(self):
         blake, cara = self.joined("Blake"), self.joined("Cara")
+        self.until(lambda: "Cara" in [one["name"] for one in blake.call("GET", "/api/team")[1]["members"] or []], 90)  # his board reads who is there once a minute
         note = self.ask("blake", "cara", text="Hall 2?")
         his = "note-" + note
         self.arrived(blake, note), self.arrived(cara, note)
