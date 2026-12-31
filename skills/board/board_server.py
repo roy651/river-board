@@ -1027,7 +1027,7 @@ class Store:
             if doc is None:
                 continue
             data, old = doc["data"], before["data"] if before else {}
-            if collection == "items" and before is None and data.get("askedBy") != "you":
+            if collection == "items" and before is None and data.get("askedBy") not in ("you", "team"):
                 self.tally("rb.ask.created", kind=board_stats.ask_kind(data.get("kind")))
             elif collection == "streams" and before:
                 if old.get("onIce") and not data.get("onIce"):
@@ -1652,12 +1652,15 @@ class Store:
 # `at`, which the session writes itself). The turn holds those lines' ids as `lines`, which link it to its cards.
 
 # Which usage counter a team action, or an act on a discussion, is (board_stats.STATS). One that is not here is not counted.
-TEAM_NOTES = {"send": "sent", "send-item": "sent", "reply": "replied", "take": "taken", "takeandsend": "taken", "done": "done", "passon": "passed"}
+TEAM_NOTES = {"send": "sent", "send-item": "sent", "reply": "replied", "writeback": "replied", "take": "taken", "takeandsend": "taken", "done": "done", "passon": "passed",
+              "addto": "added", "takeback": "taken_back"}
 DISCUSSION_ACTS = {"create": "opened", "line": "replied", "read": "read", "withdraw": "taken_back", "delete": "deleted"}
 JOIN_ANSWERS = {"connect": "accepted", "no": "refused"}
 
 
-def count_team_action(store, action, body):
+def count_team_action(store, action, body, answer):
+    if answer.get("again"):
+        return  # the same press once more: it was counted when it came first
     if action == "send-item" and body.get("how") == "self":
         return  # the person sends it another way: the board sends nothing
     if action == "send-item" and body.get("answer") is True:
@@ -1963,7 +1966,8 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/ice":
             # Move to my backlog and the drawer's line for an idea, or board.py backlog (`by` "session").
             answer = board_ice.act(self.server.store, body, page=body.get("by") != "session")
-            self.server.store.tally("rb.card.ice", action="on" if body.get("action") == "put" else "idea")
+            if not answer.get("again"):
+                self.server.store.tally("rb.card.ice", action="on" if body.get("action") == "put" else "idea")
             self.send_json(200, answer)
         elif url.path == "/api/knowledge":
             # Save as knowledge, the drawer and board.py knowledge draft, get and used. Only a browser sends Origin, which `check_caller` compared with this page's address.
@@ -2055,13 +2059,13 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(403, "a discussion is the team's: the person reads and writes there, on the board's page")
             action = url.path[len("/api/shared/"):]
             answer = self.server.team.shared.act(action, body)
-            if action in DISCUSSION_ACTS:
+            if action in DISCUSSION_ACTS and not answer.get("again"):
                 self.server.store.tally("rb.team.discussions", action=DISCUSSION_ACTS[action])
             self.send_json(200, answer)
         elif url.path.startswith("/api/team/"):
             action = url.path[len("/api/team/"):]
             answer = self.team_action(action, body)
-            count_team_action(self.server.store, action, body)
+            count_team_action(self.server.store, action, body, answer)
             self.send_json(200, answer)
         elif url.path == "/api/update":
             if self.headers.get("Origin") is None:
@@ -2571,7 +2575,11 @@ def run_server_cards(store, link, project):
         board_digest.make_digest_card(store, datetime.now(timezone.utc))
     except Exception as error:
         print("The morning digest card was not made: " + repr(error), file=sys.stderr, flush=True)
+    pruned = None  # the day the old counts were last deleted: once a day too, for a server that runs for weeks
     while True:
+        if board_stats.today() != pruned:
+            pruned = board_stats.today()
+            board_stats.prune(store.data_dir.parent)
         try:
             board_digest.run_due(store, meters=meters, team=lambda: team_cache(link), to_confirm=lambda: old_entries(store, project))
         except Exception as error:

@@ -9,6 +9,7 @@ plugin.json has no heading here.
 ## Unreleased
 
 - **Usage counters**: the board counts how its features are used, per day, in `.claude/board/stats/`. Nothing is sent yet.
+- The counters delete old days once a day too, leave colleagues' notes out of the asks, count a repeated press once, and count Add to a card, Undo and further words to a colleague.
 
 ## 0.62.0 (2026-12-31)
 

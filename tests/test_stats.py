@@ -30,6 +30,7 @@ import board_connect  # noqa: E402
 import board_items  # noqa: E402
 import board_platform  # noqa: E402
 import board_server  # noqa: E402
+import board_shared  # noqa: E402
 import board_start  # noqa: E402
 import board_stats  # noqa: E402
 import board_team  # noqa: E402
@@ -296,6 +297,70 @@ class RouteCounters(Served):
         self.assertEqual(self.post("/api/nothing/here", {})[0], 404)
         self.assertEqual(self.post("/api/ice", {}, {"X-Board-Token": "wrong"})[0], 403)
         self.assertEqual(self.totals("rb.health.errors"), {(400, "ice"): 1, (404, "other"): 1, (403, "ice"): 1})
+
+
+class AfterReviewCounters(Served):
+    def team_answers(self, answer):
+        for name in ("send", "send_item", "reply", "take", "take_and_send", "done", "pass_on", "writeback"):
+            getattr(self.server.team, name).return_value = answer
+        self.server.team.talks.add.return_value = answer
+        self.server.team.talks.take_back.return_value = answer
+        self.server.team.shared.act.return_value = answer
+        return {"Origin": "http://127.0.0.1:" + str(self.server.server_port)}
+
+    def test_a_note_of_a_colleague_and_a_wait_are_not_asks(self):
+        self.card("w1", 1)
+        self.ask("note", askedBy="team", kind="team")
+        self.assertEqual(self.totals("rb.ask.created"), {})
+
+    def test_the_same_press_again_is_not_counted(self):
+        own = self.team_answers({"again": True})
+        for action in ("send", "send-item", "reply", "take", "takeandsend", "done", "writeback", "addto", "takeback"):
+            self.assertEqual(self.post("/api/team/" + action, {"page": True, "inTeam": "t"}, own)[0], 200, action)
+        for act in ("create", "line"):
+            self.assertEqual(self.post("/api/shared/" + act, {"page": True}, own)[0], 200, act)
+        for _ in range(2):
+            status, answer = self.post("/api/ice", {"action": "add", "text": "An idea", "press": "0123456789abcdef01234567"}, own)
+            self.assertEqual(status, 200, answer)
+        self.assertEqual(self.totals("rb.team.notes"), {})
+        self.assertEqual(self.totals("rb.team.discussions"), {})
+        self.assertEqual(self.totals("rb.card.ice"), {("idea",): 1})
+
+    def test_further_words_add_to_a_card_and_its_undo(self):
+        own = self.team_answers({})
+        for action in ("writeback", "addto", "takeback"):
+            self.assertEqual(self.post("/api/team/" + action, {"page": True}, own)[0], 200, action)
+        self.assertEqual(self.totals("rb.team.notes"), {("replied",): 1, ("added",): 1, ("taken_back",): 1})
+
+
+class DiscussionLineTest(unittest.TestCase):
+    def test_a_line_queued_before_answers_again(self):
+        shared = board_shared.SharedCards.__new__(board_shared.SharedCards)
+        shared.lock, shared.landed, shared.cards, shared.said_changed = threading.Lock(), {}, {}, lambda: None
+        shared.link, shared.names_of = mock.Mock(), lambda names: []
+        shared.link.read_outbox.return_value = []
+        self.assertTrue(shared.post("c1", "press-1", "words", [], None))
+        shared.link.read_outbox.return_value = [{"clientId": "press-1"}]
+        self.assertFalse(shared.post("c1", "press-1", "words", [], None))
+
+
+class DailyPruneTest(Folder):
+    def test_a_server_that_runs_on_deletes_the_old_days_each_new_day(self):
+        old = self.board_dir / board_stats.FOLDER / "2000-01-01.jsonl"
+        old.parent.mkdir()
+        store = board_server.Store(self.board_dir / "data", self.project / ".claude" / "board.json")
+        rounds = []
+
+        def sleep(seconds):
+            rounds.append(seconds)
+            if len(rounds) > 1:
+                raise KeyboardInterrupt  # ends the loop
+            old.write_text("{}\n")  # after the first round: the next day deletes it
+
+        with mock.patch.object(board_stats, "today", lambda: "2026-01-0" + str(1 + len(rounds))), mock.patch.object(board_server.time, "sleep", sleep), \
+                mock.patch("board_digest.make_digest_card"), mock.patch("board_digest.run_due"), self.assertRaises(KeyboardInterrupt):
+            board_server.run_server_cards(store, mock.Mock(), self.project)
+        self.assertFalse(old.exists())
 
 
 class StartPageTest(Folder):

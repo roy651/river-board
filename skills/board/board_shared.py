@@ -664,17 +664,20 @@ class SharedCards:
         question of the person's to their agent, which goes from the chat with that. The words are the page's, never the ones that lie on the board."""
         card, press, text = self.held(body)["card"], self.press_of(body), self.text_of(body)
         self.refuse_secret([text], body)
-        self.post(card["id"], press, text, body.get("names"), card.get("title"))
+        new = self.post(card["id"], press, text, body.get("names"), card.get("title"))
         if body.get("asked"):
             self.asks.away(body["asked"], card["id"])
-        return {}
+        return {} if new else {"again": True}
 
     def post(self, card_id, press, text, names, title):
+        """Queues a line. False when this press queued it before."""
         with self.lock:
             known = press in self.landed or any(line["id"] == press for held in self.cards.values() for line in held["lines"])
-        if not known and not any(entry["clientId"] == press for entry in self.link.read_outbox()):
+        new = not known and not any(entry["clientId"] == press for entry in self.link.read_outbox())
+        if new:
             self.link.queue(LINE, {"clientId": press, "card": card_id, "text": text, "names": self.names_of(names)}, title=title)
         self.said_changed()
+        return new
 
     def people(self, body):
         """The members, read again from the hub: it tells a board of nobody who joins, so the person can name one the board does not know yet."""
@@ -718,8 +721,8 @@ class SharedCards:
         summary = (self.cards.get(card_id) or {"card": {"summary": None}})["card"]["summary"]
         if summary and summary["title"] != title and summary["version"] == 1:
             self.to_hub("summary", press + "-t", card=card_id, version=1, title=title, blocks=summary["blocks"])
-        self.post(card_id, press + "-" + hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:8], text, body.get("names"), title)
-        return {"card": card_id}
+        new = self.post(card_id, press + "-" + hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:8], text, body.get("names"), title)
+        return dict({"card": card_id}, **({} if new else {"again": True}))
 
     def withdraw(self, body):
         held, number = self.held(body), body.get("line")
