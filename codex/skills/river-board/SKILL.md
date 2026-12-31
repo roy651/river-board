@@ -81,6 +81,7 @@ writes them by hand. It needs `python3` and a browser on this machine. The page 
 |---|---|
 | `start [--link] [--new-key]` | Starts the server when it is not running, and opens the page when no page is open or a browser without a key asked for it. Prints the address. For the two options see "Open a board". |
 | `get <collection> <id>` | One document, as `{id, data, version}`. |
+| `discussion <card> [--all]` | The discussion that a card belongs to, as it is now, while the person allows it (see "Team", a work card). |
 | `list <collection>` | Every document of a collection, one per line. |
 | `query <collection> field=value ...` | The documents whose fields equal the values. |
 | `set` or `update <collection> <id> --data <json>` (or `--file <path>`) `[--if-version <n>]` | One write. An update merges nested fields. For an item the answer also gives its readable id as `ask` (see "Naming an ask"). |
