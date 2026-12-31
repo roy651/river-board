@@ -274,7 +274,7 @@ for (const [name, [root, id, press]] of Object.entries(forms)) {
   if (open[name]) { open[name](); await wait(20); }
   refuse = new Error("busy"); type(byId(id), "It is out"); const old = press(root()); old.click(); old.click(); await wait(20);
   const words = byId(id) ? byId(id).value : ""; render(); const during = said(root());
-  await wait(600); const back = [byId(id).value, state.error.startsWith("Could not save: busy"), said(root())];
+  await wait(600); const beside = root().querySelector(".refusedline"), back = [byId(id).value, beside ? beside.textContent : state.error, said(root())];
   refuse = null; press(root()).click(); await wait(600);
   result[name] = [words, during, back, taken().map(([what, body]) => [what, body.text])];
 }
@@ -282,7 +282,7 @@ finish(result);
 """)
         for name, (call, who) in {"reply": ("reply", " to Alice"), "done": ("done", " to Alice"), "held": ("sendItem", ""), "send": ("send", " to Alice"), "tell": ("done", " to Alice"), "reopen": ("reopen", "")}.items():
             with self.subTest(name):
-                self.assertEqual(result[name], ["", ["You, sending" + who + "It is out"], ["It is out", True, []], [[call, "It is out"]] * 2])
+                self.assertEqual(result[name], ["", ["You, sending" + who + "It is out"], ["It is out", "Not sent: busy." if name in ("reply", "done", "send") else "Could not save: busy. Your text is still in the box.", []], [[call, "It is out"]] * 2])
 
     def test_the_events_of_one_write_are_drawn_together(self):
         result = self.probe(self.board([card("w1", 1, "idle")]), self.SLOW + """

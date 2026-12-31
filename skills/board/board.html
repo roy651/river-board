@@ -1471,7 +1471,9 @@ const editing = new Set();  // sent items the operator reopened
 // What was typed and not sent yet, kept in this window so that a reload does not lose it (KEPT_DRAFTS). Not what only holds
 // while the page is open: an upload under way, a call that waits.
 const KEPT_DRAFTS = "board-drafts", DRAFT_FIELDS = ["reply", "choice", "files", "note", "to", "waits", "draft", "changed", "inTeam", "under", "underOn", "place", "boardOn", "open", "proposal", "sentAs", "pressId", "sentBefore", "notSent", "back", "whom", "toName", "toPeople", "shown", "withNote", "withFiles", "expect", "box", "title", "version", "was", "wasTitle", "suggest", "from", "kind", "entry", "saw", "sawAt", "choiceOfState", "private", "noChat", "give", "session", "toAgent", "unanswered"];
+let draftsRead = false;  // until then the kept ones are not in `drafts`, and nothing may be written over them
 function keepDrafts() {
+  if (!draftsRead) return;
   const fields = (d) => Object.fromEntries(DRAFT_FIELDS.filter(k => d[k] !== undefined).map(k => [k, d[k]]));
   const typed = {}, kept = (d) => Object.assign(fields(d), d.more ? { more: Object.fromEntries(Object.entries(d.more).map(([n, note]) => [n, fields(note)])) } : {});
   // What is on its way counts as not sent until the board has answered: after a reload it is in its box again, as the same press.
@@ -1496,6 +1498,7 @@ function readDrafts() {
     Object.assign(renaming, kept.renaming); Object.assign(reminding, kept.reminding);
     if (kept.form) fillNewForm(kept.form);
   } catch (e) {}
+  draftsRead = true;
 }
 // A note begun in "Send to..." of the Actions menu, on a page before 0.57.0, goes on in the card's box, for whom it was. In a box that is in use, and
 // when it was pressed and may have arrived, it stands above the box as not sent.
@@ -3279,6 +3282,20 @@ function bringBack(key, one) {
   Object.assign(d, failedBack(key, [one], d));
 }
 function toWhom(one) { const target = one.shown.target; return target ? " to " + target.name : ""; }
+// What the board's server said no to stands beside the box that has the words again, until the person changes something there. True when it did: else the board did not answer, or the
+// draft has a line of its own for it. `one.why` stays with the words, also over a reload.
+function refusedBeside(d, one, e) {
+  if (!e || e instanceof TypeError || e.noAnswer || state.keyEnded) return false;
+  one.why = String(e.message || "The board refused it."); clearSendFailure(); render(); return true;
+}
+function refusedLine(d) {
+  const one = d.back, box = one && one.box || {}, same = (a, b) => JSON.stringify(a || "") === JSON.stringify(b || "");
+  if (!one || !one.why || d.held || d.reply !== one.fromBox.reply || !same(d.files, one.fromBox.files) || !["whom", "withNote", "withFiles", "expect"].every(key => !(key in box) || same(d[key], box[key]))) return [];
+  const why = (/^not (sent|posted)/i.test(one.why) ? "" : "Not sent: ") + one.why, line = el("div", "err refusedline", /[.!?]$/.test(why) ? why : why + "."); line.setAttribute("role", "alert");
+  return [line];
+}
+// Typing is a change, and draws nothing.
+document.addEventListener("input", (ev) => { const bar = ev.target.closest && ev.target.closest(".notebar"), line = bar && bar.querySelector(".refusedline"); if (line && ev.target.matches("textarea")) line.remove(); });
 // "You, not sent": each failed send that is not in the box, with its two buttons. `send` sends one of them, as the press it was.
 function notSentLines(key, boxId, send) {
   const d = drafts[key], off = !!d.sending;
@@ -3288,14 +3305,14 @@ function notSentLines(key, boxId, send) {
     const takeOff = () => { d.notSent = d.notSent.filter(other => other !== one); };
     again.addEventListener("click", () => {
       if (!d.notSent.includes(one)) return;
-      takeOff(); (onTheWay[key] || (onTheWay[key] = [])).push(one);
+      takeOff(); delete one.why; (onTheWay[key] || (onTheWay[key] = [])).push(one);
       send(one); render();
     });
     change.addEventListener("click", () => {
       if (boxHolds(d)) { sayBriefly("Send what is in the box first, or clear it."); return; }
       takeOff(); Object.assign(d, one.shown.ask ? { reply: one.fromBox.reply, session: one.shown.ask.session, toAgent: true } : inTheBox(one)); render(); focusFirst(boxId);
     });
-    row.append(again, change); line.append(row);
+    row.append(again, change); line.append(...(one.why ? [el("div", "err", one.why)] : []), row);
     return line;
   });
 }
@@ -5111,7 +5128,7 @@ function sendFromBox(s, one, anyway) {
     } catch (e) {
       bringBack(dk, one); const d = boxOf(s);
       if (e && e.changed) { d.changedWho = e.message; clearSendFailure(); render(); loadTeam(); }  // the words are in the box again, and the line above it says who is not there any more
-      else if (d.back !== one || !heldBack(d, e)) fail(e);
+      else if ((d.back !== one || !heldBack(d, e)) && !refusedBeside(d, one, e)) fail(e);
       if (files.length) loadTeam();  // the folder may be another one by now
     }
   });
@@ -5127,7 +5144,7 @@ function takeAndSend(s, one) {
       if (answer.there && (text || files.length)) { bringBack(dk, one); const d = boxOf(s); if (d.back === one) Object.assign(d, { withNote: "", sentAs: null }); }
       else noLongerOnTheWay(dk, one);
       showTaken(s, answer, answer.again ? SENT_ONCE : answer.there ? cardAgent(s.id) + " has the note already. Your words did not go out: they are in the box again." : "Sent to " + agentName(answer.session) + ".");
-    } catch (e) { bringBack(dk, one); fail(e); }
+    } catch (e) { bringBack(dk, one); if (!refusedBeside(boxOf(s), one, e)) fail(e); }
   });
 }
 // Words for the card's agent that were typed elsewhere go to its box. When that holds words for a colleague, they stand above it, to send on their own.
@@ -5187,7 +5204,7 @@ function noteBox(s, inTop) {
     row.append(button);
     if (choice) row.classList.add("choice");
     if (person) bar.className += " toperson";
-    bar.append(...boxLines(s, draft, person, unseen), ...heldLine(draft, (held) => press(held)));
+    bar.append(...boxLines(s, draft, person, unseen), ...heldLine(draft, (held) => press(held)), ...refusedLine(draft));
     if (mine) {
       if (remindOffered(s) && !(s.id in reminding)) { const remind = el("button", null, "Remind me"); remind.addEventListener("click", () => openReminder(s)); actions.push(remind); }
       if (isRecurring(s) && !s.archived) actions.push(...recurringButtons(s));
@@ -5619,6 +5636,15 @@ function askForFolder(boxId, d) {
 }
 // What acceptFiles asks before it takes files for a colleague.
 function teamTake(boxId, d) { return { most: (filesInfo() || {}).most || FILE_MAX_BYTES, ready: () => folderReady() || (askForFolder(boxId, d), false) }; }
+// Why a file in a box cannot go to a colleague, by its id, "" for one that can. The server says it, as soon as the file is there.
+const fileFits = {};
+async function askWhatFits(files) {
+  const asked = files.filter(f => fileFits[f.id] === undefined).map(({ id, name }) => ({ id, name }));
+  if (!asked.length) return;
+  for (const f of asked) fileFits[f.id] = "";
+  try { const { whys } = await filesCall("fits", { files: asked }); Object.assign(fileFits, whys); if (Object.keys(whys).length) render(); }
+  catch (e) { for (const f of asked) delete fileFits[f.id]; }  // asked again at the next drawing
+}
 // Remove on a file of a box. Words that came back into the box, as after a reload, may still be on their way with it: then it stays, and the page says so.
 async function takeFileOff(boxId, d, f) {
   const press = d.back && d.back.press;
@@ -5645,13 +5671,17 @@ function teamBoxLines(boxId, d, only, sends = "send") {
     if (ask.error) parts.push(el("p", "err", ask.error));
   }
   if (d.files.length && info.folder) {
+    askWhatFits(d.files);
     for (const f of d.files) {
-      const row = filePaper(f.name || f.id, info.folder.name + "/" + info.month + "/" + (f.name || f.id)), act = el("div", "tfact"), off = tfButton("tfremove-" + boxId + "-" + f.id, "Remove", null, () => takeFileOff(boxId, d, f));
-      off.setAttribute("aria-label", "Remove " + (f.name || "this file")); act.append(off); row.append(act); parts.push(row);
+      const row = filePaper(f.name || f.id, fileFits[f.id] ? "" : info.folder.name + "/" + info.month + "/" + (f.name || f.id)), act = el("div", "tfact"), off = tfButton("tfremove-" + boxId + "-" + f.id, "Remove", null, () => takeFileOff(boxId, d, f));
+      off.setAttribute("aria-label", "Remove " + (f.name || "this file")); act.append(off); row.append(act);
+      if (fileFits[f.id]) { row.className += " wont"; const why = el("p", "err", fileFits[f.id]), state = el("div", "tfstate"); why.setAttribute("role", "alert"); state.append(why); row.append(state); }
+      parts.push(row);
     }
-    if (only) parts.push(fileNotice("", el("b", null, "Only " + only + (only.includes(" and ") || /^\d/.test(only) ? " get" : " gets") + " the note. The file can be opened by anyone who can open \"" + info.folder.name + "\"."),
+    const goes = d.files.some(f => !fileFits[f.id]);
+    if (goes && only) parts.push(fileNotice("", el("b", null, "Only " + only + (only.includes(" and ") || /^\d/.test(only) ? " get" : " gets") + " the note. The file can be opened by anyone who can open \"" + info.folder.name + "\"."),
       el("p", "hint", "When you send, a copy goes into that folder. Not for everybody there? Remove the file, and share it with " + only + " in another way.")));
-    else parts.push(el("p", "hint", "When you " + sends + ", a copy goes into \"" + info.folder.name + "\". Anyone who can open that folder can open it."));
+    else if (goes) parts.push(el("p", "hint", "When you " + sends + ", a copy goes into \"" + info.folder.name + "\". Anyone who can open that folder can open it."));
   }
   const left = pendingFiles(info.folder ? { files: [], uploading: d.uploading, fileNote: d.fileNote } : d, render);
   if (left.children.length) parts.push(left);
@@ -8167,6 +8197,7 @@ function render() {
     const anyLive = state.streams.some(x => !x.archived);
     if (!live.length && !state.error && !sb.children.length && (state.query || !isTeamKey(tab))) sb.append(!state.query && tab !== null ? noCardOnTab(tab) : el("div", "empty", state.query ? "No card matches the search." : anyLive ? "No work streams on this board." : noCardsYet()));
   }
+  if (state.loaded >= COLLECTIONS.length) window.boardDrawn = true;  // for guard.js
   discsDrawn(); showNewDisc();
   drawKnowledge();
   drawFirstSteps();
@@ -10752,7 +10783,9 @@ window.addEventListener("pagehide", () => {
 // An arrow is greyed out while its way shows nothing else.
 const asApp = window.matchMedia("(display-mode: standalone), (display-mode: window-controls-overlay)"), stepBack = document.getElementById("stepBack"), stepForward = document.getElementById("stepForward");
 function drawSteps() {
-  const isApp = asApp.matches || navigator.standalone === true, line = isApp ? stepLine : [], at = line.indexOf(stepAt.step), now = line.length > 1 && state.loaded >= COLLECTIONS.length ? looksOf(placeNow()) : "";
+  // At the page's start the steps of the window before a reload are there, and most of the page's program is not. keepPlaceSoon draws them once the board is read.
+  if (state.loaded < COLLECTIONS.length) return;
+  const isApp = asApp.matches || navigator.standalone === true, line = isApp ? stepLine : [], at = line.indexOf(stepAt.step), now = line.length > 1 ? looksOf(placeNow()) : "";
   const leads = (way) => way.some(step => !steps.has(step) || !isGone(steps.get(step)) && looksOf(steps.get(step)) !== now), isBack = leads(line.slice(0, Math.max(0, at))), isAhead = leads(line.slice(at + 1)), off = !isBack && !isAhead;
   stepBack.disabled = !isBack; stepForward.disabled = !isAhead;
   if (stepBack.hidden === off) return;
@@ -13525,7 +13558,7 @@ function discBox(s, inTop) {
   if (asks) { if (ask.length) ask[0].className = "primary"; post.className = ""; text.setAttribute("aria-label", "Your question to your agent on " + s.title); bar.className = bar.className.replace(" toperson", ""); }
   row.append(text, ...(takeFiles ? [teamClip(text.id, d, takeFiles)] : []), ...(asks ? [] : atButton(text)), post, ...ask, actionsMenu(s, discActions(s)));
   const going = sendingLines(dk);
-  bar.append(...discRefused(s), ...notSentLines(dk, text.id, one => one.shown.ask ? askDisc(s, one) : postDisc(s, one)), ...heldLine(d, (held) => press(held), "Post anyway"), ...along, row, said, ...(asks ? [] : [notifyLine(s)]), ...(going ? [going] : []), ...(takeFiles ? teamBoxLines(text.id, d, "", "post") : []));
+  bar.append(...discRefused(s), ...notSentLines(dk, text.id, one => one.shown.ask ? askDisc(s, one) : postDisc(s, one)), ...heldLine(d, (held) => press(held), "Post anyway"), ...refusedLine(d), ...along, row, said, ...(asks ? [] : [notifyLine(s)]), ...(going ? [going] : []), ...(takeFiles ? teamBoxLines(text.id, d, "", "post") : []));
   if (!discs.hubOk) bar.append(el("div", "wait", "The team's server does not answer. What you post here goes out when it does."));
   return bar;
 }
@@ -13539,7 +13572,7 @@ function postDisc(s, one, anyway) {
       const now = discCard(s.id); if (now) await readDisc(now);  // the chat has it before the line that says it is being sent goes
       noLongerOnTheWay(dk, one);
       if (!told && strangers(text).length) sayBelow("Posted. " + nobodyWords(text));
-    } catch (e) { bringBack(dk, one); const d = boxOf(s); if (d.back !== one || !heldBack(d, e)) fail(e); if (files.length) loadTeam(); }
+    } catch (e) { bringBack(dk, one); const d = boxOf(s); if ((d.back !== one || !heldBack(d, e)) && !refusedBeside(d, one, e)) fail(e); if (files.length) loadTeam(); }
   });
 }
 // The person's lines that the team's server did not take, with why. One for a discussion that is gone stands above the group.
@@ -14907,4 +14940,5 @@ readDrafts();
   if (hashTab() && window.board && window.board.team) openTeamAddress(hashTab());
   else loadTeam();
 })();
+window.boardScriptEnded = true;  // for guard.js
 </script>

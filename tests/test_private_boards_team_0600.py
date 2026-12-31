@@ -380,9 +380,11 @@ class WaysTest(PrivateCase):
         for place in ({"area": "Hiring"}, {"owner": "ops"}):
             with self.subTest(**place):
                 card, work = self.put(), press()
-                version = self.ask_board(self.alice, "read", card=card)["card"]["summary"]["version"]
-                self.act(self.alice, "take", card, title="quaggaMine", text="quaggaFirstWords", give=True, version=version, private=False, press=work, **place)
-                self.assertEqual((self.tick_of(work), self.alice.docs("streams")[work]["version"]), ((True, "board"), 1))
+                there = self.ask_board(self.alice, "read", card=card)["card"]
+                self.act(self.alice, "take", card, title="quaggaMine", text="quaggaFirstWords", give=True, version=there["summary"]["version"], private=False, press=work, **place)
+                made = self.alice.docs("streams")[work]
+                heard = made["data"]["fromTeam"]["stamp"] != there["stamp"]  # the board heard from the server that the card moved, and wrote its new stamp: a write of its own, sooner or later
+                self.assertEqual((self.tick_of(work), made["version"] - heard), ((True, "board"), 1))  # the tick was there from the first write
                 self.hub.call("POST", "/api/shared/line", {"card": card, "text": "One more thing.", "names": [], "clientId": press()}, token)
                 self.until(lambda: [line["text"] for line in self.alice.card(work)["fromTeam"]["lines"]] == ["One more thing."], 20)
                 self.update(work, summary="quaggaSummary", state="idle")

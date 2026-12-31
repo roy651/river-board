@@ -187,12 +187,13 @@ class StatesTest(PressCase):
                 self.assertIn("inset", looks["chosen"])
                 self.assertEqual([name for name, found in looks.items() if "inset" in found], ["chosen"])
 
-    TEAM = """const given = { link: { state: "connected", team: "Core", name: "Bob", memberId: "bob", sharing: "on", marks: {} }, members: [{ id: "alice", name: "Alice" }, { id: "bob", name: "Bob" }] }; window.board.team.info = async () => given; team = given; render();"""
+    TEAM = """const given = { link: { state: "connected", team: "Core", name: "Bob", memberId: "bob", sharing: "on", marks: {} }, members: [{ id: "alice", name: "Alice" }, { id: "bob", name: "Bob" }] }; window.board.team.info = async () => given; await loadTeam();"""  # by the page's own read: else its next one, after 15 seconds, looks like a change of team, and drops who was chosen
 
     def test_send_to_primary_and_chosen_buttons_have_all_their_states(self):
         """Plain, hovered and held down by the ground alone, each part of "Send to" on its own, also when the words go to a teammate, and a chosen option."""
         page = self.person()
         self.show(page, "stacked", "w2")
+        page.until("teamKey !== undefined")  # the page's first read is over, which knows of no team
         page.run(self.TEAM)
         page.until("document.getElementById('to-w2')")
         page.click("([...document.querySelectorAll('.opt')].find(e => e.textContent === 'Right'))")
@@ -224,6 +225,8 @@ class StatesTest(PressCase):
             page.dark(dark)
             if whom == "teammate":
                 page.run("%s.click(); [...document.querySelectorAll('#tolist-w2 [role=option]')].find(b => b.textContent === 'Alice').click();" % inner)
+                page.run("await loadTeam();")  # as every 15 seconds: who was chosen stays
+                self.assertEqual(page.run("return %s.textContent" % inner), "Alice")
             for kind in kinds if whom == "agent" else ("outer", "inner"):
                 with self.subTest(whom=whom, dark=dark, kind=kind):
                     found = looks(*kinds[kind])

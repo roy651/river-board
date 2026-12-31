@@ -8,6 +8,7 @@ Run from the plugin folder:
 import json
 import shutil
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from test_board import CHROME
 from test_teamfiles_link_0640 import PDF, FilesCase
 from test_watch import Browser
 import board_teamfiles
-from teamfiles_people import attach, files_for, make_place, opened, place, press, sync
+from teamfiles_people import attach, files_for, make_place, only_stand_ins, opened, place, press, sync
 
 ROWS = '[...document.querySelectorAll(".teamfile")].filter(e => e.getClientRects().length)'
 
@@ -30,6 +31,7 @@ class OnePerson(Person):
         self.page = self.browser.open("about:blank")
         self.browser.send("Page.enable", self.page)
         self.size(width, height)
+        only_stand_ins()
         self.go()
 
     def front(self):
@@ -213,6 +215,69 @@ class DiscussionTest(PageCase):
         b.says("does not hear where the folder lies.")
         b.click("#send-" + note)
         self.until(lambda: any(item.get("files") for item in self.docs(self.blake, "items").values()))
+
+
+class RefusedOnThePageTest(PageCase):
+    """The finding: run.sh on a note, Send pressed, and 2.5 seconds later nothing on the page said why it did not go."""
+
+    def refused(self, page, box, send, words):
+        """A script in this box says at once that it cannot go. After the press the reason stands beside the box, until something changes there."""
+        line = "document.querySelector('#notebar-" + box + " .refusedline')"
+        page.choose_file("ask-" + box, "run.sh", b"echo hello")
+        page.until("[...document.querySelectorAll('.teamfile.wont')].some(e => e.textContent.includes('run.sh is a program, a script or a shortcut, and those cannot be sent.') && e.textContent.includes('Remove'))")
+        self.assertFalse(page.run("return !!" + line))
+        page.click(send)
+        page.until(line)
+        time.sleep(3)
+        self.assertIn("Not sent: run.sh is a program", page.run("return " + line + ".textContent"))
+        self.assertTrue(page.run("const at = " + line + ".getBoundingClientRect(); return at.height > 0 && at.top >= 0 && at.bottom <= innerHeight"))
+        self.assertEqual(page.run("return document.getElementById('ask-" + box + "').value"), words)
+        page.click("#ask-" + box)
+        page.type(" More.")
+        page.until("!" + line)
+        page.press("Remove")
+        page.until("!document.querySelector('.teamfile.wont')")
+
+    def test_in_the_box_of_a_card_for_every_reason(self):
+        self.shared(self.blake)
+        b = self.page(self.blake, "blake")
+        b.write_to("w21", "Alice", "Run this.")
+        self.refused(b, "w21", "#send-w21", "Run this.")
+        # The other reasons come from the server at the press.
+        line = "(document.querySelector('#notebar-w21 .refusedline') || {}).textContent"
+        for name, words in (("passwords.txt", "may hold a secret"), ("prices.pdf", "the folder is not on this computer now")):
+            b.choose_file("ask-w21", name)
+            b.until("[...document.querySelectorAll('#notebar-w21 .teamfile')].some(e => e.textContent.includes(" + json.dumps(name) + "))")
+            if name == "prices.pdf":
+                place(self.blake).rename(place(self.blake, "away"))
+            b.click("#send-w21")
+            b.until("(" + line + " || '').includes(" + json.dumps(words) + ")")
+            time.sleep(3)
+            self.assertIn(words, b.run("return " + line))
+            b.press("Remove")
+            b.until("!" + line)
+        self.assertEqual(self.docs(self.alice, "items"), {})
+
+    def test_in_an_answer_in_the_inbox(self):
+        self.shared(self.blake)
+        self.sends(self.alice, attach(self.alice, "prices.pdf", PDF), to=["blake"], text="The prices.", card="w12", first=True, inTeam=self.alice.call("GET", "/api/team")[1]["link"]["key"])
+        b = self.page(self.blake, "blake")
+        self.arrived_card(b, "The prices.")
+        note = b.run("return state.streams.find(s => s.state === 'incoming').id")
+        b.click("#ask-" + note)
+        b.type("Run this.")
+        self.refused(b, note, "#send-" + note, "Run this.")
+
+    def test_in_a_discussion(self):
+        self.shared(self.blake)
+        self.until(lambda: press(self.alice, "/api/shared/list")["can"] and press(self.blake, "/api/shared/list")["can"])
+        card = press(self.alice, "/api/shared/create", title="How do the orders go?", text="This month?", press="a" * 24)["card"]
+        self.until(lambda: any(row["id"] == card and row["lines"] for row in press(self.blake, "/api/shared/list")["cards"]))
+        b = self.page(self.blake, "blake")
+        self.discussion(b, card)
+        b.click("#ask-disc-" + card)
+        b.type("Run this.")
+        self.refused(b, "disc-" + card, "#post-disc-" + card, "Run this.")
 
 
 class RepairedTest(PageCase):

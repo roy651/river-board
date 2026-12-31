@@ -13,13 +13,18 @@ plugin.json has no heading here.
 - **The agent that writes it has no tools** and gets only what every member can see already. Private cards, chats and discussions are never in it.
 - **"Only for you" in your morning digest**, if you want it: a line or two from your own cards. They stay on your board, and Copy leaves them out.
 - **An admin sets the days and the time, and can turn it off for the team.** Anyone who is an admin, and the person whose agent wrote it, can remove an overview for everybody. The team's server needs an update for all of this, and with an older one everything works as before.
+
+## 0.64.0 (2027-01-01)
+
 - **Files on notes to colleagues and in discussions.** The paper clip is there too now, for up to 100 MB. When you send, River Board copies the file into a folder that your team shares through Box, OneDrive, Google Drive or a network drive. The note carries the file's name and its place in that folder, never a path of your computer, and River Board signs in nowhere.
 - **An admin sets the folder** in the team's settings, or while they open a new team: the folder itself, and its link on the web for those who do not have it yet. Without one, the paper clip offers to ask the admin. An admin can change or remove it: nothing in it is moved or deleted, and the files sent before still open.
 - **You show once where the folder lies on your computer.** River Board looks for it where Box, OneDrive and Google Drive show their folders, and asks before it takes it. Only your board keeps the path.
-- **Open gives a file to your computer's own program for it**, at your press alone. That is for PDF, pictures, text, Markdown, CSV, Word, Excel and PowerPoint, when it is a plain document: one with macros, formulas in a CSV, or anything that it loads from another place is only shown, and the page says why. Any other file has "Show in Finder" or "Show in Explorer". Programs, scripts and shortcuts are not sent, and have no button when they come.
+- **Open gives a file to your computer's own program for it**, at your press alone. That is for PDF, pictures, text, Markdown, CSV, Word, Excel and PowerPoint, when it is a plain document: one with macros, formulas in a CSV, or anything that it loads from another place is only shown, and the page says why. Any other file has "Show in Finder" or "Show in Explorer". Programs, scripts and shortcuts are not sent, which the page says as soon as you choose one, and have no button when they come.
 - **A file that is not there says why**: not on your computer yet, deleted or moved, or the folder is away. A press asks the sender for it again.
 - **Claude sees a colleague's file only with a tick of its own**, "And a copy of prices.pdf", under "With Blake's note". It gets a copy, and does not hear where the folder lies.
 - Anyone who can open the shared folder can open every file in it, also one on a note to one person. The page says so before you send. The team's server needs this version. A colleague on an older version sees a line with the file's name.
+- **Fixed: the installed app stayed empty after a reload**, also after the one an update makes by itself, until its window was closed and opened again. It happened once you had gone from one open card to another in that window.
+- **A board that cannot be shown says so**, with a Reload button that opens it again at the start and keeps what you typed. What went wrong is noted in `.claude/board/not_drawn.jsonl`, without any text of your cards.
 
 ## 0.63.0 (2026-12-31)
 

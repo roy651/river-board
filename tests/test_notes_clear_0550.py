@@ -418,9 +418,10 @@ class CrossingTest(NotesCase):
         self.assertEqual(owing(), ["Avery", "Cara"])
         self.team(self.alice, "writeback", card="w12", item="reply-" + note, text="The big one.", to=["cara"], seen=self.seen(note))
         self.assertEqual((owing(), self.wait(note)["status"], self.wait(note)["note"]["expects"]), (["Avery", "Cara"], "waiting", "done"))
+        self.until(lambda: any("The big one." in str(line.get("text")) for line in self.docs(cara, "talk").values() if line["who"] == "team"))
         self.team(cara, "done", card="note-" + note, text="Done, the big one.")
         self.answered(note)
-        self.assertEqual(owing(), ["Avery"])
+        self.until(lambda: owing() == ["Avery"])  # since Cara has the further word, her words and that it is done come one after the other
         self.team(self.alice, "done", card="w12", item="reply-" + note)
         self.team(avery, "done", card="note-" + note)
         self.until(lambda: self.wait(note)["status"] == "open")
