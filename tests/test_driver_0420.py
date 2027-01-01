@@ -352,7 +352,7 @@ class AskTest(DriverTest):
             self.answer(ask, choice, words)
             self.assertTrue(wait_until(lambda: self.item(ask)["status"] == "closed", 5))
             # The item closes when the answer goes out, and the stand-in Bob writes it down a moment later.
-            wait_until(lambda: self.log("answer")[-1]["result"].get("content") == given, 5)
+            wait_until(lambda: self.log("answer") and self.log("answer")[-1]["result"].get("content") == given, 5)
             self.assertEqual(self.log("answer")[-1]["result"], {"action": "accept", "content": given})
         self.closed(note)
 
