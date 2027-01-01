@@ -62,6 +62,7 @@ import board_items
 import board_login
 import board_parts
 import board_platform
+import board_stats
 import board_trust
 import board_unable
 import board_watch
@@ -237,6 +238,7 @@ class Turn:
         self.asked = set()           # tool call ids the person was asked about
         self.allowed = set()         # and those the board allowed by itself (board_allow.py)
         self.whole = False           # it came to its end by itself
+        self.counted = set()         # the tool calls counted for the usage statistics
         self.folder = ""             # where the agent works
         self.over = False            # its line is on the card
         # Of a turn that goes on with a question set aside (board_aside.py):
@@ -657,6 +659,8 @@ class Session:
             if turn:
                 import board_allow
                 board_allow.turn_is_over(self, turn, turn.whole)
+            if turn and turn.begun:
+                self.store.tally("rb.model.driven_turns", event=board_stats.turn_event(turn.over, turn.whole), agent=board_stats.agent_name(self.adapter.NAME))
             if turn and turn.ran() and not turn.over and self.store.get("streams", turn.card):
                 self.say(turn.card, self.adapter.SHORT_NAME + " stopped before it answered.", **board_alone.ran(turn.ran()))
         return None
@@ -804,6 +808,9 @@ class Session:
         call_id = str(call.get("toolCallId"))
         if call_id not in turn.started and call_id not in turn.refused:
             turn.started[call_id] = one_line(call.get("title") or "a tool", 120)
+            if call_id not in turn.counted:  # one that asked for permission first is dropped from `started` and comes again
+                turn.counted.add(call_id)
+                self.store.tally("rb.model.driven_tool_calls", agent=board_stats.agent_name(self.adapter.NAME))
             self.driver.note_tool(self.name, first_of(turn.started))
 
     def put_questions(self, turn, questions):
@@ -832,6 +839,8 @@ class Session:
         import board
         import board_aside
         turn.begun = True
+        self.store.tally("rb.model.driven_turns", event="started", agent=board_stats.agent_name(self.adapter.NAME))
+        self.store.tally_agent(self.adapter.NAME)
         self.busy_since = None
         if self.store.usage:
             self.store.usage.turn_began(self.adapter, turn.sid, self.spent)
@@ -934,6 +943,8 @@ class Session:
                 self.open_again(item_id, doc["data"])
                 continue
             del turn.asks[item_id]
+            if status == "answered" and ask.request["method"] == "session/request_permission":
+                self.store.tally("rb.ask.permission", answer="allowed" if doc["data"].get("choice") in ask.runs else "refused")
             if status == "answered" and doc["data"].get("choice") in ask.runs:
                 self.tool_started(turn, ask.call)
                 board_allow.note_yes(self, ask.call)
@@ -1353,6 +1364,9 @@ class Driver:
         """Whether an agent works for the board now, from the prompt on, so that ending the server would cut it off."""
         with self.store.lock:
             return bool(self.overview.writing) or any(session.turning for session in self.sessions.values())
+
+    def turns_now(self, sid):
+        return any(session.turning and session.sid == sid for session in list(self.sessions.values()))
 
     def names_at_work(self):
         """The agents behind working(), by the names the page has for them."""

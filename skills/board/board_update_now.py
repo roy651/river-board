@@ -30,6 +30,7 @@ import agent
 import board_doctor
 import board_launcher
 import board_platform
+import board_stats
 import board_updates
 
 HERE = Path(__file__).resolve().parent
@@ -298,8 +299,10 @@ def main():
             print(repr(error), flush=True)
         keep_running(args.project)
         write_state(args.project, state="failed", reason=str(error) or repr(error), **fields)
+        board_stats.count(board_dir(args.project), "rb.health.upgrades", event="update_failed")
         return 1
     write_state(args.project, state="done", **dict(fields, version=version), sessions=args.how == CLAUDE)
+    board_stats.count(board_dir(args.project), "rb.health.upgrades", event="update_done")
     return 0
 
 

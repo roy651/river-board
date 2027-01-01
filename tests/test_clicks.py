@@ -39,7 +39,7 @@ class Clicks(BoardTest):
         """{(stat, attribute values in the order of their names): value} of today, without the server's own counts of errors and starts."""
         totals = board_stats.day_totals(self.project / ".claude" / "board", board_stats.today())
         return {(total["stat"], *(value for _, value in sorted(total["attrs"].items()))): total["value"]
-                for total in totals if not total["stat"].startswith("rb.health.restarts") and total["stat"] != "rb.health.errors"}
+                for total in totals if not total["stat"].startswith("rb.health.restarts") and total["stat"] not in ("rb.health.errors", "rb.cli.refusals")}
 
 
 class CountRouteTest(Clicks):

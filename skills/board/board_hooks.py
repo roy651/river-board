@@ -188,7 +188,7 @@ def sight_recorded_boards(event, hook):
         server = board.read_server_file(entry["project"])
         try:
             if server:
-                seen(server, sid, event, hook_folder, None, timeout=SIGHTING_SECONDS, more=work_said(event, hook))
+                seen(server, sid, event, hook_folder, None, timeout=SIGHTING_SECONDS, more=work_said(event, hook), again=continued(hook))
         except Exception:
             continue  # one board that fails leaves the others their sighting
 
@@ -198,6 +198,11 @@ def session_line(adapter, session):
     if not getattr(adapter, "SESSION_NAME", None):
         return ""
     return "You work on this board as the session " + str(session) + "."
+
+
+def continued(hook):
+    """Whether this stop is of a turn that a Stop hook made go on."""
+    return hook.get("stop_hook_active") is True or hook.get("continuation_active") is True
 
 
 def work_said(event, hook):
@@ -225,10 +230,13 @@ def turn_goes_on(event, hook):
     sight_recorded_boards("turn", hook)
 
 
-def seen(server, sid, event, hook_folder, session, timeout=SEEN_SECONDS, more=None):
+def seen(server, sid, event, hook_folder, session, timeout=SEEN_SECONDS, more=None, again=False):
+    """`again`: a stop of a continued turn (continued), which the usage statistics do not count a second time."""
     import agent
     import board
     body = {"sid": sid, "event": event, "agent": agent.current().NAME, "folder": str(hook_folder), "session": session, **(more or {})}
+    if again:
+        body["continued"] = True
     board.request(server, "POST", "/api/seen", body, timeout=timeout)
 
 
@@ -748,7 +756,7 @@ def stop(hook):
         status, answer = board.request(server, "POST", "/api/turn", {"sid": sid, "start": second_of(start_time) or second_of(now), "text": cut(text)}, timeout=HOOK_SECONDS)
         kept = answer.get("kept") if status == 200 and isinstance(answer, dict) else None
     # After a turn too: only /api/seen carries the folder and its session (see the module docstring).
-    seen(server, sid, "stop", hook_folder, session, more=work_said("stop", hook))
+    seen(server, sid, "stop", hook_folder, session, more=work_said("stop", hook), again=continued(hook))
     if not adapter.REPLIES_THROUGH_HOOKS:
         return waiter_check(adapter, hook, sid, server, folder) or chat_check(adapter, hook, sid, folder, kept)
     if not adapter.STOP_CONTINUES or hook.get("stop_hook_active") is True or hook.get("continuation_active") is True or os.environ.get(DRIVEN_VARIABLE):

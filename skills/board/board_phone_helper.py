@@ -35,6 +35,7 @@ import agent
 import board_doctor
 import board_phone
 import board_platform
+import board_stats
 import mirror
 
 # board is imported inside the functions that use it: board.py imports this file.
@@ -157,6 +158,7 @@ def start(project):
             print(why)
             return 1
         board.update_mirror_meta(server, {"helperId": found, "helperStartedAt": board_phone.iso_ms(board.utc_now())})
+    board_stats.count(board.board_dir(project), "rb.phone.helper", event="started")
     print("Started the phone helper: " + name + " (" + found + "). It reads the phone page. You see it in " + adapter.HELPER_LIST + ".")
     return 0
 
@@ -171,6 +173,7 @@ def stop(project, why="It was stopped.", hold=STOPPED):
         return 0
     take_away(copy)
     board.update_mirror_meta(server, {"helperId": "", "helperWhy": why, "helperHold": held(board.utc_now(), hold)})
+    board_stats.count(board.board_dir(project), "rb.phone.helper", event="stopped")
     print("Stopped the phone helper.")
     return 0
 
@@ -247,6 +250,7 @@ def take_read(project):
     if FAILED in texts or REPLIES not in texts or mode is None:
         problem = texts.get(FAILED) or "the small session could not call the tools that read the page"
         board.update_mirror_meta(server, {"pollError": {"reason": problem, "at": board_phone.iso_ms(board.utc_now())}})
+        board_stats.count(board.board_dir(project), "rb.phone.helper", event="read_error")
     else:
         try:
             board.read_page(project, None, board.pointer(project).get("session"), str(folder / REPLIES), None, mode, False, None, helper=True)

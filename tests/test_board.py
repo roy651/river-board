@@ -4520,6 +4520,8 @@ document.getElementById = (id) => ({ splitList: list, streams: pane, splitPane: 
 document.documentElement = { dataset: { view: "split" } };
 let chosenId = "";
 const newest = []; function showNewest(id) { newest.push(id); }
+// The count of a full text read is stood in for (test_more_stats runs the real one).
+const broughtUp = new Set(), countFullText = () => {};
 Date.now = () => Date.UTC(2026, 11, 16, 12, 0);
 const read = { updatedAt: "2026-12-16T10:00:00Z", readAt: "2026-12-16T10:00:00Z" };
 // A row as { cls, id, current, title, right, chips, related }: the title, what stands at the right of its row, and the chips with the

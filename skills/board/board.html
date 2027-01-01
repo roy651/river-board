@@ -6200,6 +6200,17 @@ let chatView = (() => { try { const kept = localStorage.getItem("board-chat-view
 // What a card's Chat shows: Full in place of a Session that this card does not have, or while the person looks at one line of the card (goToSource).
 function viewOf(id) { const held = sessions[id]; return chatView === "session" && (!(window.board && window.board.session) || (held && (held.why || held.aside))) ? "full" : chatView; }
 const turnsOf = {};  // stream id -> { key: the ids of Claude's lines asked for, turns, asking, again }
+// rb.card.full_text_read: a card counts when the person brings up its Chat with the full text of a turn: opens the card, presses the Chat
+// tab or chooses Full. A card restored at load does not count, nor a turn that arrives on a Chat that stands open.
+const broughtUp = new Set();  // the ids of the cards of such a press, until a drawing shows whether the text of a turn is there
+function countFullText() {
+  for (const id of broughtUp) {
+    const box = document.getElementById("talk-" + id);
+    if (box && box.dataset.full) tally("rb.card.full_text_read");
+    else if (box && turnsOf[id] && turnsOf[id].asking) continue;  // its turns are on their way
+    broughtUp.delete(id);
+  }
+}
 function cardTurns(s, lines) {
   const key = lines.filter(t => t.who === "claude").map(t => t.id).join("\n");
   const held = turnsOf[s.id] || (turnsOf[s.id] = { key: null, turns: [], asking: false, again: false });
@@ -6360,7 +6371,7 @@ function chooseView(s, key) {
   if (viewOf(s.id) === key && chatView === key) return;
   chatGoal = { card: s.id, place: chatGoal && chatGoal.card === s.id && Math.abs(scrolledTo() - chatGoal.left) < 2 ? chatGoal.place : chatPlace(s.id), at: Date.now() };
   chatView = key; tally("rb.ui.view_settings", { setting: "chat", value: key }); keepChoice("board-chat-view", key); held.aside = false; held.following = !chatGoal.place; held.stoodAt = 0;
-  if (key === "full") for (const id of Object.keys(turnsOf)) turnsOf[id].key = null;
+  if (key === "full") { for (const id of Object.keys(turnsOf)) turnsOf[id].key = null; broughtUp.add(s.id); }
   render(); keepCardInView(s.id); reachGoal();
   if (chatGoal) chatGoal.left = scrolledTo();  // a card that got shorter than the window stands a little lower
 }
@@ -6700,6 +6711,7 @@ function talkFace(s) {
     face.append(bar);
   }
   const box = el("div", "talk"); box.id = "talk-" + s.id;
+  if (drawn.slice(0, end).some(x => x.turn)) box.dataset.full = s.id;  // the full text of a turn shows here (countFullText)
   const newestYours = lines.find(t => t.who === "you");
   const current = chat.at >= 0 ? chat.matches[chat.at] : -1;
   for (let n = 0; n < end; n++) {
@@ -6846,6 +6858,7 @@ function goToSource(s, p, look = "flash") {
     const turns = viewOf(s.id) === "full" && turnsOf[s.id] ? turnsOf[s.id].turns : [], turn = turnOf({ id: p.talk }, turns);
     const entries = cardEntries(s.id), at = entries.findIndex(t => t.id === p.talk || (!!turn && turnOf(t, turns) === turn));
     if (at >= 0) revealLine(chatOf(s.id), entries, at);
+    if (!document.getElementById("talk-" + s.id)) broughtUp.add(s.id);  // this jump opens the card on Chat
   }
   flipId = s.id; render();
   // A settled item does not show its blocks, so fall back to the item, then to the card.
@@ -7395,7 +7408,7 @@ function renderStream(s, inPane) {
 function pressHead(s, isOpen) {
   tally("rb.card.expanded", { state: isOpen ? "closed" : "opened" });
   if (isOpen) { expanded[s.id] = false; render(); return; }
-  goAsStep(() => openAtUnsent(s.id, () => { expanded[s.id] = true; render(); if (tabs[s.id] === "talk") showNewest(s.id); }));
+  goAsStep(() => openAtUnsent(s.id, () => { expanded[s.id] = true; broughtUp.add(s.id); render(); if (tabs[s.id] === "talk") showNewest(s.id); }));
 }
 // The row of an open card's tabs, each [key, label, count, whether it needs the person], with `tab` chosen.
 function cardTabBar(s, shownTabs, tab) {
@@ -7403,7 +7416,7 @@ function cardTabBar(s, shownTabs, tab) {
   const mk = (key, label, n, hot) => {
     const t = el("button", "tab" + (hot ? " hot" : ""), label); t.id = "tab-" + key + "-" + s.id; t.setAttribute("role", "tab"); t.setAttribute("aria-selected", String(tab === key));
     if (n) t.append(el("span", "n", n));
-    t.addEventListener("click", (ev) => { if (tab !== key) { tally("rb.card.tab_opened", { tab: key === "talk" ? "chat" : key, via: ev.detail === 0 ? "keys" : "mouse" }); tabs[s.id] = key; flipId = s.id; render(); keepCardInView(s.id); if (key === "talk") showNewest(s.id); } });
+    t.addEventListener("click", (ev) => { if (tab !== key) { tally("rb.card.tab_opened", { tab: key === "talk" ? "chat" : key, via: ev.detail === 0 ? "keys" : "mouse" }); tabs[s.id] = key; flipId = s.id; if (key === "talk") broughtUp.add(s.id); render(); keepCardInView(s.id); if (key === "talk") showNewest(s.id); } });
     return t;
   };
   bar.append(...shownTabs.map(t => mk(...t)));
@@ -7840,6 +7853,7 @@ function render() {
   placeOpenMenu(); placePickList(); drawAt();
   keepJumpMark();
   findNames(); linkNames();
+  countFullText();
   if (heldLink) focusLink(heldLink);
   carryOldAreas();
   keepPlaceSoon();
@@ -9423,7 +9437,7 @@ function chooseCard(id) { letGo(id); chosenId = id; keepChoice("board-split-sele
 // `walk`: by the arrow keys, from card to card.
 function selectCard(id, walk) {
   if (id === chosenId) { chooseCard(id); render(); return; }
-  goAsStep(() => openAtUnsent(id, () => { chooseCard(id); render(); showChosen(id); }, walk), "", walk);
+  goAsStep(() => openAtUnsent(id, () => { chooseCard(id); broughtUp.add(id); render(); showChosen(id); }, walk), "", walk);
 }
 function showChosen(id) { const pane = cardPane(); if (pane) pane.scrollTop = 0; if (tabs[id] === "talk") showNewest(id); }
 // A row of the list, with the rows of a card's head (see renderStream): the title, the archive button of a done card, and at the right
@@ -14242,7 +14256,7 @@ if (window.board && window.board.statistics) {
   yes.type = no.type = shut.type = "button"; yes.id = "statsYes"; no.id = "statsNo"; shut.id = "statsShut";
   const buttons = el("div", "row"); buttons.append(yes, no, shut);
   statsAsk.append(title,
-    el("p", null, "River Board counts how its features are used, per day: numbers only, no text, titles, names or paths. With your yes, a statistics server gets the counts of each finished day, also those kept from the last 30 days, with a random id of the board and, on a team board, a code for the team. The yes holds for every board on this machine, and a later yes also sends up to 30 earlier days."),
+    el("p", null, "River Board counts how its features are used, per day: numbers only, no text, titles, names or paths. With your yes, a statistics server gets the counts of each finished day, also those kept from the last 30 days, with a random id of the board and, on a team board, a code for the team. The yes holds for every board on this machine, and a later yes also sends up to 30 earlier days. It also sends a daily picture of the board's sizes, such as how many cards, asks and sessions there are."),
     el("p", "hint", "Whoever runs the server gives you its line. The settings menu has this choice too."),
     statsAskLine, statsAskError, buttons);
   document.getElementById("offers").before(statsAsk);
