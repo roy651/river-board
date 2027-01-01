@@ -1348,6 +1348,9 @@ River Board counts how its features are used, per day: numbers only, such as how
 title, name, path or id. The counts stay in `.claude/board/stats/<day>.jsonl` of each board for 30 days. Nothing leaves your machine
 until you say yes.
 
+- **Clicks on the page.** The page also counts clicks that change only the view: the split view and expand or collapse all, search, the look and
+  view settings, menus, card tabs, drawers, Copy buttons and the team page's tabs and table. With them go the seconds the page was in front
+  and the number of its script errors. Never a search text, a title or a name.
 - **The question.** A board page asks once, above the cards: "Send usage statistics?", with Yes, No and a field for the server line. The
   settings menu has the same choice, "Send usage statistics", and the line, at any time. A yes counts only from a press on the page:
   an agent cannot give it for you.

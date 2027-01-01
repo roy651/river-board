@@ -24,9 +24,20 @@ LOCK_SECONDS = 0.05  # the server counts while it holds the board's lock: a boar
 ASK_KINDS = ("decision", "action", "question", "other")
 SIZES = ("lt100k", "lt1m", "lt10m", "ge10m")
 # The first part of a request's path after /api/, with _ for -, for rb.health.errors. Anything else is "other".
-ROUTES = ("acquire", "answer", "areas", "attach", "attachments", "block", "close", "connect", "docs", "explain", "files", "finish", "ice",
+ROUTES = ("acquire", "answer", "areas", "attach", "attachments", "block", "close", "connect", "count", "docs", "explain", "files", "finish", "ice",
           "knowledge", "move_area", "move_out", "move_session", "move_under", "presence", "reopen", "session", "shared", "sign_in",
           "stop", "team", "turn", "unblock", "update", "usage", "who_sees", "work", "write", "other")
+# The closed lists of the stats that only the page counts (POST /api/count).
+CARD_TABS = ("needs", "updates", "chat", "artifacts", "pins")
+# The entries of a card's Actions menu, by a fixed key. An entry the page does not know counts as "other".
+MENU_ENTRIES = ("open", "remind", "pause", "run_now", "schedule", "got_it", "done_tell", "move_under", "move_board", "unblock", "untrack", "stop_waiting",
+                "blocked_by", "done", "backlog", "team_backlog", "deadline", "off_backlog", "archive", "bring_back", "reopen", "follow",
+                "close_discussion", "work_card", "link_card", "delete", "to_board", "ready", "old", "other")
+# The most entries one request of the page may carry, and the most one entry may add up to: seconds of focus, or clicks.
+PAGE_ENTRIES = 200
+FOCUS_STAT = "rb.use.focus_exact"
+MOST_SECONDS = 3600
+MOST_CLICKS = 1000
 CODES = (400, 401, 403, 404, 409, 410, 413, 429, 500, 502, 503, 504, 507)
 
 # Every stat there is: its attributes and the values each may have. A new stat is one line here.
@@ -50,6 +61,27 @@ STATS = {
     "rb.health.errors": {"route": ROUTES, "code": CODES},
     "rb.health.restarts": {"event": ("start", "stop", "idle_stop")},
     "rb.health.quarantine": {},
+    "rb.ui.view_split": {"view": ("split", "stacked")},
+    "rb.ui.expand_collapse_all": {"action": ("expand", "collapse")},
+    "rb.ui.search_used": {"action": ("opened", "shortcut", "archived", "ask_opened")},
+    "rb.ui.look_settings": {"setting": ("theme", "palette", "size", "width"),
+                            "value": ("light", "dark", "system", "slate", "paper", "ocean", "contrast", "100", "110", "125", "140", "150", "narrow", "wide", "full", "other")},
+    "rb.ui.view_settings": {"setting": ("log", "pins", "sticky", "alerts", "chat", "zone"), "value": ("on", "off", "short", "full", "session", "utc", "device", "other")},
+    "rb.ui.first_steps_opened": {"action": ("reopened", "closed")},
+    "rb.ui.app_installed": {"step": ("pressed", "accepted")},
+    "rb.ui.settings_opened": {"what": ("menu", "tip")},
+    "rb.ui.desktop_alerts_shown": {},
+    "rb.ui.copy_pressed": {"what": ("text", "path", "ask_id", "card_label", "note", "link")},
+    "rb.card.tab_opened": {"tab": CARD_TABS, "via": ("mouse", "keys")},
+    "rb.card.expanded": {"state": ("opened", "closed")},
+    "rb.card.actions_menu": {"entry": MENU_ENTRIES},
+    "rb.card.work_list_opened": {},
+    "rb.card.usage_panel": {"what": ("strip", "compact")},
+    "rb.card.drawers_opened": {"drawer": ("archive", "ice", "log", "log_older")},
+    FOCUS_STAT: {},
+    "rb.team.view_tabs": {"tab": ("cards", "people", "insights", "settings")},
+    "rb.team.table_use": {"what": ("sort", "filter", "search", "panel")},
+    "rb.health.page_js_errors": {},
 }
 
 
@@ -91,6 +123,19 @@ def count(board_dir, stat, n=1, **attrs):
         append(path, line)
     except Exception:  # not only OSError: a lock helper that cannot load on this system must not break a board action either
         pass
+
+
+def page_counts(entries):
+    """(stat, n, attrs) of each entry of the page's request that can be counted: a stat of STATS with its own attribute names, and a
+    number in its bounds. The others are left out, and count() still checks the values."""
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        stat, attrs, n = entry.get("stat"), entry.get("attrs"), entry.get("n")
+        if not isinstance(stat, str) or stat not in STATS or not isinstance(attrs, dict) or set(attrs) != set(STATS[stat]):
+            continue
+        if type(n) is int and 0 < n <= (MOST_SECONDS if stat == FOCUS_STAT else MOST_CLICKS):
+            yield stat, n, attrs
 
 
 def append(path, line):

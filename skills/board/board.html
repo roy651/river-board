@@ -1430,6 +1430,39 @@ applyWidth(storedChoice("board-width", WIDTHS, "wide"));
 <script>
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
 const COLLECTIONS = ["streams", "items", "log", "talk", "reads", "meta", "pins"];
+// Usage counts of the clicks that send nothing else (board_stats.py has the stats and their values). Equal counts add up in memory and go
+// to the board's server once a minute and when the page is hidden. A failed post drops them. Nothing here may raise into the page.
+const TALLIES_EVERY_MS = 60000, PAGE_ERRORS_MOST = 20;
+const tallied = new Map();
+let pageErrors = 0;  // in this minute
+function tally(stat, attrs = {}) {
+  try {
+    const key = JSON.stringify([stat, attrs]), entry = tallied.get(key) || { stat, attrs, n: 0 };
+    entry.n += 1; tallied.set(key, entry);
+  } catch (e) {}
+}
+function sendTallies() {
+  try {
+    if (!tallied.size || !(window.board && window.board.count)) return;
+    const counts = [...tallied.values()]; tallied.clear();
+    window.board.count(counts).catch(() => {});
+  } catch (e) {}
+}
+setInterval(() => { pageErrors = 0; sendTallies(); }, TALLIES_EVERY_MS);
+// The seconds the page was visible and had the focus.
+setInterval(() => { if (document.visibilityState === "visible" && document.hasFocus()) tally("rb.use.focus_exact"); }, 1000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") sendTallies(); });
+// A "ResizeObserver loop" event is the browser putting a redraw off to the next frame, not a fault of a script.
+for (const name of ["error", "unhandledrejection"]) window.addEventListener(name, (ev) => {
+  if (!String(ev.message).startsWith("ResizeObserver loop") && pageErrors++ < PAGE_ERRORS_MOST) tally("rb.health.page_js_errors");
+});
+// The drawers of the board, by the id of their <details>. The split view's archive has no id: it says so in data-drawer.
+const DRAWER_FOLDS = { archiveFold: "archive", iceFold: "ice", logFold: "log" };
+document.addEventListener("click", (ev) => {
+  const sum = ev.target.closest && ev.target.closest("summary"), fold = sum && sum.parentNode;
+  const drawer = fold && (fold.dataset.drawer || DRAWER_FOLDS[fold.id]);
+  if (drawer && !fold.open) tally("rb.card.drawers_opened", { drawer });
+}, true);
 // query, withArchived and hits are the board's search (see searchCards): the text in the box, trimmed, "" while off;
 // whether archived cards are searched too; and the matches of the last drawing, per card id.
 const state = { db: null, canWrite: true, pinsRefused: false, viewerId: null, streams: [], items: [], log: [], talk: [], reads: [], meta: [], pins: [], loaded: 0, error: "",
@@ -2119,7 +2152,7 @@ function compactButton(ctx) {
   const box = el("span", "compact");
   const b = el("button", view.cls, view.label + " ▾"); b.type = "button"; b.id = "compactOpen"; b.title = view.title;
   b.setAttribute("aria-haspopup", "true"); b.setAttribute("aria-expanded", String(compactOpen));
-  b.addEventListener("click", () => { compactOpen = !compactOpen; drawUsagePanel(true); });
+  b.addEventListener("click", () => { compactOpen = !compactOpen; if (compactOpen) tally("rb.card.usage_panel", { what: "compact" }); drawUsagePanel(true); });
   box.append(b);
   if (!compactOpen) return box;
   const menu = el("span", "popmenu up"), ask = el("button", null, view.popup ? "Get ready again" : "Get ready to compact"); ask.type = "button"; ask.id = "compactAsk";
@@ -2187,7 +2220,7 @@ function drawMeters() {
   let strip = document.getElementById("usageOpen");
   if (!strip) {  // one button for good, so that it keeps the focus through each drawing
     strip = el("button", "usagestrip"); strip.type = "button"; strip.id = "usageOpen"; strip.setAttribute("aria-haspopup", "dialog"); strip.setAttribute("aria-controls", "usagePanel");
-    strip.addEventListener("click", () => showUsage(!usageOpen));
+    strip.addEventListener("click", () => { if (!usageOpen) tally("rb.card.usage_panel", { what: "strip" }); showUsage(!usageOpen); });
     box.append(strip);
   }
   strip.replaceChildren(...parts.map(p => p.node));
@@ -2350,6 +2383,7 @@ tick(); loadMeters(); checkInstalled(); setInterval(() => { tick(); loadMeters()
 function copyButton(text, words = "Copy") {
   const b = el("button", "small copy", words);
   b.addEventListener("click", async () => {
+    tally("rb.ui.copy_pressed", { what: "text" });
     try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; }
     catch (e) { const pre = b.parentElement.querySelector("pre"); const r = document.createRange(); r.selectNodeContents(pre); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = "Selected"; }
     setTimeout(() => { b.textContent = words; }, 1500);
@@ -2396,6 +2430,7 @@ function webLink(text, shown) {
 function pathChip(path) {
   const chip = el("span", "pathchip"); const code = el("code", null, path); const b = el("button", null, "Copy path");
   b.addEventListener("click", async () => {
+    tally("rb.ui.copy_pressed", { what: "path" });
     try { await navigator.clipboard.writeText(path); b.textContent = "Copied"; }
     catch (e) { const r = document.createRange(); r.selectNodeContents(code); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = "Selected"; }
     setTimeout(() => { b.textContent = "Copy path"; }, 1500);
@@ -3340,6 +3375,7 @@ function askChip(item) {
   const chip = el("button", "askid", id); chip.type = "button"; chip.title = "Copy " + id; chip.setAttribute("aria-label", "Copy the id " + id);
   chip.addEventListener("click", async (ev) => {
     ev.stopPropagation();
+    tally("rb.ui.copy_pressed", { what: "ask_id" });
     try { await navigator.clipboard.writeText(id); chip.textContent = "Copied"; setTimeout(() => { chip.textContent = id; }, 1500); }
     catch (e) { const r = document.createRange(); r.selectNodeContents(chip); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
   });
@@ -3484,6 +3520,7 @@ function noteForm(item, note) {
   // When everybody it is for is in a conversation on this card, it goes on there, and nobody asks whether the person waits. The board's server has the same rule (board_team.py send_item).
   const card = state.streams.find(s => s.id === item.stream), goesOn = !!card && !!talkWith(card, idsOf(to()));
   const copied = async (words) => {
+    tally("rb.ui.copy_pressed", { what: "note" });
     try { await navigator.clipboard.writeText(words); return true; }
     catch (e) { text.focus(); text.select(); return false; }
   };
@@ -4141,7 +4178,7 @@ function workLine(s) {
   if (!text) return null;
   const line = el("button", "stream-line workline", text); line.id = "work-" + s.id;
   line.title = "The commits, reviews and test runs of this card"; line.setAttribute("aria-expanded", String(!!workOpen[s.id]));
-  line.addEventListener("click", () => { workOpen[s.id] = !workOpen[s.id]; if (workOpen[s.id]) expanded[s.id] = true; render(); });
+  line.addEventListener("click", () => { workOpen[s.id] = !workOpen[s.id]; if (workOpen[s.id]) tally("rb.card.work_list_opened"); if (workOpen[s.id]) expanded[s.id] = true; render(); });
   return line;
 }
 // An entry whose commit counts on another one: the card that has it.
@@ -4467,10 +4504,10 @@ async function saveSchedule(id) {
 // The buttons in a recurring card's note row: Pause or Resume, Run now (not while paused or while a run is under way
 // within its timeout), Edit schedule.
 function recurringButtons(s) {
-  const button = (label, act) => { const b = el("button", null, label); b.disabled = sendingNow.has("repeat:" + s.id); b.addEventListener("click", () => { b.disabled = true; act(s); }); return b; };
-  const shown = [s.repeat.paused ? button("Resume", resumeSchedule) : button("Pause", pauseSchedule)];
-  if (!s.repeat.paused && !runUnderWay(s)) shown.push(button("Run now", runNow));
-  if (!(s.id in scheduling) && s.state !== "done") shown.push(button("Edit schedule", openSchedule));
+  const button = (key, label, act) => { const b = Object.assign(el("button", null, label), { menuEntry: key }); b.disabled = sendingNow.has("repeat:" + s.id); b.addEventListener("click", () => { b.disabled = true; act(s); }); return b; };
+  const shown = [s.repeat.paused ? button("pause", "Resume", resumeSchedule) : button("pause", "Pause", pauseSchedule)];
+  if (!s.repeat.paused && !runUnderWay(s)) shown.push(button("run_now", "Run now", runNow));
+  if (!(s.id in scheduling) && s.state !== "done") shown.push(button("schedule", "Edit schedule", openSchedule));
   return shown;
 }
 
@@ -4532,7 +4569,8 @@ function keptAnswers(s, f) {
   });
   if (read.length > KEPT_ANSWERS) {
     const all = el("button", "linkbtn", "All " + read.length + " are on the Chat tab");
-    all.addEventListener("click", () => document.getElementById("tab-talk-" + s.id).click());
+    // The tab gets the link's own detail: a .click() has 0, which the count of tabs reads as a key.
+    all.addEventListener("click", (ev) => document.getElementById("tab-talk-" + s.id).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: ev.detail })));
     box.append(all);
   }
   return box;
@@ -5139,7 +5177,7 @@ function noteBox(s, inTop) {
     if (person) bar.className += " toperson";
     bar.append(...boxLines(s, draft, person, unseen), ...heldLine(draft, (held) => press(held)));
     if (mine) {
-      if (remindOffered(s) && !(s.id in reminding)) { const remind = el("button", null, "Remind me"); remind.addEventListener("click", () => openReminder(s)); actions.push(remind); }
+      if (remindOffered(s) && !(s.id in reminding)) { const remind = el("button", null, "Remind me"); remind.addEventListener("click", () => openReminder(s)); actions.push(Object.assign(remind, { menuEntry: "remind" })); }
       if (isRecurring(s) && !s.archived) actions.push(...recurringButtons(s));
       if (s.id in scheduling) bar.append(scheduleForm(s));
       // A form whose card no longer qualifies is not drawn again, and the page says why. The line is shown after this
@@ -5162,8 +5200,8 @@ function noteBox(s, inTop) {
   else if (s.archived || s.state === "done") {
     const a = el("button", null, s.archived ? "Bring back to the board" : "Move to archive");
     a.addEventListener("click", async () => { a.disabled = true; try { await state.db.doc("streams/" + s.id).update({ archived: !s.archived }); clearSendFailure(); } catch (e) { fail(e); } });
-    actions.push(a);
-    if (state.canWrite && canReopen(s)) { const again = el("button", null, "Open again..."); again.addEventListener("click", () => openPanel(s, "reopen")); actions.push(again); }
+    actions.push(Object.assign(a, { menuEntry: s.archived ? "bring_back" : "archive" }));
+    if (state.canWrite && canReopen(s)) { const again = el("button", null, "Open again..."); again.addEventListener("click", () => openPanel(s, "reopen")); actions.push(Object.assign(again, { menuEntry: "reopen" })); }
   }
   if (actions.length) {
     row.append(actionsMenu(s, actions));
@@ -5180,10 +5218,11 @@ function actionsMenu(s, entries) {
   const button = el("button", "actionsbtn", "Actions"); button.id = "actions-" + s.id;
   button.setAttribute("aria-haspopup", "menu"); button.setAttribute("aria-expanded", String(open)); button.setAttribute("aria-label", "Actions on " + (s.title || s.id));
   const list = el("div", "popmenu"); list.id = "actionsmenu-" + s.id; list.setAttribute("role", "menu"); list.hidden = !open;
+  // An entry is counted by its `menuEntry` (board_stats.MENU_ENTRIES), set where it is made, so that a renamed entry keeps its count.
   // An entry has an id, so that a render while the menu is open leaves the focus on it.
   for (const entry of entries) { entry.setAttribute("role", "menuitem"); entry.id = entry.id || "action-" + s.id + "-" + entry.textContent; list.append(entry); }
   // The menu closes before an entry's own handler runs, so a render it causes draws the menu closed.
-  list.addEventListener("click", (ev) => { if (ev.target.closest("button")) { actionsOpen = ""; list.hidden = true; button.setAttribute("aria-expanded", "false"); } }, true);
+  list.addEventListener("click", (ev) => { const chosen = ev.target.closest("button"); if (chosen) { if (!chosen.disabled) tally("rb.card.actions_menu", { entry: chosen.menuEntry || "other" }); actionsOpen = ""; list.hidden = true; button.setAttribute("aria-expanded", "false"); } }, true);
   // After the entry's handler the focus is in the form it opened, or goes back to the menu's button.
   list.addEventListener("click", (ev) => {
     const at = document.activeElement;
@@ -5193,6 +5232,7 @@ function actionsMenu(s, entries) {
   const enter = () => { const first = document.querySelector("#" + CSS.escape("actionsmenu-" + s.id) + " > button:enabled"); if (first) first.focus(); };
   button.addEventListener("click", (ev) => {
     actionsOpen = open ? "" : s.id; panel = null; render();
+    if (actionsOpen) tally("rb.card.actions_menu", { entry: "open" });
     if (actionsOpen && ev.detail === 0) enter();
   });
   button.addEventListener("keydown", (ev) => { if (ev.key === "ArrowDown" && open) { ev.preventDefault(); enter(); } });
@@ -5669,15 +5709,15 @@ function waitChoice(key, options) {
 const sendingTo = {}, movingUnder = {}, movingArea = {};
 const unblocking = new Set();  // the cards whose Unblock waits for the server: the button stays disabled when drawn again
 function cardTeamButtons(s) {
-  const buttons = [], entry = (label, kind) => { const b = el("button", null, label); b.addEventListener("click", () => openPanel(s, kind)); buttons.push(b); };
-  if (window.board && window.board.moveUnder && s.state !== "incoming") entry("Move under...", "under");
-  if (canMoveArea(s) && moveChoices(s).length) entry("Move to board...", "area");
+  const buttons = [], entry = (key, label, kind) => { const b = Object.assign(el("button", null, label), { menuEntry: key }); b.addEventListener("click", () => openPanel(s, kind)); buttons.push(b); };
+  if (window.board && window.board.moveUnder && s.state !== "incoming") entry("move_under", "Move under...", "under");
+  if (canMoveArea(s) && moveChoices(s).length) entry("move_board", "Move to board...", "area");
   // Blocked cards, each offered only by a board server with its route: Unblock puts one of the person's blocked cards
   // back to idle with a resume line (and ends the track of a teammate's card it waited on); Stop tracking ends a
   // tracking card; Stop waiting ends the card of a note the person sent; "Blocked by..." opens a form that makes the card wait on another card.
   const routes = window.board && window.board.team || {};
   if (routes.unblock && s.state === "blocked" && worksOn(s)) {
-    const b = el("button", null, "Unblock"); b.disabled = unblocking.has(s.id);
+    const b = Object.assign(el("button", null, "Unblock"), { menuEntry: "unblock" }); b.disabled = unblocking.has(s.id);
     b.addEventListener("click", () => {
       unblocking.add(s.id);
       teamCall("unblock", { card: s.id }, b).catch(() => {}).then(() => { unblocking.delete(s.id); render(); });
@@ -5685,17 +5725,17 @@ function cardTeamButtons(s) {
     buttons.push(b);
   }
   if (routes.untrack && s.team && s.team.track && s.state !== "done") {
-    const b = el("button", null, "Stop tracking"); b.addEventListener("click", () => teamCall("untrack", { card: s.id }, b).catch(() => {}));
+    const b = Object.assign(el("button", null, "Stop tracking"), { menuEntry: "untrack" }); b.addEventListener("click", () => teamCall("untrack", { card: s.id }, b).catch(() => {}));
     buttons.push(b);
   }
   if (routes.stopWaiting && noteWaits(s) && s.state !== "done" && !facts(s).open.length) {
-    const b = el("button", null, "Stop waiting"); b.title = "Closes this card. An answer that still comes brings it back to you.";
+    const b = Object.assign(el("button", null, "Stop waiting"), { menuEntry: "stop_waiting" }); b.title = "Closes this card. An answer that still comes brings it back to you.";
     b.addEventListener("click", () => teamCall("stopWaiting", { card: s.id }, b).catch(() => {}));
     buttons.push(b);
   }
   // Blocked by is not offered on a parked card (the park's date would stay as a nudge) or on one with an open ask.
   if (routes.blockedby && teamJoined() && !s.team && !s.blockedBy && !["done", "incoming", "parked", "blocked"].includes(s.state) && !state.items.some(i => i.stream === s.id && i.status === "open" && i.askedBy !== "you") && !drafts["blockedby:" + s.id]) {
-    const b = el("button", null, "Blocked by..."); b.id = "blockedby-open-" + s.id; b.addEventListener("click", () => openBlockedBy(s));
+    const b = Object.assign(el("button", null, "Blocked by..."), { menuEntry: "blocked_by" }); b.id = "blockedby-open-" + s.id; b.addEventListener("click", () => openBlockedBy(s));
     buttons.push(b);
   }
   return buttons;
@@ -5838,7 +5878,7 @@ function canClose(s) {
   return !!(window.board && window.board.closeCard) && state.canWrite && !s.archived && (!s.team || s.team.role === "asked" || (s.team.role === "sender" && !noteWaits(s))) && !["done", "incoming"].includes(s.state) && !facts(s).open.some(isReadAsk);
 }
 function closeButton(s) {
-  const b = el("button", null, "Mark as done"); b.title = "Closes the card, with what is open on it. \u201cOpen again...\u201d brings it back.";
+  const b = Object.assign(el("button", null, "Mark as done"), { menuEntry: "done" }); b.title = "Closes the card, with what is open on it. \u201cOpen again...\u201d brings it back.";
   b.addEventListener("click", () => closeCard(s));
   return b;
 }
@@ -5846,7 +5886,7 @@ function closeButton(s) {
 function noteDoneButton(s) {
   const note = takenNote(s), own = talksOf(s).find(one => one.own), t = s.team || {};
   const answered = state.talk.some(line => line.stream === s.id && line.who === "you" && ["reply", "answer"].includes(line.kind) && (!line.conv || !!own && line.conv === own.id)), waits = !note.fyi && !t.doneSent && !answered;
-  const b = el("button", null, "Mark as done" + (waits ? ", tell " + (t.from && t.from.name || "the sender") + "..." : "")); b.title = waits ? "Asks what to tell them, then closes the card" : "Closes the card. \u201cOpen again...\u201d brings it back.";
+  const b = Object.assign(el("button", null, "Mark as done" + (waits ? ", tell " + (t.from && t.from.name || "the sender") + "..." : "")), { menuEntry: waits ? "done_tell" : "got_it" }); b.title = waits ? "Asks what to tell them, then closes the card" : "Closes the card. \u201cOpen again...\u201d brings it back.";
   b.addEventListener("click", () => {
     if (waits) { openTell(s, resultOf(s)); return; }
     teamCall("done", { card: s.id, tell: true, seen: own && own.item && own.item.by ? replyKeys(own.item) : [] }, b).then((answer) => { if (answer && answer.left) sayBelow("More came meanwhile. The card is still here."); }, () => {});
@@ -6319,7 +6359,7 @@ function chooseView(s, key) {
   const held = sessionOf(s.id);
   if (viewOf(s.id) === key && chatView === key) return;
   chatGoal = { card: s.id, place: chatGoal && chatGoal.card === s.id && Math.abs(scrolledTo() - chatGoal.left) < 2 ? chatGoal.place : chatPlace(s.id), at: Date.now() };
-  chatView = key; keepChoice("board-chat-view", key); held.aside = false; held.following = !chatGoal.place; held.stoodAt = 0;
+  chatView = key; tally("rb.ui.view_settings", { setting: "chat", value: key }); keepChoice("board-chat-view", key); held.aside = false; held.following = !chatGoal.place; held.stoodAt = 0;
   if (key === "full") for (const id of Object.keys(turnsOf)) turnsOf[id].key = null;
   render(); keepCardInView(s.id); reachGoal();
   if (chatGoal) chatGoal.left = scrolledTo();  // a card that got shorter than the window stands a little lower
@@ -7021,6 +7061,7 @@ function numberChip(s) {
   const label = cardLabel(s);
   const chip = el("span", "wno", label); chip.title = "Copy " + label;
   chip.addEventListener("click", async () => {
+    tally("rb.ui.copy_pressed", { what: "card_label" });
     try { await navigator.clipboard.writeText(label); chip.textContent = "Copied"; setTimeout(() => { chip.textContent = label; }, 1500); }
     catch (e) { const r = document.createRange(); r.selectNodeContents(chip); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
   });
@@ -7352,6 +7393,7 @@ function renderStream(s, inPane) {
 }
 // A press on a card's head in the stacked view. Opening goes somewhere, closing does not.
 function pressHead(s, isOpen) {
+  tally("rb.card.expanded", { state: isOpen ? "closed" : "opened" });
   if (isOpen) { expanded[s.id] = false; render(); return; }
   goAsStep(() => openAtUnsent(s.id, () => { expanded[s.id] = true; render(); if (tabs[s.id] === "talk") showNewest(s.id); }));
 }
@@ -7361,7 +7403,7 @@ function cardTabBar(s, shownTabs, tab) {
   const mk = (key, label, n, hot) => {
     const t = el("button", "tab" + (hot ? " hot" : ""), label); t.id = "tab-" + key + "-" + s.id; t.setAttribute("role", "tab"); t.setAttribute("aria-selected", String(tab === key));
     if (n) t.append(el("span", "n", n));
-    t.addEventListener("click", () => { if (tab !== key) { tabs[s.id] = key; flipId = s.id; render(); keepCardInView(s.id); if (key === "talk") showNewest(s.id); } });
+    t.addEventListener("click", (ev) => { if (tab !== key) { tally("rb.card.tab_opened", { tab: key === "talk" ? "chat" : key, via: ev.detail === 0 ? "keys" : "mouse" }); tabs[s.id] = key; flipId = s.id; render(); keepCardInView(s.id); if (key === "talk") showNewest(s.id); } });
     return t;
   };
   bar.append(...shownTabs.map(t => mk(...t)));
@@ -7673,6 +7715,7 @@ searchBox.addEventListener("compositionend", searchChanged);
 function openSearchedAsk() {
   const ask = askNamed(searchBox.value);
   if (!ask) return false;
+  tally("rb.ui.search_used", { action: "ask_opened" });
   goAsStep(() => { searchBox.value = ""; searchChanged(); searchBox.blur(); jumpToAsk(ask); }, "ask " + ask.id);
   return true;
 }
@@ -7686,17 +7729,19 @@ searchBox.addEventListener("keydown", (ev) => {
 // The box is wide while it has the focus, and its placeholder then has room for the whole hint.
 searchBox.addEventListener("focus", () => { searchBox.placeholder = "Search the board (press / to jump here)"; });
 searchBox.addEventListener("blur", () => { searchBox.placeholder = "Search (press /)"; });
-searchArchivedBox.addEventListener("change", () => { state.withArchived = searchArchivedBox.checked; render(); });
+searchArchivedBox.addEventListener("change", () => { tally("rb.ui.search_used", { action: "archived" }); state.withArchived = searchArchivedBox.checked; render(); });
 // The magnifier, shown in the box's place in a short row, opens the box over the row until the focus leaves it.
 const headSearch = document.getElementById("headSearch");
 function openSearch() { const row = toolsRow(); if (row.classList.contains("nosearch")) row.classList.add("searching"); searchBox.focus(); }
-document.getElementById("searchOpen").addEventListener("click", openSearch);
+document.getElementById("searchOpen").addEventListener("click", () => { tally("rb.ui.search_used", { action: "opened" }); openSearch(); });
+// A press into the box itself, which a wide row shows without the magnifier.
+searchBox.addEventListener("pointerdown", () => { if (document.activeElement !== searchBox) tally("rb.ui.search_used", { action: "opened" }); });
 headSearch.addEventListener("focusout", (ev) => { if (!headSearch.contains(ev.relatedTarget)) toolsRow().classList.remove("searching"); });
 // "/" puts the focus in the box, on the Board view, unless the person is typing somewhere.
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "/" || ev.metaKey || ev.ctrlKey || ev.altKey || teamOn) return;
   if (ev.target && ev.target.closest && ev.target.closest("input, textarea, select, [contenteditable]")) return;
-  ev.preventDefault(); openSearch();
+  ev.preventDefault(); tally("rb.ui.search_used", { action: "shortcut" }); openSearch();
 });
 
 // One write of the board comes as an event for each collection it touched, one right after the other. They are drawn together: with
@@ -7858,7 +7903,7 @@ function noticeNew(name) {
   if (alerts.known) {
     const fresh = open.filter(i => !alerts.known.has(i.id));
     if (fresh.length && alerts.on && away) {
-      try { if (window.Notification && Notification.permission === "granted") new Notification(boardTitle() + " needs you", { body: fresh[0].title || "" }); } catch (e) {}
+      try { if (window.Notification && Notification.permission === "granted") { new Notification(boardTitle() + " needs you", { body: fresh[0].title || "" }); tally("rb.ui.desktop_alerts_shown"); } } catch (e) {}
     }
   }
   if (name === "items") alerts.known = new Set(open.map(i => i.id));
@@ -7874,7 +7919,7 @@ function setAlerts(on) {
 }
 const alertsShow = document.getElementById("alertsShow");
 alertsShow.checked = alerts.on;
-alertsShow.addEventListener("change", () => setAlerts(alertsShow.checked));
+alertsShow.addEventListener("change", () => { tally("rb.ui.view_settings", { setting: "alerts", value: alertsShow.checked ? "on" : "off" }); setAlerts(alertsShow.checked); });
 document.addEventListener("click", () => { if (alerts.on) armSound(); });
 
 // Settings menu. "Change title" and "Countdowns" write meta/board from the page, each with a log line, and "Echo my
@@ -7895,7 +7940,7 @@ function fitMenu() {
 window.addEventListener("resize", () => { if (!menu.hidden) fitMenu(); });
 // The one tip that a click on its i opened, or none.
 function showMenuTip(button) { for (const b of menu.querySelectorAll(".infobtn")) b.setAttribute("aria-expanded", String(b === button)); }
-menu.addEventListener("click", (ev) => { const b = ev.target.closest(".infobtn"); showMenuTip(b && b.getAttribute("aria-expanded") !== "true" ? b : null); });
+menu.addEventListener("click", (ev) => { const b = ev.target.closest(".infobtn"), tip = b && b.getAttribute("aria-expanded") !== "true" ? b : null; if (tip) tally("rb.ui.settings_opened", { what: "tip" }); showMenuTip(tip); });
 function showMenu(open) {
   menu.hidden = !open; cog.setAttribute("aria-expanded", String(open));
   if (open) { fitMenu(); showVersion(); showBobAlone(); showAntigravityAlone(); showCodexAlone(); loadOpenFolders(); }
@@ -8208,6 +8253,7 @@ function stepsShown() {
   return Object.keys(sent.agents).filter(name => sent.agents[name] && wanted(name)).sort((a, b) => (b === sent.home) - (a === sent.home));
 }
 async function closeSteps() {
+  tally("rb.ui.first_steps_opened", { action: "closed" });
   const names = stepsShown(), ref = state.db.doc("meta/steps"), closed = Object.fromEntries(names.map(name => [name, new Date().toISOString()]));
   stepsAsked = false; render();
   if (!state.canWrite || !stepsShown().length) return;
@@ -8248,6 +8294,7 @@ function drawFirstSteps() {
 }
 document.getElementById("stepsOpen").addEventListener("click", () => {
   showMenu(false);
+  tally("rb.ui.first_steps_opened", { action: "reopened" });
   if (teamOn) showTeamPage(false);
   stepsAsked = true; render();
   const panel = document.querySelector("#firstSteps .firststeps");
@@ -8467,7 +8514,7 @@ function drawDoctor(report) {
 document.getElementById("doctorOpen").hidden = !(window.board && window.board.doctor);
 document.getElementById("doctorOpen").addEventListener("click", () => { showMenu(false); openDoctor(); });
 document.getElementById("doctorClose").addEventListener("click", () => doctorDialog.close());
-cog.addEventListener("click", () => showMenu(menu.hidden));
+cog.addEventListener("click", () => { if (menu.hidden) tally("rb.ui.settings_opened", { what: "menu" }); showMenu(menu.hidden); });
 document.addEventListener("click", (ev) => { if (!menu.hidden && !ev.target.closest(".menuwrap")) showMenu(false); });
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !menu.hidden) { showMenu(false); cog.focus(); } });
 
@@ -8839,7 +8886,7 @@ try { themeChoice = localStorage.getItem("board-theme") || "system"; } catch (e)
 applyTheme(themeChoice);
 document.getElementById("themeOpts").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-theme-choice]"); if (!b) return;
-  themeChoice = b.dataset.themeChoice; applyTheme(themeChoice);
+  themeChoice = b.dataset.themeChoice; tally("rb.ui.look_settings", { setting: "theme", value: themeChoice }); applyTheme(themeChoice);
   try { localStorage.setItem("board-theme", themeChoice); } catch (e) {}
 });
 
@@ -8857,7 +8904,7 @@ try { paletteChoice = localStorage.getItem("board-palette") || "slate"; } catch 
 applyPalette(paletteChoice);
 document.getElementById("paletteOpts").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-palette-choice]"); if (!b) return;
-  paletteChoice = b.dataset.paletteChoice; applyPalette(paletteChoice);
+  paletteChoice = b.dataset.paletteChoice; tally("rb.ui.look_settings", { setting: "palette", value: PALETTES.includes(paletteChoice) ? paletteChoice : "other" }); applyPalette(paletteChoice);
   try { localStorage.setItem("board-palette", paletteChoice); } catch (e) {}
 });
 
@@ -8872,12 +8919,12 @@ markChoice("width", storedChoice("board-width", WIDTHS, "wide"));
 document.getElementById("sizeOpts").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-size-choice]"); if (!b) return;
   const size = b.dataset.sizeChoice;
-  applySize(size); keepChoice("board-size", size); markChoice("size", size); fitHeader(); followSplitFit(); showMenu(true);
+  tally("rb.ui.look_settings", { setting: "size", value: size }); applySize(size); keepChoice("board-size", size); markChoice("size", size); fitHeader(); followSplitFit(); showMenu(true);
 });
 document.getElementById("widthOpts").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-width-choice]"); if (!b) return;
   const width = b.dataset.widthChoice;
-  applyWidth(width); keepChoice("board-width", width); markChoice("width", width); fitHeader(); showMenu(true);
+  tally("rb.ui.look_settings", { setting: "width", value: width }); applyWidth(width); keepChoice("board-width", width); markChoice("width", width); fitHeader(); showMenu(true);
 });
 
 // Time zone: UTC, this device's zone, or any IANA name typed under Other. A choice applies at once and is kept per
@@ -8893,6 +8940,7 @@ function showTzChoice() {
 }
 function chooseZone(choice) {
   applyZone(choice);
+  tally("rb.ui.view_settings", { setting: "zone", value: tzChoice === "UTC" ? "utc" : tzChoice === "device" ? "device" : "other" });
   try { localStorage.setItem("board-tz", tzChoice); } catch (e) {}
   showTzChoice(); tick(); render(); loadMeters();
 }
@@ -9018,7 +9066,7 @@ function renderLog() {
   if (!entries.length) box.append(el("div", "empty", "Nothing yet. The cards' chats show here, newest first."));
   if (entries.length > logLimit) {
     const more = el("button", "linkbtn", "Show older lines (" + (entries.length - logLimit) + " more)");
-    more.addEventListener("click", () => { logLimit += LOG_STEP; renderLog(); });
+    more.addEventListener("click", () => { tally("rb.card.drawers_opened", { drawer: "log_older" }); logLimit += LOG_STEP; renderLog(); });
     box.append(more);
   }
 }
@@ -9029,7 +9077,7 @@ try { logOn = localStorage.getItem("board-log") !== "off"; } catch (e) {}
 const logShow = document.getElementById("logShow"), logFold = document.getElementById("logFold");
 logShow.checked = logOn;
 logShow.addEventListener("change", () => {
-  logOn = logShow.checked; try { localStorage.setItem("board-log", logOn ? "on" : "off"); } catch (e) {}
+  logOn = logShow.checked; tally("rb.ui.view_settings", { setting: "log", value: logOn ? "on" : "off" }); try { localStorage.setItem("board-log", logOn ? "on" : "off"); } catch (e) {}
   renderLog();
 });
 try { logFold.open = localStorage.getItem("board-log-open") === "1"; } catch (e) {}
@@ -9046,7 +9094,7 @@ let pinsOn = storedOn("board-pins");
 const pinsShow = document.getElementById("pinsShow");
 pinsShow.checked = pinsOn;
 pinsShow.addEventListener("change", () => {
-  pinsOn = pinsShow.checked; saveOn("board-pins", pinsOn);
+  pinsOn = pinsShow.checked; tally("rb.ui.view_settings", { setting: "pins", value: pinsOn ? "on" : "off" }); saveOn("board-pins", pinsOn);
   pendingSel = selectionPin(); pinSel.hidden = !pendingSel;
   render();
 });
@@ -9058,7 +9106,7 @@ const stickyShow = document.getElementById("stickyShow");
 stickyShow.checked = storedSticky();
 document.getElementById("pageHead").classList.toggle("sticky", stickyShow.checked);
 stickyShow.addEventListener("change", () => {
-  saveSticky(stickyShow.checked);
+  tally("rb.ui.view_settings", { setting: "sticky", value: stickyShow.checked ? "on" : "off" }); saveSticky(stickyShow.checked);
   document.getElementById("pageHead").classList.toggle("sticky", stickyShow.checked);
   followHeader();
 });
@@ -9352,7 +9400,7 @@ function drawView() {
   if (!split && logSec.previousElementSibling !== archiveSec) { archiveSec.after(logSec); archiveSec.before(document.getElementById("knowSec"), document.getElementById("iceSec")); document.getElementById("splitList").replaceChildren(); }
 }
 function setView(view) { viewChoice = view; keepChoice("board-view", view); render(); }
-document.getElementById("viewToggle").addEventListener("click", () => setView(viewChoice === "split" ? "stacked" : "split"));
+document.getElementById("viewToggle").addEventListener("click", () => { const view = viewChoice === "split" ? "stacked" : "split"; tally("rb.ui.view_split", { view }); setView(view); });
 // A resize or a Size choice that crosses 720 page pixels draws the page again.
 let splitFitted = splitFits();
 function followSplitFit() { if (splitFits() !== splitFitted) { splitFitted = !splitFitted; render(); } }
@@ -9427,7 +9475,7 @@ function drawSplit(live, old, iced = []) {
   drawIce(iced, listRow);
   rows.push(document.getElementById("knowSec"), document.getElementById("iceSec"));
   if (old.length) {
-    const fold = el("details", "fold"); fold.open = archiveFold.open;
+    const fold = el("details", "fold"); fold.open = archiveFold.open; fold.dataset.drawer = "archive";
     const stack = el("div", "stack"); stack.append(...old.map(listRow));
     fold.append(el("summary", null, "Archive (" + old.length + ")"), stack);
     fold.addEventListener("toggle", () => { if (fold.open !== archiveFold.open) { archiveFold.open = fold.open; render(); } });
@@ -10015,13 +10063,13 @@ function iceCall(s, said, call) {
   });
 }
 function iceButton(s) {
-  const b = el("button", null, "Move to my backlog"); b.title = "Off the board, with no date. It lies in “Your backlog” at the bottom until you take it out.";
+  const b = Object.assign(el("button", null, "Move to my backlog"), { menuEntry: "backlog" }); b.title = "Off the board, with no date. It lies in “Your backlog” at the bottom until you take it out.";
   b.addEventListener("click", iceCall(s, "is in your backlog, at the bottom.", () => window.board.ice({ action: "put", card: s.id })));
   return b;
 }
 function offIceButtons(s) {
   if (!iceRoute()) return [];
-  const off = el("button", null, "Take it out of the backlog"), drop = el("button", null, "Move to archive");
+  const off = Object.assign(el("button", null, "Take it out of the backlog"), { menuEntry: "off_backlog" }), drop = Object.assign(el("button", null, "Move to archive"), { menuEntry: "archive" });
   off.addEventListener("click", iceCall(s, "is out of the backlog, and idle.", () => window.board.reopen({ card: s.id, text: "" }).then(() => { openedStates.add("idle"); })));
   drop.addEventListener("click", iceCall(s, "is in the archive.", () => state.db.doc("streams/" + s.id).update({ onIce: null })));
   return [off, ...toTeamAction(s), drop];
@@ -10953,8 +11001,8 @@ newForm.addEventListener("submit", (ev) => {
   }).then(drawNewStreamFiles);
 });
 
-document.getElementById("collapseAll").addEventListener("click", () => { for (const s of state.streams.concat(discCards())) expanded[s.id] = false; render(); });
-document.getElementById("expandAll").addEventListener("click", () => { for (const s of state.streams.concat(discCards())) if (!s.archived) expanded[s.id] = true; render(); });
+document.getElementById("collapseAll").addEventListener("click", () => { tally("rb.ui.expand_collapse_all", { action: "collapse" }); for (const s of state.streams.concat(discCards())) expanded[s.id] = false; render(); });
+document.getElementById("expandAll").addEventListener("click", () => { tally("rb.ui.expand_collapse_all", { action: "expand" }); for (const s of state.streams.concat(discCards())) if (!s.archived) expanded[s.id] = true; render(); });
 
 // A card held in place after "Mark read", or by holdPlaces, takes its place in the order once the operator clicks outside it,
 // which includes opening another card. In split view the card's own row in the list counts as the card.
@@ -11326,7 +11374,7 @@ function teamTabs() {
   const bar = el("div", "teamtabs"); bar.setAttribute("role", "tablist"); bar.setAttribute("aria-label", "Team");
   for (const [key, label] of TEAM_TABS) {
     const b = el("button", null, label); b.id = "teamTab-" + key; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(teamView.tab === key));
-    b.addEventListener("click", () => chooseTeamTab(key));
+    b.addEventListener("click", () => { tally("rb.team.view_tabs", { tab: key }); chooseTeamTab(key); });
     bar.append(b);
   }
   return bar;
@@ -11729,7 +11777,7 @@ function planForm(s) {
   return form;
 }
 function planButtons(s) {
-  const b = el("button", null, "Deadline...");
+  const b = Object.assign(el("button", null, "Deadline..."), { menuEntry: "deadline" });
   b.addEventListener("click", () => { planOpen[s.id] = true; render(); const box = document.getElementById("deadline-" + s.id); if (box) box.focus(); });
   return [b];
 }
@@ -11821,7 +11869,7 @@ function cardsParts() {
     const on = teamView.sort.key === key;
     th.setAttribute("aria-sort", on ? (teamView.sort.down ? "descending" : "ascending") : "none");
     if (on) b.append(teamView.sort.down ? " ↓" : " ↑");
-    b.addEventListener("click", () => { teamView.sort = { key, down: on ? !teamView.sort.down : key === "updated" }; render(); });
+    b.addEventListener("click", () => { tally("rb.team.table_use", { what: "sort" }); teamView.sort = { key, down: on ? !teamView.sort.down : key === "updated" }; render(); });
     th.append(b); head.append(th);
   }
   table.append(head);
@@ -11845,7 +11893,7 @@ function cardTableRow(r) {
   const area = el("td"); if (c.area) area.append(el("span", "areatag", c.area));
   tr.append(person, el("td", "wno2", c.label || ""), el("td", "ttl", c.title || c.id), stateCell, area, deadline, el("td", "wno2", c.updatedAt ? showTime(c.updatedAt, "stamp") : ""),
     el("td", null, c.asks ? String(c.asks) : ""), el("td", "nextcell", nextOrWaiting(c)), el("td", null, r.tracked ? "tracking" : ""));
-  tr.addEventListener("click", () => openTeamCard(r.member, c.id));
+  tr.addEventListener("click", () => { tally("rb.team.table_use", { what: "panel" }); openTeamCard(r.member, c.id); });
   return tr;
 }
 // Today, Stalled and Decisions from the overview: each sets the table to the cards it lists, and a second click clears
@@ -11855,7 +11903,7 @@ function countParts() {
   if (!o) return row;
   for (const [key, label, list, more] of [["today", "Today", o.moved, o.movedMore], ["stalled", "Stalled", o.stalled, o.stalledMore], ["decisions", "Decisions", o.decisions, o.decisionsMore]]) {
     const b = el("button", "opt", label + " " + list.length); b.id = "teamCount-" + key; b.setAttribute("aria-pressed", String(teamView.filter.count === key));
-    b.addEventListener("click", () => { teamView.filter.count = teamView.filter.count === key ? "" : key; render(); });
+    b.addEventListener("click", () => { tally("rb.team.table_use", { what: "filter" }); teamView.filter.count = teamView.filter.count === key ? "" : key; render(); });
     row.append(b);
     if (more) row.append(el("span", "hint", "+" + more + " not listed"));
   }
@@ -11867,7 +11915,7 @@ function filterParts(rows) {
     const group = el("div", "opts"); group.append(el("span", "sub", label));
     for (const [value, text] of values) {
       const b = el("button", "opt small", text); b.id = idPrefix + value; b.setAttribute("aria-pressed", String(chosen.includes(value)));
-      b.addEventListener("click", () => { const at = chosen.indexOf(value); if (at >= 0) chosen.splice(at, 1); else chosen.push(value); render(); });
+      b.addEventListener("click", () => { tally("rb.team.table_use", { what: "filter" }); const at = chosen.indexOf(value); if (at >= 0) chosen.splice(at, 1); else chosen.push(value); render(); });
       group.append(b);
     }
     return group;
@@ -11877,15 +11925,15 @@ function filterParts(rows) {
   const area = el("select", "line teamunder"); area.id = "cardsArea"; area.setAttribute("aria-label", "Board");
   const areas = [...new Set(teamAreas().concat(rows.map(r => r.card.area).filter(Boolean)))].sort();
   for (const [value, text] of [["", "Any board"], ["-", "No board"]].concat(areas.map(a => [a, a]))) { const o = el("option", null, text); o.value = value; o.selected = f.area === value; area.append(o); }
-  area.addEventListener("change", () => { f.area = area.value; render(); });
+  area.addEventListener("change", () => { tally("rb.team.table_use", { what: "filter" }); f.area = area.value; render(); });
   const text = el("input", "line cardsearch"); text.id = "cardsText"; text.type = "search"; text.placeholder = "Find in the cards"; text.value = f.text; text.setAttribute("aria-label", "Find in the cards");
-  text.addEventListener("input", () => { f.text = text.value; render(); });
+  text.addEventListener("input", () => { if (!f.text && text.value) tally("rb.team.table_use", { what: "search" }); f.text = text.value; render(); });
   const tracked = el("label", "check"), tick = el("input"); tick.type = "checkbox"; tick.id = "cardsTracked"; tick.checked = f.tracked;
-  tick.addEventListener("change", () => { f.tracked = tick.checked; render(); });
+  tick.addEventListener("change", () => { tally("rb.team.table_use", { what: "filter" }); f.tracked = tick.checked; render(); });
   tracked.append(tick, document.createTextNode(" Tracked by me"));
   const group = el("select", "line teamunder"); group.id = "cardsGroup"; group.setAttribute("aria-label", "Group by");
   for (const [value, label] of [["none", "No grouping"], ["person", "Group by person"], ["state", "Group by state"], ["area", "Group by board"]]) { const o = el("option", null, label); o.value = value; o.selected = teamView.group === value; group.append(o); }
-  group.addEventListener("change", () => { teamView.group = group.value; render(); });
+  group.addEventListener("change", () => { tally("rb.team.table_use", { what: "filter" }); teamView.group = group.value; render(); });
   const line = el("div", "row"); line.append(text, area, group, tracked);
   box.append(line);
   return box;
@@ -12400,6 +12448,7 @@ function linkRows(kind) { return (kind === "invites" ? teamForm.invites : server
 function linkForm(kind) { return kind === "invites" ? teamForm : serverForm; }
 function loadLinks(kind) { return kind === "invites" ? loadInvites() : loadPasses(); }
 async function copyKeptLink(kind, i, button) {
+  tally("rb.ui.copy_pressed", { what: "link" });
   Object.assign(teamForm, NOTHING_ENDS, { linkAsk: { act: "copy", kind, id: i.id } });
   await endCall("copyLink", { id: i.id }, button, async (answer) => {
     Object.assign(teamForm, NOTHING_ENDS);
@@ -12897,17 +12946,17 @@ function discRefused(s) {
   });
 }
 function discActions(s) {
-  const c = s.disc, act = (label, press) => { const b = el("button", null, label); b.addEventListener("click", press); return b; };
+  const c = s.disc, act = (key, label, press) => { const b = Object.assign(el("button", null, label), { menuEntry: key }); b.addEventListener("click", press); return b; };
   const mark = (body) => () => window.board.shared("mark", Object.assign({ card: c.id }, body)).then(readDiscs, fail);
-  const entries = [c.muted ? act("Unmute", mark({ mute: false })) : c.follows ? act("Mute", mark({ mute: true })) : act("Follow", mark({ follow: true }))];
-  if (c.state === "closed") entries.push(act("Open again", () => sendOnce("open:" + s.id, async () => {
+  const entries = [c.muted ? act("follow", "Unmute", mark({ mute: false })) : c.follows ? act("follow", "Mute", mark({ mute: true })) : act("follow", "Follow", mark({ follow: true }))];
+  if (c.state === "closed") entries.push(act("reopen", "Open again", () => sendOnce("open:" + s.id, async () => {
     try { await window.board.shared("open", { card: c.id, press: pressId({}, "open") }); clearSendFailure(); await readDiscs(); } catch (e) { sayNotDone(e); }
   })));
-  else if (c.leads && !isBacklog(s) && !isEntry(s)) entries.push(act("Close...", () => openPanel(s, "discclose")));
+  else if (c.leads && !isBacklog(s) && !isEntry(s)) entries.push(act("close_discussion", "Close...", () => openPanel(s, "discclose")));
   if (isBacklog(s)) entries.push(...backlogActions(s, act));
   else if (isEntry(s)) entries.push(...entryActions(s, act));
-  else if (state.canWrite) entries.push(act("Make a work card...", () => openPanel(s, "discwork")), act("Link a card of mine...", () => openPanel(s, "disclink")));
-  if (c.mayDelete) entries.push(act("Delete...", () => openPanel(s, "discdelete")));
+  else if (state.canWrite) entries.push(act("work_card", "Make a work card...", () => openPanel(s, "discwork")), act("link_card", "Link a card of mine...", () => openPanel(s, "disclink")));
+  if (c.mayDelete) entries.push(act("delete", "Delete...", () => openPanel(s, "discdelete")));
   return entries;
 }
 function sayNotDone(e) { if (e instanceof TypeError || e && e.noAnswer) fail(e); else sayBriefly("Not done: " + (e && e.message || "the board's server refused") + "."); }
@@ -13550,10 +13599,10 @@ function backlogBox(s) {
 }
 function backlogActions(s, act) {
   if (!state.canWrite) return [];
-  return s.disc.state === "ready" ? [act("Move to my board...", () => openPanel(s, "tomyboard")), act("Back to draft", () => markReady(s, "idea"))] : [act("Mark as ready", () => markReady(s, "ready")), offAction("Move to my board...", NOT_READY)];
+  return s.disc.state === "ready" ? [act("to_board", "Move to my board...", () => openPanel(s, "tomyboard")), act("ready", "Back to draft", () => markReady(s, "idea"))] : [act("ready", "Mark as ready", () => markReady(s, "ready")), offAction("to_board", "Move to my board...", NOT_READY)];
 }
 // An entry of the Actions menu that is off, with why under its words.
-function offAction(label, why) { const b = el("button", null, label); b.disabled = true; b.append(el("span", "offwhy", why)); return b; }
+function offAction(key, label, why) { const b = Object.assign(el("button", null, label), { menuEntry: key }); b.disabled = true; b.append(el("span", "offwhy", why)); return b; }
 // The tick "Private" follows the team's default until the person touches it, also when the default changes meanwhile.
 function privateTick(d) { return d.private === undefined ? sharingShown() && team.link.visibility === "private" : d.private; }
 function placePick(s, places, place, d) {
@@ -13655,8 +13704,8 @@ function asksThatClose(s) { return facts(s).open.filter(i => i.status === "open"
 function unsentAnswers(s) { return asksThatClose(s).filter(i => sendingNow.has(i.id) || drafts[i.id] && holdsText(drafts[i.id], i.id)); }
 function toTeamAction(s) {
   if (!teamJoined() || !discs.can || !state.canWrite || !worksOn(s) || s.run || s.state === "done" || s.archived && !onIce(s)) return [];
-  const why = whyNotToTeam(s); if (why) return [offAction("Move to the team backlog...", why)];
-  const b = el("button", null, "Move to the team backlog..."); b.addEventListener("click", () => openPanel(s, "toteam")); return [b];
+  const why = whyNotToTeam(s); if (why) return [offAction("team_backlog", "Move to the team backlog...", why)];
+  const b = Object.assign(el("button", null, "Move to the team backlog..."), { menuEntry: "team_backlog" }); b.addEventListener("click", () => openPanel(s, "toteam")); return [b];
 }
 function toTeamForm(s) {
   const key = "toteam:" + s.id, agent = cardAgent(s.id), first = [discText(s.fromTeam && s.fromTeam.text || []), /^(Opened by you|Moved from the team backlog)\./.test(s.summary || "") ? "" : s.summary, discText(s.blocks || [])].filter(Boolean).join("\n\n");
@@ -14016,7 +14065,7 @@ function entryActions(s, act) {
   const set = (on) => () => sendOnce("old:" + s.id, async () => {
     try { await window.board.shared("old", { card: c.id, on, press: pressId({}, "old") }); clearSendFailure(); await readDiscs(); const now = discCard(s.id); if (now) await readDisc(now); entryAgain(s); render(); } catch (e) { sayNotDone(e); }
   });
-  return [c.state === "old" ? act(c.know.sort === "rule" ? "Offer it again, with a new yes" : "Take it into use again", set(false)) : act("It is old", set(true))];
+  return [c.state === "old" ? act("old", c.know.sort === "rule" ? "Offer it again, with a new yes" : "Take it into use again", set(false)) : act("old", "It is old", set(true))];
 }
 
 // The person's own entry and the team, in the dialog of the entry: whether they share it, whose words it has, what changed there, and the question when the team has it no more.
@@ -14131,7 +14180,9 @@ window.addEventListener("appinstalled", () => { installOffer = null; installApp.
 installApp.addEventListener("click", async () => {
   if (!installOffer) return;
   const offer = installOffer; installOffer = null; installApp.hidden = true;
-  offer.prompt(); await offer.userChoice.catch(() => {});
+  tally("rb.ui.app_installed", { step: "pressed" });
+  offer.prompt(); const choice = await offer.userChoice.catch(() => {});
+  if (choice && choice.outcome === "accepted") tally("rb.ui.app_installed", { step: "accepted" });
 });
 // The usage statistics (board_send.py): two rows in the settings menu, the chip in the header for a server that refuses them,
 // and the question whether to send them, asked only when the page is opened. The token goes to the server and never comes back.

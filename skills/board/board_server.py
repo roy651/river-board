@@ -108,6 +108,7 @@ PAGE_RETRY_MS = 1000
 PRESS = re.compile(r"[0-9a-f]{24}")  # what the page's pressId makes
 PAGE_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 MAX_BODY = 20 * 1024 * 1024
+MAX_COUNT_BODY = 16 * 1024  # of one POST /api/count
 # How long a closed tab's session stays marked to end, when no waiter of it was connected at the close: its next
 # waiter within this time ends at once. Kept in memory only, so a restart forgets it.
 END_MARK_SECONDS = 600
@@ -281,6 +282,8 @@ STAND_IN = """
     // sessions: [{name, home, latest, sid, agent, agentName, folder, since, heard, start, stop, prompt, listening,
     // resume}]}, one per session name and conversation, the home session first.
     doctor: () => call("GET", "/api/doctor"),
+    // The page's usage counts, [{stat, attrs, n}] (board_stats.py). keepalive: they also go while the page is hidden.
+    count: (counts) => fetch("/api/count", { method: "POST", headers: HEADERS, body: JSON.stringify({ page: true, counts }), keepalive: true }),
     statistics: { info: () => call("GET", "/api/statistics"), change: (body) => call("POST", "/api/statistics", Object.assign({ page: true }, body)) },
     // The answer to an ask of an agent the board runs, {item, choice, reply} -> {passedOn}, with its line in the chat.
     answer: (body) => call("POST", "/api/answer", body),
@@ -1891,7 +1894,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, self.save_attachment())
             return
         body = self.read_json()
-        if url.path == "/api/write":
+        if url.path == "/api/count":
+            self.count_from_page(body)
+        elif url.path == "/api/write":
             writes = body.get("writes")
             if not isinstance(writes, list) or not all(isinstance(w, dict) for w in writes):
                 raise Refused(400, "writes must be a list of objects")
@@ -2339,6 +2344,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
+
+    def count_from_page(self, body):
+        """The clicks and seconds the page counted: {page: true, counts: [{stat, attrs, n}]}. board.py and agents never call it."""
+        if body.get("page") is not True or self.headers.get("Origin") is None:
+            raise Refused(403, "only the board's page counts its clicks")
+        counts = body.get("counts")
+        if self.content_length() > MAX_COUNT_BODY or not isinstance(counts, list) or len(counts) > board_stats.PAGE_ENTRIES:
+            raise Refused(400, "counts must be a list of at most " + str(board_stats.PAGE_ENTRIES) + " entries, in " + str(MAX_COUNT_BODY) + " bytes")
+        for stat, n, attrs in board_stats.page_counts(counts):
+            self.server.store.tally(stat, n, **attrs)
+        self.send_json(200, {})
 
     def open_with_key(self):
         """The form of the file that `board.py start` opens in the browser (board_door.write_opener)."""
