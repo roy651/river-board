@@ -486,6 +486,10 @@ class Press:
     def is_over(self):
         return not self.waiting and not (self.copy and self.copy.goes_on())
 
+    def has_copy(self):
+        """Whether the copy of a press before, which took too long, still goes on or has ended well. Nobody sent its lines yet."""
+        return self.copy is not None and (self.copy.goes_on() or "gives" in self.copy.answer)
+
 
 # Finding the folder. The person said yes to nothing yet, so only names are read, and MARKER in a folder with the team's name for it.
 
@@ -880,7 +884,7 @@ class Folders:
         """Lets a press with the same id wait until the one before it has ended. Gives the id."""
         press_id = next((body[key].lower() for key in ("clientId", "press") if self.link.is_press(body.get(key))), None) or secrets.token_hex(12)
         with self.presses_lock:
-            self.presses = {key: press for key, press in self.presses.items() if not press.is_over()}
+            self.presses = {key: press for key, press in self.presses.items() if not press.is_over() or press.has_copy()}
             press = self.presses.setdefault(press_id, Press())
             press.waiting += 1
         try:
@@ -962,9 +966,12 @@ class Folders:
             raise Refused(400, "The note is too long to take files along. Make it shorter.")
         self.link.refuse_secret([text] + [name for _, name in chosen], body)
         press = self.presses.get(press_id) or Press()
-        if not (press.copy and press.copy.goes_on() and press.files == chosen):  # else the copy of the press before, which took too long
-            press.copy, press.files = Work(lambda: self.copy_all(path, folder, chosen)), chosen
-        return press.copy.wait(COPY_SECONDS, "The folder takes too long. The note did not go out.")
+        files = (path, folder["id"], chosen)
+        if not (press.has_copy() and press.files == files):
+            press.copy, press.files = Work(lambda: self.copy_all(path, folder, chosen)), files
+        lines = press.copy.wait(COPY_SECONDS, "The folder takes too long. The note did not go out.")
+        press.copy = None  # its lines are taken
+        return lines
 
     def chosen(self, files):
         """[(the path of the person's file, the name it gets)], or Refused."""

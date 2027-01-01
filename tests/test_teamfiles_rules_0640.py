@@ -500,6 +500,22 @@ class SendTest(FolderCase):
             self.folders.around("send", body, True, act)
         self.assertEqual((copies.call_count, len(sent), self.folders.act("going", {"press": "a" * 24})), (1, 1, {"going": False, "sent": True}))
 
+    def test_a_copy_that_ends_before_the_next_press_is_not_made_twice(self):
+        going, true_copy = threading.Event(), teamfiles.copy_in
+        self.addCleanup(going.set)
+        body = {"text": "Here.", "teamFiles": [self.chosen("prices.pdf")], "filesFor": FILES_FOR, "clientId": "a" * 24}
+        act, sent = lambda action, body: teamfiles.words_go_out() or sent.append(body["text"]) or {}, []
+        with mock.patch.object(teamfiles, "copy_in", side_effect=lambda *all_of_it: going.wait(20) and true_copy(*all_of_it)) as copies:
+            with mock.patch.object(teamfiles, "COPY_SECONDS", 0.1), self.assertRaises(Refused):
+                self.folders.around("send", body, True, act)
+            going.set()
+            self.folders.presses["a" * 24].copy.thread.join(20)
+            self.assertEqual(self.folders.act("going", {"press": "a" * 24}), {"going": False, "sent": False})
+            self.folders.around("send", dict(body, teamFiles=[self.chosen("other.pdf")], clientId="b" * 24), True, act)  # another note in between
+            self.folders.around("send", body, True, act)
+        self.assertEqual((copies.call_count, len(sent)), (2, 2))
+        self.assertEqual(sorted(path.name for path in self.shared.rglob("*.pdf")), ["other.pdf", "prices.pdf"])
+
     def test_a_second_press_waits_until_the_first_has_gone_out(self):
         body, sent, reached, going = {"text": "Here.", "teamFiles": [self.chosen("prices.pdf")], "filesFor": FILES_FOR, "clientId": "a" * 24}, [], threading.Event(), threading.Event()
         self.addCleanup(going.set)

@@ -13,6 +13,7 @@ plugin.json has no heading here.
 - **The agent that writes it has no tools** and gets only what every member can see already. Private cards, chats and discussions are never in it.
 - **"Only for you" in your morning digest**, if you want it: a line or two from your own cards. They stay on your board, and Copy leaves them out.
 - **An admin sets the days and the time, and can turn it off for the team.** Anyone who is an admin, and the person whose agent wrote it, can remove an overview for everybody. The team's server needs an update for all of this, and with an older one everything works as before.
+- **Fixed: a file is not copied twice into the team's folder** when its copy took too long and ended just before you pressed Send again.
 
 ## 0.64.0 (2027-01-01)
 
